@@ -1,0 +1,77 @@
+# Trailcritters
+
+A California trail map and wildlife field guide. The Svelte app reads immutable static files. Search and viewport ranking run in a worker. Sightings and recently opened guides stay in this browser.
+
+## Open the local preview
+
+On this Windows checkout, double-click **Start Trailcritters.cmd** when the preview is stopped. It prefers the bundled Node runtime because the older system installation cannot build Vite. The server listens only on localhost. A running preview is available at [localhost:4173](http://localhost:4173/).
+
+- [Sample field guide](http://localhost:4173/) uses illustrative geometry and simulated reports. Try **Ridge Trail**, **Callipepla**, **Bobcat** and **Golden Canyon Trail**. Choose a trail from the species results to record a sighting. Try **Life list** to remove, undo, import or export sightings.
+- [California map](http://localhost:4173/?catalog=california) uses the separate local trail dataset. Search for **Mist Trail** in Yosemite National Park. Wildlife records are pending. Open **About the data** for coverage, release metadata, credits and downloadable geometry. The statewide data is generated locally and excluded from Git.
+
+A release build registers the offline service worker. After opening a trail online, reload offline to see saved guides and the life list. Browser storage is specific to the origin, including port. Export the list before clearing site data.
+
+## Development
+
+Use Node 22.13 or later (tested with Node 24), npm and Python 3.12. From the project root, run the following in PowerShell. The first line selects the bundled Node runtime on this machine.
+
+```powershell
+$env:Path = "$env:USERPROFILE\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin;$env:Path"
+npm.cmd ci
+npm.cmd run dev
+```
+
+The sample files ship with the code. To rebuild the sample and run the checks, use the following commands. The local Playwright configuration uses installed Chrome. CI uses Playwright Chromium.
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.lock
+.\.venv\Scripts\python.exe -m pipeline.build
+.\.venv\Scripts\python.exe -m unittest discover -s tests
+npm.cmd test
+npm.cmd run build
+npm.cmd run test:e2e
+npm.cmd run preview -- --port 4173
+```
+
+On other platforms, use the virtual environment's Python and the same npm scripts. The browser tests start a preview if needed. Run `node tools/lab.mjs` against a running preview for the 20-run Chrome lab. To test a fresh build, close older tabs on that origin so a waiting service worker can activate.
+
+## Data contract
+
+- [Release schema](public/schemas/release.json), [life list schema](public/schemas/life-list.json), [scoring rules](scoring.json) and [source audit](sources.md).
+- The December fixture produces 16 trails, 15 with records, 12 species, 540 distinct visits and 15 sparse pairs. Both Ridge Trails have 30 quail detections in 36 bird visits. Repeated photos do not change that count. One protected record and one ineligible checklist are excluded. Golden Canyon has no rows.
+- Each immutable release contains metadata, alias and lookup indexes, search shards, trail cards, species profiles, ranked-list inputs, credits, downloadable geometry, relief and bounded PMTiles. Builds verify hashes, versions, required references, asset limits and count consistency before switching the pointer. The sample test builds twice and compares release hashes.
+- Keep observation rows, private joins, downloads, registries and credentials outside the public tree. Only the aggregated guide, attribution, trail geometry and public metadata belong in a deployment.
+
+## Local California build
+
+See [source audit](sources.md) for provenance and licensing. The private `.inputs` directory here contains one December 10 Geofabrik California PBF, 2024 Census 1:500,000 state and county archives as `state.zip` and `county.zip`, EPA Level III as `epa.zip`, and the USGS California transportation trail shapefile and sidecars as `usgs.zip`. The USGS archive should contain just the Trans_TrailSegment layer. Use a fresh directory for a different snapshot.
+
+```text
+python -m pipeline.baseline --cutoff 2026-12-01T00:00:00Z
+python -m pipeline.parks
+python -m pipeline.attributes --fetch
+```
+
+The first command creates a separate map preview. The next two extract named park boundaries and sample 3DEP and ESA WorldCover at 30 m spacing. The raster job uses several GB. It resumes partial downloads and records SHA-256 digests in `.inputs/rasters/checksums.json`. Run only one fetch at a time. If interrupted, repeat the last command. Use `--partial` without `--fetch` to sample only verified tiles and leave missing profiles unavailable. Add `--preview` to refresh an existing local `dist/data/baseline.json` after validation. The previous dataset stays readable. Rebuild with npm after changes to the client.
+
+## Monthly production inputs
+
+The scheduled workflow runs at 06:17 UTC on day one or by manual dispatch. It requires a public GitHub repository and uses only static Cloudflare Pages hosting. No accounts, billing changes or deployment are created by the local build.
+
+1. Set the CI secret `SNAPSHOT_MANIFEST` to an HTTPS JSON URL, optionally containing `{month}` for YYYY-MM. Provide `cutoff` at month start in UTC, `sources` with dated citations, `inputs` mapping filenames to SHA-256, and `downloads` mapping filenames to HTTPS locations. Supply `firstRelease: true` only on the first run. Later builds pin the previously promoted `registry.json` and can restore it from cache or a durable snapshot URL. Preserve `next-registry.json` with the approved build. Optional `taxonRedirects` maps older species IDs to accepted IDs.
+2. Include the spatial files above, `parks.gpkg` with a name field, geographic or projected statewide mosaics `dem.tif` and `cover.tif`, `identity.parquet` and `taxa.json`. Pin any raster sidecars. The companion Parquet needs unique occurrence IDs in `occurrence`, stable `observer`, explicit boolean `obscured`, `geoprivacy`, `taxon_geoprivacy`, a date or offset-bearing ISO timestamp in `local_event`, boolean `wild` and the required attribution in `creator`. Verify the source meaning of null privacy values before use. Keep these files private.
+3. Key the taxon dictionary by accepted decimal GBIF species ID. Include matching string `id`, display `name`, `scientific`, `aliases`, biological `group`, `order`, `description`, `taxon` and independently checked `media` or null. Profiles and habitat counts are calculated during the build. The sample species shard illustrates the browser fields. The audited eBird archive is excluded for missing point uncertainty.
+4. Configure `GBIF_USER` and `GBIF_PASSWORD` as secrets. Run `python -m pipeline.monthly` with the same environment in a clean workspace. A saved monthly job key enables polling across attempts. For an already pinned snapshot, repeat `python -m pipeline.build --source .inputs/snapshot.json`. Confirm identical hashes and inspect coverage and exclusions before accepting a build. Production staging must contain just the complete release and current pointer.
+5. Run `python tools/stage.py` on the staged build. Sample, incomplete, extra and over-budget releases fail closed. Verify runner time, disk and artifact storage, current provider quotas and free-only account settings. Review five leading species on each of 12 trails across the specified regions, record discrepancies and verify field usability on real phones. Leave the last successful deploy in place on any failure.
+6. The workflow requires `FREE_ONLY_CONFIRMED=yes`, `REVIEWED_RELEASE` equal to the validated release ID, and `PAGES_PROJECT`. Keep the scoped `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in CI secrets. It tests a preview shell, release and actual byte ranges before sending the same files to the production branch. Retain the last known-good Pages deployment and rehearse rollback before launch.
+
+## Verification scope
+
+The local California catalog has 69,708 named trail entries and nine map archives. The wildlife adapter still needs the private pinned inputs and authenticated GBIF download. The public deployment guard deliberately refuses both local catalogs. No real statewide wildlife ranking, production quota result, field calibration, physical phone check, Safari measurement or hosted rollback is asserted.
+
+An initial 20-run lab on sample build `sample-2026-12-b7cfba10adb8` used Chrome 158.0.8127.108 on Windows, an empty context settled for 1.6 seconds before each navigation, disabled service workers, 4× CPU slowdown, 9/1.5 Mbps and 150 ms latency. The first visible locally rendered California map and trail overview took 1,033 ms p75 at 1280 × 800 and 1,028 ms at 390 × 844. Warm suggestions took 30 and 33 ms. Warm trail cards took 49 and 52 ms. These measurements exclude browser startup. The overview precedes detailed vector tiles. The phone-size run is desktop emulation. A full-scale performance signoff still needs cold shard measurements, dense urban pan and frame traces, weather latency, mobile Chrome and Safari.
+
+On the final sample release `sample-2026-12-d2259fd157ba`, the application and worker together measured about 59 KB gzip. MapLibre added about 285 KB separately. The local dual-catalog preview contained 945 files totalling 456,616,599 bytes, with a largest file of 3,912,768 bytes. The local server returned HTTP 206 with exactly 127 bytes for a 0–126 request. The [California preview report](reports/california-preview.json) records source checksums and partial terrain coverage at validation time. The background job writes progress to `.work/terrain.log` and errors to `.work/terrain.err`.
+
+Run `node tools/movement-lab.mjs` with the preview running. The test uses the same throttling, a warm statewide California Quail query, reduced motion, 20 short pans and a five-second pan with simultaneous list scroll. The [desktop trace](reports/movement-1280.json) and [phone-width trace](reports/movement-390.json) show move-end to the next ranked list at 44 and 56 ms p75 respectively, with zero forecast requests. The frame-rate target remains open. Chrome with software WebGL delivered 158 and 159 frames in five seconds. Respectively 100% and 99.4% of the sampled intervals exceeded 16.7 ms. Even an empty page in this environment averaged under 50 fps. Repeat on real 60 Hz hardware before release.

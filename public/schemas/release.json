@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "schema",
+    "release",
+    "cutoff",
+    "sources",
+    "inputs",
+    "dois",
+    "scoring",
+    "coverage",
+    "exclusions",
+    "hashes",
+    "tiles",
+    "manifest",
+    "aliases",
+    "sample"
+  ],
+  "properties": {
+    "schema": {
+      "const": 1
+    },
+    "release": {
+      "type": "string"
+    },
+    "cutoff": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "hashes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+      }
+    }
+  },
+  "$defs": {
+    "trail": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "region",
+        "area",
+        "lines",
+        "bounds",
+        "anchor",
+        "sources",
+        "version",
+        "length_m",
+        "gain_m",
+        "difficulty",
+        "rich",
+        "habitats",
+        "rows"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "length_m": {
+          "type": "number",
+          "minimum": 0
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "species_id",
+              "k",
+              "n",
+              "base",
+              "recent",
+              "reference"
+            ],
+            "properties": {
+              "base": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "species": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "scientific",
+        "group",
+        "aliases",
+        "media",
+        "taxon",
+        "profiles",
+        "habitats",
+        "description"
+      ]
+    }
+  }
+}

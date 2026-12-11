@@ -1,0 +1,136 @@
+"""Pinned local inputs. Raw identity and occurrence rows stay in the private build directory."""
+from collections import Counter
+import json
+import math
+from pathlib import Path
+
+import duckdb
+import geopandas as gp
+import rasterio
+from pyproj import Transformer
+import shapely
+from shapely import STRtree
+
+from .build import digest
+from .evidence import INAT, EBIRD, RIGHTS
+from .geometry import ascent, catalog, longest_overlap, osm, reconcile, samples
+
+COVER = {10:"Tree cover",20:"Shrubland",30:"Grassland",40:"Cropland",50:"Built-up",
+         60:"Bare ground",70:"Snow and ice",80:"Permanent water",90:"Herbaceous wetland",
+         95:"Mangroves",100:"Moss and lichen"}
+
+
+def polygons(path, field, where=None):
+    # OGR can return zero rows when the attribute filter uses an omitted column.
+    columns = None if where else [field]
+    frame = gp.read_file(path,columns=columns,where=where).dropna(subset=[field,"geometry"]).to_crs(3310)
+    if frame.empty:
+        raise ValueError(f"Empty boundary layer: {path}")
+    shapely.prepare(frame.geometry.array)
+    return STRtree(frame.geometry), list(frame[field].astype(str))
+
+
+class Raster:
+    def __init__(self,path):
+        self.src = rasterio.open(path)
+        self.convert = Transformer.from_crs(3310,self.src.crs,always_xy=True).transform
+
+    def read(self,points):
+        coords = [self.convert(p.x,p.y) for p in points]
+        for sample in self.src.sample(coords,masked=True):
+            yield float(sample[0]) if not sample.mask[0] and math.isfinite(sample[0]) else None
+
+    def cover(self,point):
+        return COVER.get(next(self.read([point])))
+
+
+def assemble(root):
+    boundary = gp.read_file(root/"state.zip",where="STATEFP='06'").to_crs(3310).geometry.iloc[0]
+    shapely.prepare(boundary)
+    ways,routes = osm(next(root.glob("*.osm.pbf")))
+    frame = gp.read_file(root/"usgs.zip",columns=["name","permanenti","hikerpedes"]).to_crs(3310)
+    usgs = [("usgs-"+r.permanenti,r.name,r.geometry) for r in frame.dropna(
+        subset=["permanenti","name","geometry"]).itertuples() if r.hikerpedes!="N"]
+    return catalog(ways,routes,usgs,boundary)
+
+
+def enrich(rows,root,full=True):
+    counties = polygons(root/"county.zip","NAME","STATEFP='06'")
+    regions = polygons(root/"epa.zip","US_L3CODE")
+    parks = polygons(root/"parks.gpkg","name") if full else None
+    dem = Raster(root/"dem.tif") if full else None
+    cover = Raster(root/"cover.tif") if full else None
+    for row in rows:
+        geom = row["geom"]
+        county = longest_overlap(geom,counties)
+        area = longest_overlap(geom,parks) or (county+" County" if county else "Unavailable")
+        region = longest_overlap(geom,regions,"unknown")
+        row.update(area=area,region=region,habitats=[],gain_m=None,difficulty=None)
+        if full:
+            points = list(samples(geom))
+            row["gain_m"],row["difficulty"] = ascent(geom,list(dem.read(points)))
+            hits = Counter(COVER[c] for c in cover.read(points) if c in COVER)
+            row["habitats"] = [name for name,n in hits.most_common(3) if n >= hits.total()*.1]
+    return cover
+
+
+def observations(root):
+    db = duckdb.connect()
+    db.execute("SET threads=2")
+    db.execute("SET preserve_insertion_order=false")
+    db.execute("INSTALL spatial")
+    db.execute("LOAD spatial")
+    db.read_parquet(str(root/"identity.parquet")).create_view("identity")
+    db.read_parquet(str(root/"occurrences.parquet")).create_view("occurrences")
+    # The validated iNaturalist companion export records explicit nulls for open status.
+    query = """
+    SELECT o.*, i.observer, i.obscured, i.geoprivacy, i.taxon_geoprivacy,
+           ST_IsValid(ST_Point(o.lng,o.lat)) AS valid_point
+    FROM occurrences o LEFT JOIN identity i ON o.occurrence = i.occurrence
+    ORDER BY o.dataset,o.occurrence,o.date
+    """
+    cursor = db.execute(query)
+    keys = [field[0] for field in cursor.description]
+    while batch:=cursor.fetchmany(8192):
+        for values in batch:
+            row = dict(zip(keys,values))
+            row["public"] = (row["dataset"]==INAT and row["valid_point"] and row["obscured"] is False
+                             and row["geoprivacy"] in (None,"open") and row["taxon_geoprivacy"] in (None,"open"))
+            if row["dataset"] == EBIRD:
+                row["stationary"] = False  # Audited archive lacks point accuracy.
+            yield row
+    db.close()
+
+
+def inputs(manifest):
+    root = manifest.parent
+    config = json.loads(manifest.read_text())
+    required = {"state.zip","county.zip","usgs.zip","parks.gpkg","epa.zip","dem.tif","cover.tif",
+                "taxa.json","identity.parquet","occurrences.parquet"}
+    required.update(p.name for p in root.glob("*.osm.pbf"))
+    required.update(p.name for p in root.glob("*.tif.*"))
+    required.update(p.name for p in root.glob("registry.json"))
+    if not required.issubset(config["inputs"]) or not config["dois"] or not config["query"]:
+        raise ValueError("Missing source checksum, query or GBIF download DOI")
+    for name,sha in config["inputs"].items():
+        if digest(root/name)!=sha:
+            raise ValueError("Checksum mismatch for "+name)
+    rows = assemble(root)
+    registry = root/"registry.json"
+    versions = reconcile(rows,json.loads(registry.read_text()) if registry.exists() else {})
+    (root/"next-registry.json").write_text(json.dumps(versions,sort_keys=True))
+    cover = enrich(rows,root)
+    taxa = json.loads((root/"taxa.json").read_text(encoding="utf8"))
+    for sid,s in taxa.items():
+        if not sid.isdecimal() or s["id"]!=sid:
+            raise ValueError("Expected accepted GBIF species key")
+        photo = s.get("media")
+        if not (photo and photo.get("license") in RIGHTS and photo.get("creator")
+                and all(str(photo.get(k)).startswith("https://") for k in ("source","url","licenseUrl"))
+                and "modification" in photo):
+            s["media"] = None
+        if not str(s.get("taxon")).startswith("https://www.inaturalist.org/taxa/"):
+            s["taxon"] = None
+    aliases = dict(trail=versions["redirects"],retired=versions["retired"],species=config.get("taxonRedirects",{}))
+    meta = {key:config[key] for key in ("inputs","cutoff","dois","query","sources")}
+    return rows,taxa,observations(root),cover.cover,dict(meta,sample=False),aliases

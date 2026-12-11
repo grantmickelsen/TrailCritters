@@ -1,0 +1,143 @@
+import { test, expect } from '@playwright/test'
+
+for (const width of [1280, 390])
+  test('field guide and sightings at ' + width, async ({ page, context }) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 800 })
+    const problems: string[] = []
+    page.on('pageerror', (e) => problems.push(e.message))
+    let calls = 0
+    await page.route('https://api.open-meteo.com/**', (r) => {
+      calls++
+      return r.fulfill({ status: 429 })
+    })
+    await page.goto('/')
+    const search = page.getByPlaceholder('Search trails or species')
+    await search.fill('   ríDGE ')
+    await expect(page.locator('.results button')).toHaveCount(2)
+    await search.fill('Callipepla')
+    await page.locator('.results button').first().click()
+    await expect(page.locator('h1')).toHaveText('California Quail')
+    await expect(page.locator('.ranked').first()).toBeVisible()
+    expect(calls).toBe(0)
+    await page.locator('.ranked').first().click()
+    await expect(page.getByText('Weather unavailable')).toBeVisible()
+    await page.getByText('Spotted it!').click()
+    await expect(page.getByText('Sighting saved.')).toBeVisible()
+    await page.getByRole('button', { name: 'Birds', exact: true }).click()
+    await page.locator('.animal').filter({ hasText: 'California Quail' }).click()
+    await expect(page.locator('.bars div')).toHaveCount(12)
+    await page.getByText('Spotted it!').click()
+    await page.getByText('Spotted it!').click()
+    await expect(page.locator('.stamped')).toBeVisible()
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await expect(page.locator('.tabs .active')).toHaveText('Birds')
+    await expect(page.locator('.animal').filter({ hasText: 'California Quail' })).toBeFocused()
+    await page.getByRole('button', { name: /Life list/ }).click()
+    await expect(page.getByText('Remove', { exact: true })).toHaveCount(1)
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByText('Export').click()])
+    await page.getByText('Remove', { exact: true }).click()
+    await page.getByText('Undo', { exact: true }).click()
+    await page.locator('input[type=file]').setInputFiles(await file.path())
+    await expect(page.getByText('0 added · 1 duplicates')).toBeVisible()
+    await search.fill('golden canyon')
+    await page.locator('.results button').first().click()
+    await expect(page.getByText('No eligible wildlife records yet.')).toBeVisible()
+    await search.fill('mist trail')
+    await page.locator('.results button').first().click()
+    await expect(page.locator('h1')).toHaveText('Mist Trail')
+    await expect(page.locator('.animal').first()).toBeVisible()
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => true))
+    await context.setOffline(true)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.locator('.trail-row').filter({ hasText: 'Mist Trail' }).click({ timeout: 7500 })
+    await expect(page.locator('h1')).toHaveText('Mist Trail')
+    await expect(page.locator('.outline')).toBeVisible()
+    await expect(page.locator('.animal').first()).toBeVisible()
+    expect(problems).toEqual([])
+  })
+
+test('out-of-view recovery with no forecast calls', async ({ page }) => {
+  let requests = 0
+  page.on('request', (req) => {
+    if (req.url().includes('open-meteo')) requests++
+  })
+  await page.goto('/')
+  await page.getByPlaceholder('Search trails or species').fill('bobcat')
+  await page.locator('.results button').first().click()
+  await expect(page.locator('.ranked')).toHaveCount(1)
+  await page.mouse.move(760, 400)
+  await page.mouse.down()
+  await page.mouse.move(1120, 400, { steps: 10 })
+  await page.mouse.up()
+  await page.getByLabel('Zoom in').click()
+  await expect(page.getByText('No trails with records here')).toBeVisible({ timeout: 9000 })
+  await page.getByText('Show nearest trails').click()
+  await expect(page.locator('.ranked')).toHaveCount(1)
+  expect(requests).toBe(0)
+})
+
+test('cards remain usable with images, basemap, and device storage blocked', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'indexedDB', {
+      get() {
+        throw new DOMException('denied', 'SecurityError')
+      },
+    })
+  })
+  await page.route('**/*', (route) => {
+    const request = route.request()
+    return request.resourceType() === 'image' ||
+      request.url().includes('openfreemap.org') ||
+      request.url().includes('open-meteo.com')
+      ? route.abort()
+      : route.continue()
+  })
+  await page.goto('/')
+  await page.getByPlaceholder('Search trails or species').fill('Mist Trail')
+  await page.keyboard.press('ArrowDown')
+  await page.locator('.results button').first().click()
+  await page.locator('.animal').first().click()
+  await page.getByText('Spotted it!').click()
+  await expect(page.getByText(/Could not save/)).toBeVisible()
+  await expect(page.locator('.stamped')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Life list' }).click()
+  await expect(page.getByText(/save your first sighting/)).toBeVisible()
+  await page.getByRole('button', { name: 'About the data' }).click()
+  await expect(page.getByRole('heading', { name: 'About the data' })).toBeVisible()
+})
+
+test('a malformed import preserves previous entries and renders names as text', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Life list' }).click()
+  const row = {
+    speciesName: '<b>Deer</b>',
+    trailName: 'Ridge Trail',
+    localDate: '2024-02-29',
+    speciesId: 'unknown',
+    trailId: 'old',
+  }
+  const upload = (entries: (typeof row)[]) =>
+    page.locator('input[type=file]').setInputFiles({
+      name: 'sightings.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          format: 'trailcritters-life-list',
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          entries,
+        }),
+      ),
+    })
+  await upload([row])
+  await expect(page.getByText('1 added · 0 duplicates')).toBeVisible()
+  await upload([row])
+  await expect(page.getByText('0 added · 1 duplicates')).toBeVisible()
+  await upload([
+    { ...row, speciesId: 'second' },
+    { ...row, localDate: '2025-02-29' },
+  ])
+  await expect(page.getByText(/Invalid row indices 1/)).toBeVisible()
+  await expect(page.getByText('<b>Deer</b>')).toHaveCount(1)
+  await expect(page.getByText('Remove', { exact: true })).toHaveCount(1)
+})

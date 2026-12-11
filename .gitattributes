@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.pmtiles binary
+*.webp binary
+public/data/** -text

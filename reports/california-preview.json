@@ -1,0 +1,150 @@
+{
+  "release": "terrain-552ca2633ced",
+  "cutoff": "2026-12-01T00:00:00Z",
+  "inputs": {
+    "ESA_WorldCover_10m_2021_v200_N30W117_Map.tif": "97c3059ad1ed1937e1cc0a4978e907ccf4e1f9e7ad6d58a70279e15b16969e0a",
+    "ESA_WorldCover_10m_2021_v200_N30W120_Map.tif": "3242f339a2a0c06d2d7a5612f4702d01d24333273571cb12f7d09faa9228f916",
+    "ESA_WorldCover_10m_2021_v200_N33W117_Map.tif": "e0da12cba97b3bf9480fd7d88efb4e4518aed6448e4a5d8a83a40d4fbe12545b",
+    "ESA_WorldCover_10m_2021_v200_N33W123_Map.tif": "1c8fc597b2e6299b7d90425d2092590ce0dcd15d6c354f42ecf13fbc398df121",
+    "ESA_WorldCover_10m_2021_v200_N36W120_Map.tif": "a667a78591c6b654597df9882dc5a76f5136affadc20896171e096758eb73445",
+    "ESA_WorldCover_10m_2021_v200_N36W123_Map.tif": "cd255268fb81c7073bf10e5325e1d11c601dde5dc5ccd9c1f0b40a8bcb8a9b29",
+    "ESA_WorldCover_10m_2021_v200_N36W126_Map.tif": "2a1968b0678ca09d193a63d9b1c0c3b716e60272eb583271496abfd210056288",
+    "ESA_WorldCover_10m_2021_v200_N39W123_Map.tif": "e5b42c591b58da45ed253e13ea4b365678882a9ada0af1c8d4e8cfc1be5751ff",
+    "ESA_WorldCover_10m_2021_v200_N39W126_Map.tif": "76b7f03b077659ca5e396fe0e4e4f415639cb81d2b4650bc90839e7082735b3f",
+    "ESA_WorldCover_10m_2021_v200_N42W123_Map.tif": "2a4205f4bd55ed4cf7c9e21c036c7aea07fa634f0cd66c920907f00b95bf1278",
+    "ESA_WorldCover_10m_2021_v200_N42W126_Map.tif": "381aef1951d855b0e590173ffb772228ea897ddcbc8079198b8f7696d84a19ab",
+    "USGS_1_n37w123.tif": "0d63afb5ec2ac8e55189a774982617de59b3210d3ac8fc763f11d4d5f71a3827",
+    "USGS_1_n38w123.tif": "9b00c16eeb5defde2296e103ec7efd126923fc9f3e976b14a79259e301584af8",
+    "USGS_1_n38w124.tif": "07af816c696dc810e363bdb8cb1d44958f63cec2a17b69604e46c30b09d545a0",
+    "USGS_1_n39w124.tif": "6ede35f2cc48ad8e69649a10402dce3fe44916cf6e46a371a186f2fbc5498208",
+    "USGS_1_n40w124.tif": "716e15df17d99caa3308f52f9faa7398b8bd0345a3d2e0ece44863ab026cb024",
+    "USGS_1_n41w124.tif": "1587f19f468773b03583d6127039d353844c350406eaada2edbe7bf0bf7dcbea",
+    "USGS_1_n41w125.tif": "0ac17d785e0f5a9420f750a3f7f72da100dea916cfeb9b72c471b1cc3e04c421",
+    "USGS_1_n42w124.tif": "ffa612058e53555dea31b36015312e021131a6daed96ac794b5fff0bafdb686e",
+    "USGS_1_n42w125.tif": "bea688d9b019776f75b42b945286741623f0340648c941accec1536712630d61",
+    "USGS_1_n43w124.tif": "ff88c2d6da85c81f400ac38e4eba0eedfe242465ee64b8c843ca0cbb17bd469f",
+    "california-261210.osm.pbf": "d649f24c9596bd218299eeb0fe8aa716982fddfde5fffca39da4fb9dc3b3da20",
+    "county.zip": "da4051717caec55c75e3748c3608c2a3dbde8d1ff401bbaf4f952e3c3fb63ef1",
+    "epa.zip": "9a65f63cf10d7386aa0d2b0f39c9d0ac3d51bf742eb59d750abcf65ecc12f633",
+    "parks.gpkg": "0c12ea5ea0983e5394e15c76532fcc19658b37cdb6b1b866f7523a7f1bc1506b",
+    "state.zip": "3e81cbb6cf5f60d9b01ef3e730afa14d61ce5f784252a0b33a696135e71447bc",
+    "usgs.zip": "dd6978cb4bb25d27d26926d35d31406e5e60317a3da6f7169cd97620e4b155a1"
+  },
+  "sources": {
+    "Census": "2024 boundaries",
+    "EPA": "Level III (2024)",
+    "Elevation": "USGS 3DEP 1 arc-second",
+    "Geofabrik": "california-261210.osm.pbf",
+    "Parks": "OpenStreetMap park boundaries",
+    "USGS": "National Digital Trails",
+    "WorldCover": "ESA WorldCover 2021 v200"
+  },
+  "coverage": {
+    "rasterTiles": 21,
+    "species": 0,
+    "trails": 69708,
+    "withElevation": 11111,
+    "withHabitats": 51608
+  },
+  "tiles": [
+    {
+      "bounds": [
+        -135.0,
+        21.9430455,
+        -112.5,
+        55.776573
+      ],
+      "max": 8,
+      "min": 4,
+      "path": "trails-0.pmtiles"
+    },
+    {
+      "bounds": [
+        -125.15625,
+        31.9521622,
+        -113.90625,
+        42.0329743
+      ],
+      "max": 8,
+      "min": 8,
+      "path": "trails-1.pmtiles"
+    },
+    {
+      "bounds": [
+        -124.453125,
+        31.9521622,
+        -113.90625,
+        42.0329743
+      ],
+      "max": 10,
+      "min": 9,
+      "path": "trails-2.pmtiles"
+    },
+    {
+      "bounds": [
+        -122.6953125,
+        32.2499744,
+        -113.90625,
+        42.0329743
+      ],
+      "max": 10,
+      "min": 10,
+      "path": "trails-3.pmtiles"
+    },
+    {
+      "bounds": [
+        -124.453125,
+        33.4314413,
+        -118.4765625,
+        42.0329743
+      ],
+      "max": 11,
+      "min": 11,
+      "path": "trails-4.pmtiles"
+    },
+    {
+      "bounds": [
+        -118.6523437,
+        32.3985158,
+        -114.0820312,
+        37.9961626
+      ],
+      "max": 11,
+      "min": 11,
+      "path": "trails-5.pmtiles"
+    },
+    {
+      "bounds": [
+        -124.453125,
+        34.0162418,
+        -120.1464843,
+        42.0329743
+      ],
+      "max": 12,
+      "min": 12,
+      "path": "trails-6.pmtiles"
+    },
+    {
+      "bounds": [
+        -120.234375,
+        32.472695,
+        -115.9277343,
+        42.0329743
+      ],
+      "max": 12,
+      "min": 12,
+      "path": "trails-7.pmtiles"
+    },
+    {
+      "bounds": [
+        -116.015625,
+        32.6208701,
+        -114.0820312,
+        36.0313317
+      ],
+      "max": 12,
+      "min": 12,
+      "path": "trails-8.pmtiles"
+    }
+  ]
+}

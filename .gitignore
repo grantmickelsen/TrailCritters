@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.venv/
+__pycache__/
+.inputs/
+.work/
+*.local
+.env*
+public/data/*
+!public/data/sample-*/
+!public/data/current.json
+test-results/
+playwright-report/
