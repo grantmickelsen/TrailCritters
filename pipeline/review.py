@@ -17,6 +17,7 @@ from .calibration import TRAILS, checklists, compare
 from .dwca import extract, GROUP
 from .evidence import LA, RULES
 from .geometry import project
+from .review_geometry import rows as trail_rows
 
 
 FIELDS = ("id,obscured,geoprivacy,taxon_geoprivacy,captive,quality_grade,user.id,"
@@ -24,28 +25,23 @@ FIELDS = ("id,obscured,geoprivacy,taxon_geoprivacy,captive,quality_grade,user.id
 
 
 def geometries(folder):
-    meta = json.loads((folder / "meta.json").read_bytes())
-    index = json.loads((folder / meta["manifest"]).read_bytes())
     ids, regions, parts, owners = [], [], [], []
     selected = []
-    for name in sorted(set(index["trail"].values())):
-        path = folder / name
-        if digest(path) != meta["hashes"][name]:
-            raise ValueError("Trail shard hash mismatch")
-        for tid, trail in json.loads(path.read_bytes()).items():
-            i = len(ids)
-            ids.append(tid)
-            regions.append(trail["region"])
-            for line in trail["lines"]:
-                xs, ys = project(*np.asarray(line).T)
-                xy = np.column_stack([xs, ys])
-                # Tiny envelopes keep the long-distance routes out of unrelated queries.
-                for start in range(0, len(xy)-1, 24):
-                    piece = shapely.LineString(xy[start:start+25])
-                    parts.append(piece)
-                    owners.append(i)
-                    if tid in TRAILS:
-                        selected.append(piece)
+    for trail in trail_rows(folder):
+        tid = trail["id"]
+        i = len(ids)
+        ids.append(tid)
+        regions.append(trail["region"])
+        for line in trail["lines"]:
+            xs, ys = project(*np.asarray(line).T)
+            xy = np.column_stack([xs, ys])
+            # Tiny envelopes keep the long-distance routes out of unrelated queries.
+            for start in range(0, len(xy)-1, 24):
+                piece = shapely.LineString(xy[start:start+25])
+                parts.append(piece)
+                owners.append(i)
+                if tid in TRAILS:
+                    selected.append(piece)
     if not set(TRAILS).issubset(ids):
         raise ValueError("Calibration trail IDs changed")
     return ids, regions, np.asarray(owners), shapely.STRtree(parts), shapely.STRtree(selected)
@@ -158,6 +154,36 @@ def public_batches(ids, cache):
             yield batch, {r["id"]:r for r in json.loads(path.read_bytes())["results"]}, digest(path)
 
 
+def write_summary(out, summary, report):
+    leaders = {}
+    for row in summary["rankings"]:
+        leaders.setdefault(row["group"], row)
+    lines = ["# California wildlife rankings", "",
+        f"The five-year window ending {summary['cutoff'][:10]} (exclusive) contains "
+        f"{summary['rawRecords']:,} GBIF records. The statewide frequency ranking includes "
+        f"{summary['eligibleRecords']:,} publicly reported occurrences across "
+        f"{len(summary['rankings']):,} species in the guide's seven groups. "
+        f"[GBIF download](https://doi.org/{summary['doi']})", "",
+        "## Most recorded species by group", "",
+        "| Group | Species | Occurrences |", "|---|---|---:|"]
+    lines += [f"| {group} | *{r['scientific']}* | {r['records']:,} |" for group,r in leaders.items()]
+    lines += ["", "Counts reflect reports submitted in California. Differences in observer effort affect the order.",
+        "", "## Twelve trail comparisons", "",
+        f"Of {report['candidates']:,} candidate observations, {report['verified']:,} passed the independent "
+        "iNaturalist checks. The trail scores use distinct observer-days within each wildlife group. "
+        "Regional or statewide comparison rates use a deterministic 1-in-512 sample of occurrences.", "",
+        "| Trail | Leading species in score order | Listed as present | Park inventory |",
+        "|---|---|---:|---|"]
+    for t in report["trails"]:
+        names = ", ".join(f"*{r['scientific']}* ({r['checklist']})" for r in t["top"])
+        lines.append(f"| {t['trail']} | {names or 'No eligible species'} | {t['matched']}/{len(t['top'])} "
+                     f"| [{t['park']}]({t['source']['url']}) |")
+    lines += ["", "Each comparison uses up to five scored animal species. Park inventories establish "
+        "park-level plausibility. An unmatched name needs further review, especially for invertebrates. "
+        "The JSON report includes visit counts, scores, exclusions and reference checksums.", ""]
+    (out/"summary.md").write_text("\n".join(lines),encoding="utf8")
+
+
 def review(job_path, folder, lists, out):
     job = json.loads(job_path.read_bytes())
     archive = job_path.parent / (job["key"] + ".zip")
@@ -167,8 +193,14 @@ def review(job_path, folder, lists, out):
     work = job_path.parent / ("review-" + job["key"])
     work.mkdir(exist_ok=True)
     parquet = work / "gbif.parquet"
-    if not parquet.exists():
+    pin = work / "gbif-digests.json"
+    saved = json.loads(pin.read_bytes()) if pin.is_file() else {}
+    if not (parquet.is_file() and saved.get("archive") == job["sha256"]
+            and saved.get("parser") == digest(Path(__file__).with_name("dwca.py"))
+            and saved.get("parquet") == digest(parquet)):
         extract(archive, parquet)
+        pin.write_text(json.dumps(dict(archive=job["sha256"], parquet=digest(parquet),
+            parser=digest(Path(__file__).with_name("dwca.py")))))
     out.mkdir(exist_ok=True, parents=True)
     with duckdb.connect() as db:
         eligible(db, parquet)
@@ -179,6 +211,8 @@ def review(job_path, folder, lists, out):
             rawRecords=db.sql("SELECT count(*) FROM raw").fetchone()[0],
             eligibleRecords=sum(t[3] for t in totals),
             rankings=[dict(group=g, species_id=s, scientific=n, records=c) for g,s,n,c in totals])
+        if job.get("totalRecords") and summary["rawRecords"] != job["totalRecords"]:
+            raise ValueError("Archive count disagrees with GBIF download metadata")
         (out/"statewide-species.json").write_text(json.dumps(summary,ensure_ascii=False),encoding="utf8")
         rows = candidates(db,folder)
     print("Checking", len(rows), "observation IDs", flush=True)
@@ -229,6 +263,7 @@ def review(job_path, folder, lists, out):
         method="All eligible GBIF observations nearest each of 12 preselected trails within 100 m. Rechecked against public iNaturalist identity, privacy, location, taxon, status and license. Local scores use distinct observer-days within taxonomic group. Leave-trail-out comparison rates use a 1/512 statewide occurrence sample. Checklist presence is park-scale and does not validate abundance or trail-level presence.",
         trails=compare(scores,checklists(lists)))
     (out/"trail-calibration.json").write_text(json.dumps(report,indent=2),encoding="utf8")
+    write_summary(out,summary,report)
     print("Verified",verified,"observations;",len(report["trails"]),"trails",flush=True)
 
 

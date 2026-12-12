@@ -1056,6 +1056,7 @@
               skew results.
             </p>
             <h3>Wildlife records</h3>
+              <a href="https://github.com/grantmickelsen/TrailCritters/releases">California wildlife reports and trail comparisons</a>
               {#if meta.statewideRankings}
                 <a download href={root(meta) + meta.statewideRankings}>Download statewide species rankings by observer visits</a>
               {/if}

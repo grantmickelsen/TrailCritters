@@ -144,18 +144,20 @@ def build(data, rasters, catalog, output):
         tiles = {}
         local = meta["sample"] or meta.get("baseline")
         pins = json.loads((rasters / "checksums.json").read_bytes()) if local else {
-            name: meta["inputs"][name] for name in ("dem.tif", "cover.tif")
+            name: pin for name,pin in meta["inputs"].items() if name.endswith((".tif",".vrt"))
         }
         for name, pin in pins.items():
             source = (rasters if local else rasters.parent) / name
             with source.open("rb") as f:
                 if hashlib.file_digest(f, "sha256").hexdigest() != pin:
                     raise ValueError("Unverified raster " + name)
+            if not local and source.stem not in ("dem","cover"):
+                continue
             tile = stack.enter_context(rasterio.open(source))
             if local:
                 tiles[name] = tile
             else:
-                step = 1 if name == "dem.tif" else 3
+                step = 1 if source.stem == "dem" else 3
                 tiles[step] = stack.enter_context(WarpedVRT(tile, crs="EPSG:4326",
                     resampling=rasterio.enums.Resampling.bilinear if step == 1
                     else rasterio.enums.Resampling.nearest))
@@ -195,6 +197,7 @@ def build(data, rasters, catalog, output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--california", action="store_true")
+    parser.add_argument("--input",type=Path,default=Path(".inputs"))
     args = parser.parse_args()
-    build(Path("public/data"), Path(".inputs/rasters"),
+    build(Path("public/data"), args.input/"rasters",
           "baseline.json" if args.california else "current.json", Path("public/terrain"))

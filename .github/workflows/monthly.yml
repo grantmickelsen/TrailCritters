@@ -16,10 +16,14 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     timeout-minutes: 350
     if: github.event.repository.private == false
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -57,8 +61,28 @@ jobs:
           if [ -n "$SNAPSHOT_MANIFEST" ]; then
             echo "ready=yes" >> "$GITHUB_OUTPUT"
           else
-            echo "Privacy companion and pinned spatial manifest pending. No deployment." >> "$GITHUB_STEP_SUMMARY"
+            echo "Publishing the statewide frequency and trail calibration reports. The production field guide is pending its privacy companion." >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Generate real statewide rankings and check twelve trail inventories
+        env:
+          GEOMETRY_FILE: terrain-f0884f0f76c2.jsonl.gz
+          GEOMETRY_SHA256: 76b01184a023a592c7e6efe934c2bf39aa9888088d3489769410d60f8a525b13
+          MONTH: ${{ steps.period.outputs.month }}
+        run: |
+          set -euo pipefail
+          python -m pipeline.gbif
+          curl --fail --location --retry 3 -o ".inputs/$GEOMETRY_FILE" "https://github.com/$GITHUB_REPOSITORY/releases/download/geometry-2026-12/$GEOMETRY_FILE"
+          echo "$GEOMETRY_SHA256  .inputs/$GEOMETRY_FILE" | sha256sum --check
+          python -m pipeline.review --job ".inputs/gbif-$MONTH-01.json" --geometry ".inputs/$GEOMETRY_FILE" --lists ".inputs/nps-$MONTH" --out "$RUNNER_TEMP/reports"
+          cat "$RUNNER_TEMP/reports/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish the aggregate reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MONTH: ${{ steps.period.outputs.month }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/reports"
+          gh release create "wildlife-$MONTH-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "California wildlife rankings for $MONTH" --notes-file summary.md statewide-species.json trail-calibration.json summary.md
       - uses: actions/cache/restore@v4
         with:
           path: .inputs/registry.json
@@ -100,6 +124,19 @@ jobs:
           PROJECT: ${{ vars.PAGES_PROJECT }}
         run: |
           set -eo pipefail
+          python - <<'PY'
+          import os, requests
+          name = os.environ["PROJECT"]
+          url = f"https://api.cloudflare.com/client/v4/accounts/{os.environ['CLOUDFLARE_ACCOUNT_ID']}/pages/projects"
+          headers = {"Authorization": "Bearer " + os.environ["CLOUDFLARE_API_TOKEN"]}
+          project = requests.get(f"{url}/{name}", headers=headers, timeout=30)
+          if project.status_code == 404:
+              project = requests.post(url, headers=headers, json={"name": name, "production_branch": "main"}, timeout=30)
+          project.raise_for_status()
+          result = project.json()["result"]
+          if result["name"] != name or result["production_branch"] != "main" or result.get("source"):
+              raise ValueError("Expected the TrailCritters direct-upload project on main")
+          PY
           npx --yes wrangler@4.173.1 pages deploy dist --project-name "$PROJECT" --branch preview | tee "$RUNNER_TEMP/preview"
           url=$(grep -Eo 'https://[[:alnum:]-]+\.[[:alnum:]-]+\.pages\.dev' "$RUNNER_TEMP/preview" | head -1)
           test -n "$url"

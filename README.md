@@ -91,6 +91,10 @@ python -m pipeline.review --job .inputs/gbif-2026-12-01.json --geometry public/d
 
 The statewide frequency table counts distinct GBIF occurrences within each taxonomic group. The separate calibration checks current public iNaturalist evidence for every candidate assigned to the twelve selected trails, identifies visits by observer and local day, and uses a deterministic statewide comparison sample for the scoring prior. The NPS inventories describe the enclosing parks. An unmatched name can reflect checklist coverage or nomenclature. Production releases with the bulk companion also provide statewide observer-visit rankings in **About the data**.
 
+The scheduled workflow pins the public December trail geometry by SHA-256, refreshes the GBIF snapshot and NPS inventories, and publishes the aggregate reports to [GitHub Releases](https://github.com/grantmickelsen/TrailCritters/releases). Raw observations and observer identities stay in the private working directory. A production field-guide deployment additionally uses the private snapshot manifest and Cloudflare credentials.
+
+On this checkout, `python -m pipeline.local --month 2026-12-01 --spatial-only` verifies the existing spatial snapshot and builds two virtual mosaics over the original 79 raster tiles. After adding the CSV exports, run the command without `--spatial-only` to derive the taxonomy, normalize the observations and pin the December manifest. Build with `python -m pipeline.build --source .inputs/2026-12/snapshot.json` and `python tools/dioramas.py --input .inputs/2026-12`.
+
 On this Windows checkout, `python -m pipeline.gbif` can read the Trailcritters entry in Windows Credential Manager through Git for Windows. The download command uses `GBIF_USER` and `GBIF_PASSWORD` when both are set, which is how GitHub Actions supplies credentials. An existing download can resume from its saved job key without the password.
 
 The scheduled workflow runs at 06:17 UTC on day one or by manual dispatch. It requires a public GitHub repository and uses only static Cloudflare Pages hosting. No accounts, billing changes or deployment are created by the local build.

@@ -3,6 +3,7 @@ from collections import Counter
 import json
 import math
 from pathlib import Path
+import xml.etree.ElementTree as ET
 
 import duckdb
 import geopandas as gp
@@ -44,6 +45,10 @@ class Raster:
         return COVER.get(next(self.read([point])))
 
 
+def mosaic_path(root, stem):
+    return root/(stem + (".tif" if (root/(stem+".tif")).is_file() else ".vrt"))
+
+
 def assemble(root):
     boundary = gp.read_file(root/"state.zip",where="STATEFP='06'").to_crs(3310).geometry.iloc[0]
     shapely.prepare(boundary)
@@ -58,8 +63,8 @@ def enrich(rows,root,full=True):
     counties = polygons(root/"county.zip","NAME","STATEFP='06'")
     regions = polygons(root/"epa.zip","US_L3CODE")
     parks = polygons(root/"parks.gpkg","name") if full else None
-    dem = Raster(root/"dem.tif") if full else None
-    cover = Raster(root/"cover.tif") if full else None
+    dem = Raster(mosaic_path(root,"dem")) if full else None
+    cover = Raster(mosaic_path(root,"cover")) if full else None
     for row in rows:
         geom = row["geom"]
         county = longest_overlap(geom,counties)
@@ -104,8 +109,17 @@ def observations(root):
 def inputs(manifest):
     root = manifest.parent
     config = json.loads(manifest.read_text())
-    required = {"state.zip","county.zip","usgs.zip","parks.gpkg","epa.zip","dem.tif","cover.tif",
+    required = {"state.zip","county.zip","usgs.zip","parks.gpkg","epa.zip",
                 "taxa.json","identity.parquet","occurrences.parquet"}
+    for stem in ("dem","cover"):
+        path = mosaic_path(root,stem)
+        required.add(path.name)
+        if path.suffix == ".vrt":
+            for element in ET.parse(path).iter("SourceFilename"):
+                name = element.text or ""
+                if Path(name).name != name or not name.endswith(".tif") or element.get("relativeToVRT") != "1":
+                    raise ValueError("Unexpected virtual mosaic source")
+                required.add(name)
     required.update(p.name for p in root.glob("*.osm.pbf"))
     required.update(p.name for p in root.glob("*.tif.*"))
     required.update(p.name for p in root.glob("registry.json"))

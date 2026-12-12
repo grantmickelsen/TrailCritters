@@ -10,7 +10,8 @@ import pandas as pd
 from .evidence import INAT
 
 GROUP = """CASE WHEN class='Mammalia' THEN 'Mammals' WHEN class='Aves' THEN 'Birds'
-    WHEN class='Reptilia' THEN 'Reptiles' WHEN class='Amphibia' THEN 'Amphibians'
+    WHEN class IN ('Reptilia','Squamata','Testudines','Crocodylia','Crocodilia','Rhynchocephalia')
+      THEN 'Reptiles' WHEN class='Amphibia' THEN 'Amphibians'
     WHEN class='Insecta' THEN 'Insects' WHEN kingdom='Plantae' THEN 'Plants'
     WHEN kingdom='Fungi' THEN 'Fungi' END"""
 

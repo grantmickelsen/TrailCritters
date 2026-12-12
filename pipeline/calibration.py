@@ -41,15 +41,21 @@ def checklists(folder):
             temp = path.with_suffix(".part")
             temp.write_bytes(response.content)
             temp.replace(path)
-        names = set()
+        names = {}
         for row in json.loads(path.read_bytes()):
             if row["UnitCode"] != park:
                 raise ValueError("Wrong park checklist")
-            if row["Occurrence"] == "Present":
-                tokens = row["ScientificName"].casefold().split()
+            state = row["Occurrence"].casefold()
+            if state not in ("present", "probably present"):
+                continue
+            for entry in [row, *row.get("Synonyms", [])]:
+                tokens = entry["ScientificName"].casefold().split()
                 if len(tokens) >= 2:
-                    names.add(" ".join(tokens[:2]))
-        result[park] = (names, {"url": url, "sha256": digest(path), "presentNames": len(names)})
+                    name = " ".join(tokens[:2])
+                    if name not in names or state == "present":
+                        names[name] = state
+        result[park] = (names, {"url": url, "sha256": digest(path),
+                                "presentNames": sum(s == "present" for s in names.values())})
     return result
 
 
@@ -59,8 +65,7 @@ def compare(scores, lists):
         reference, source = lists[park]
         rows = sorted((s for s in scores.get(tid, []) if s["group"] in ANIMALS),
                       key=lambda s: (-s["base"], -s["k"], s["species_id"]))[:5]
-        top = [dict(row, checklist=("present" if row["scientific"].casefold() in reference
-                                    else "unmatched")) for row in rows]
+        top = [dict(row, checklist=reference.get(row["scientific"].casefold(), "unmatched")) for row in rows]
         results.append(dict(trail=name, trailId=tid, park=park, source=source, top=top,
                             matched=sum(r["checklist"] == "present" for r in top)))
     return results

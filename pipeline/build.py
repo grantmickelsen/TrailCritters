@@ -145,9 +145,9 @@ def build(output=Path("public/data"), source=None):
         folder = Path(tmp)/"release"
         folder.mkdir()
         if source:
-            from .sources import inputs
+            from .sources import inputs, mosaic_path
             trails,taxa,records,habitat,meta,aliases = inputs(source)
-            dem_relief(source.parent/"dem.tif",folder/"relief.webp")
+            dem_relief(mosaic_path(source.parent,"dem"),folder/"relief.webp")
         else:
             trails,taxa,records = sample()
             habitat = lambda point:"Tree cover"

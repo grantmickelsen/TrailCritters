@@ -27,13 +27,25 @@ test('search flies to ranked trails and opens a rotatable, isolated model', asyn
   await page.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   )
-  const pixels = () => canvas.evaluate((c: HTMLCanvasElement) => c.toDataURL().length)
+  await page.evaluate(() => document.fonts.ready.then(() => true))
+  const pixels = () => canvas.evaluate((c: HTMLCanvasElement) => {
+    const thumbnail = document.createElement('canvas')
+    thumbnail.width = thumbnail.height = 64
+    const ctx = thumbnail.getContext('2d')!
+    ctx.drawImage(c, 0, 0, 64, 64)
+    return Array.from(ctx.getImageData(0, 0, 64, 64).data)
+  })
   const initial = await pixels()
-  expect(initial).toBeGreaterThan(10000)
+  const difference = async () => (await pixels()).reduce((sum, v, i) =>
+    sum + Math.abs(v - initial[i]), 0) / initial.length
+  const compass = page.getByLabel('Reset terrain rotation')
+  const rotation = () => compass.locator('svg').evaluate(el => getComputedStyle(el).transform)
+  const north = await rotation()
   await page.getByLabel('Rotate terrain left').click()
-  await expect.poll(pixels).not.toBe(initial)
-  await page.getByLabel('Reset terrain rotation').click()
-  await expect.poll(pixels).toBe(initial)
+  await expect.poll(difference).toBeGreaterThan(2)
+  await compass.click()
+  await expect.poll(rotation).toBe(north)
+  await expect.poll(difference).toBeLessThan(0.5)
   await page.getByLabel('Show map', { exact: true }).click()
   await expect(canvas).toHaveCount(0)
   await expect(page.getByLabel('Zoom in')).toBeVisible()
