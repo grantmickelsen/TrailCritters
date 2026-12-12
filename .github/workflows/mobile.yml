@@ -45,9 +45,14 @@ jobs:
         if: matrix.platform == 'android'
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/test-avds"
+          mkdir -p "$ANDROID_AVD_HOME"
           sudo chmod a+rw /dev/kvm
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'system-images;android-35;google_apis_playstore;x86_64' 'emulator' 'platform-tools'
-          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n TrailCritters -k 'system-images;android-35;google_apis_playstore;x86_64' --device pixel_7
+          avd="$ANDROID_AVD_HOME/TrailCritters.avd"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n TrailCritters -p "$avd" -k 'system-images;android-35;google_apis_playstore;x86_64' --device pixel_7
+          test -s "$avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$avd" > "$ANDROID_AVD_HOME/TrailCritters.ini"
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -accel-check
           df -h "$HOME"
