@@ -27,7 +27,8 @@ def check(root,preview=None):
     if count>18000 or largest.stat().st_size>24*1024**2:
         raise ValueError("Pages asset budget exceeded")
     data=root/"data"
-    release=json.loads((data/"current.json").read_bytes())["release"]
+    pointer=json.loads((data/"current.json").read_bytes())
+    release=pointer["release"]
     folder=data/release
     validate(folder)
     meta=json.loads((folder/"meta.json").read_bytes())
@@ -35,14 +36,23 @@ def check(root,preview=None):
         raise ValueError("A complete statewide release is required for publication")
     if any(p.name not in {"current.json",release} for p in data.iterdir()):
         raise ValueError("Stage only the current production release")
+    lookup=pointer.get("searchLookup")
+    if lookup:
+        if lookup != "/search-v1/" + release:
+            raise ValueError("Invalid search index location")
+        parts=root/"search-v1"/release
+        if {p.name for p in parts.iterdir()} != {f"{i}.json" for i in range(64)}:
+            raise ValueError("Incomplete search index")
     if not preview:
         return
     def get(path,headers=None):
         response=requests.get(urljoin(preview,path),headers=headers,timeout=45)
         response.raise_for_status()
         return response
-    if get("/data/current.json").json()["release"]!=release:
+    if get("/data/current.json").json()!=pointer:
         raise ValueError("Unexpected release at preview")
+    if lookup and get(lookup+"/0.json").content!=(parts/"0.json").read_bytes():
+        raise ValueError("Preview search index mismatch")
     if get("/").content!=(root/"index.html").read_bytes():
         raise ValueError("Preview shell mismatch")
     for tile in meta["tiles"]:

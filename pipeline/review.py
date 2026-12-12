@@ -14,7 +14,7 @@ import shapely
 from pyproj import Transformer
 
 from .build import digest
-from .calibration import TRAILS, checklists, compare
+from .calibration import SITE_IDS, checklists, compare
 from .dwca import extract, GROUP
 from .evidence import LA, RULES
 from .review_geometry import rows as trail_rows
@@ -47,9 +47,9 @@ def geometries(folder):
                 piece = shapely.LineString(xy[start:start+25])
                 parts.append(piece)
                 owners.append(i)
-                if tid in TRAILS:
+                if tid in SITE_IDS:
                     selected.append(piece)
-    if not set(TRAILS).issubset(ids):
+    if not SITE_IDS.issubset(ids):
         raise ValueError("Calibration trail IDs changed")
     return ids, regions, np.asarray(owners), shapely.STRtree(parts), shapely.STRtree(selected)
 
@@ -96,7 +96,7 @@ def candidates(db, folder):
             result[oid] = dict(trail=tid, region=regions[owner], species=sid,
                                scientific=scientific, group=group, taxon=taxon, license=license,
                                lng=lng, lat=lat, sampled=sampled)
-    return {k:v for k,v in result.items() if v["sampled"] or v["trail"] in TRAILS}
+    return {k:v for k,v in result.items() if v["sampled"] or v["trail"] in SITE_IDS}
 
 
 def verify(row, item, cutoff):
@@ -191,6 +191,9 @@ def write_summary(out, summary, report):
         names = ", ".join(f"*{r['scientific']}* ({r['checklist']})" for r in t["top"])
         lines.append(f"| {t['trail']} | {names or 'No eligible species'} | {t['matched']}/{len(t['top'])} "
                      f"| [{t['park']}]({t['source']['url']}) |")
+    for t in report["trails"]:
+        if sel := t.get("selection"):
+            lines.extend(["", f"{sel['originalTrail']}: {sel['reason']} [Park trail guide]({sel['source']})"])
     lines += ["", "Each comparison uses up to five scored animal species. Park inventories establish "
         "park-level plausibility. An unmatched name needs further review, especially for invertebrates. "
         "The JSON report includes visit counts, scores, exclusions and reference checksums.", ""]
@@ -233,7 +236,7 @@ def review(job_path, folder, lists, out):
     visits = defaultdict(set)
     sampled = defaultdict(set)
     labels = {}
-    regions = {r["trail"]:r["region"] for r in rows.values() if r["trail"] in TRAILS}
+    regions = {r["trail"]:r["region"] for r in rows.values() if r["trail"] in SITE_IDS}
     hashes = []
     verified = 0
     for batch, items, sha in public_batches(sorted(rows),work/"privacy"):
@@ -249,7 +252,7 @@ def review(job_path, folder, lists, out):
             labels[sid] = row
             visit = (tid, *result)
             for label in (sid,group):
-                if tid in TRAILS:
+                if tid in SITE_IDS:
                     visits[tid,label].add(visit)
                 if row["sampled"]:
                     for area in (row["region"],"*"):
