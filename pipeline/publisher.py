@@ -90,11 +90,13 @@ def companion(archive, gbif, dest):
         db.execute("SET threads=2")
         db.read_parquet(str(gbif)).create_view("gbif")
         db.sql("""
-            CREATE TEMP TABLE ids AS SELECT DISTINCT occurrence FROM gbif
+            CREATE TEMP TABLE ids AS SELECT DISTINCT occurrence, lat, lng FROM gbif
             WHERE withheld IS NULL AND generalized IS NULL AND present
               AND accuracy > 0 AND accuracy <= 100 AND license IS NOT NULL
               AND rank IN ('SPECIES', 'SUBSPECIES') AND species IS NOT NULL
+              AND isfinite(lat) AND isfinite(lng)
         """)
+        bounds = db.sql("SELECT min(lat), max(lat), min(lng), max(lng) FROM ids").fetchone()
         batches = pd.read_csv(stream, usecols=lambda name: name in REQUIRED, chunksize=250000,
                               dtype="object", keep_default_na=False)
         written = 0
@@ -116,10 +118,12 @@ def companion(archive, gbif, dest):
                        try_cast(decimalLongitude AS DOUBLE) AS source_lng,
                        try_cast(coordinateUncertaintyInMeters AS DOUBLE) AS source_accuracy,
                        taxonID AS source_taxon
-                FROM publisher_rows JOIN ids ON occurrenceID=ids.occurrence
+                FROM publisher_rows
                 WHERE informationWithheld = '' AND captive = 'wild'
                   AND trim(inaturalistLogin) <> '' AND eventDate <> ''
-            """)
+                  AND try_cast(decimalLatitude AS DOUBLE) BETWEEN ? - 0.00001 AND ? + 0.00001
+                  AND try_cast(decimalLongitude AS DOUBLE) BETWEEN ? - 0.00001 AND ? + 0.00001
+            """, params=bounds)
             if rows.count("*").fetchone()[0]:
                 rows.write_parquet(str(work / f"part-{i:06}.parquet"))
                 written += 1
@@ -127,7 +131,11 @@ def companion(archive, gbif, dest):
                 print("Read", (i + 1) * 250000, "publisher rows", flush=True)
         if not written:
             raise ValueError("No matches in the publisher companion")
-        joined = db.read_parquet(str(work / "part-*.parquet")).distinct()
+        db.read_parquet(str(work / "part-*.parquet")).create_view("publisher")
+        joined = db.sql("""
+            SELECT DISTINCT p.* FROM publisher p JOIN ids i USING (occurrence)
+            WHERE abs(p.source_lat-i.lat) <= 0.00001 AND abs(p.source_lng-i.lng) <= 0.00001
+        """)
         joined.create_view("joined")
         if db.sql("SELECT occurrence FROM joined GROUP BY occurrence HAVING count(*) > 1 LIMIT 1").fetchone():
             raise ValueError("Conflicting publisher records for a GBIF observation")

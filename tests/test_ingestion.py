@@ -36,10 +36,11 @@ class Ingestion(unittest.TestCase):
             gbif = root/"gbif.parquet"
             db.sql("""SELECT 'https://www.inaturalist.org/observations/' || n AS occurrence,
                              NULL::VARCHAR AS withheld, NULL::VARCHAR AS generalized,
-                             TRUE AS present, 25 AS accuracy, 'CC BY' AS license, 'SPECIES' AS rank, '1' AS species
+                             TRUE AS present, 25 AS accuracy, 'CC BY' AS license, 'SPECIES' AS rank,
+                             '1' AS species, 37.0 AS lat, -120.0 AS lng
                       FROM range(1,4) AS r(n)
                       UNION ALL SELECT 'https://www.inaturalist.org/observations/4',
-                             'Coordinate uncertainty increased', NULL, TRUE, 25, 'CC BY', 'SPECIES', '1'
+                             'Coordinate uncertainty increased', NULL, TRUE, 25, 'CC BY', 'SPECIES', '1', 37.0, -120.0
                    """).write_parquet(str(gbif))
             out = root/"identity.parquet"
             self.assertEqual(companion(archive, gbif, out), 1)
