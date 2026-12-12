@@ -30,10 +30,10 @@ export async function bootstrap() {
     ? '/data/baseline.json'
     : '/data/current.json'
   memo.delete(url)
-  const { release } = await json<{ release: string }>(url)
+  const { release, searchLookup } = await json<{ release: string; searchLookup?: string }>(url)
   const meta = await json<Meta>('/data/' + release + '/meta.json')
   if (meta.schema !== 1 || meta.release !== release) throw Error('Unsupported release')
-  return { meta, aliases: await json<Aliases>(root(meta) + meta.aliases) }
+  return { meta: { ...meta, searchLookup }, aliases: await json<Aliases>(root(meta) + meta.aliases) }
 }
 async function lookup<T>(meta: Meta, kind: 'species' | 'trail' | 'credits', id: string) {
   const path = (await manifest(meta))[kind][id]

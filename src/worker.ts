@@ -1,10 +1,11 @@
 import { json, manifest } from './data'
+import { searchBucket } from './search-bucket'
 import { center, distance, fold, fresh, intersects, overlaps, score } from './model'
 import type { Box, Hit, Meta, Posting, Species, Weather } from './model'
 
 type Job = {
   token: number
-  meta: Pick<Meta, 'release' | 'manifest'>
+  meta: Pick<Meta, 'release' | 'manifest' | 'searchLookup'>
   view: Box
   query?: string
   species?: Species
@@ -12,13 +13,14 @@ type Job = {
   now: number
   nearest?: boolean
 }
+let latestSearch = 0
 async function run(job: Job) {
   const { meta, view, query, species, now, weather } = job
   const base = new URL('/data/' + meta.release + '/', self.location.origin)
   const get = <T>(name: string) => json<T>(new URL(name, base).href)
-  const index = await manifest(meta)
   const origin = center(view)
   async function postings(id: string, all = false) {
+    const index = await manifest(meta)
     const shards = (index.postings[id] ?? []).filter((s) => all || overlaps(view, s.bounds))
     const rows = (await Promise.all(shards.map((s) => get<Posting[]>(s.path)))).flat()
     return [...new Map(rows.map((t) => [t.id, t])).values()].filter((t) => all || intersects(t, view))
@@ -26,9 +28,26 @@ async function run(job: Job) {
   if (query !== undefined) {
     const q = fold(query)
     if (!q) return []
-    const grams = Array.from({ length: Math.max(0, q.length - 2) }, (_, i) => q.slice(i, i + 3))
-    const parts = index.search.filter((p) => grams.every(g => p.grams.includes(g)))
-    const batches = await Promise.all(parts.map((p) => get<Hit[]>(p.path)))
+    latestSearch = job.token
+    if (meta.searchLookup && q.length < 3) {
+      await new Promise(resolve => setTimeout(resolve, 150))
+      if (latestSearch !== job.token) return []
+    }
+    let paths: string[]
+    if (meta.searchLookup) {
+      const grams = [...new Set([q.slice(0, 4), q.slice(-4)])]
+      const matches = await Promise.all(grams.map(async (gram) => {
+        const bucket = await json<Record<string, string[]>>(meta.searchLookup + '/' + searchBucket(gram) + '.json')
+        return bucket[gram] ?? []
+      }))
+      paths = matches[0].filter(path => matches.length === 1 || matches[1].includes(path))
+    } else {
+      const index = await manifest(meta)
+      const grams = Array.from({ length: Math.max(0, q.length - 2) }, (_, i) => q.slice(i, i + 3))
+      paths = index.search.filter(p => grams.every(g => p.grams.includes(g))).map(p => p.path)
+    }
+    if (latestSearch !== job.token) return []
+    const batches = await Promise.all(paths.map(path => get<Hit[]>(path)))
     type Match = { item: Hit; tier: number; priority: number }
     const sort = (a: Match, b: Match) =>
       a.tier - b.tier ||
@@ -78,6 +97,7 @@ async function run(job: Job) {
     return [...trails, ...top].map((x) => x.item)
   }
   if (!species) return []
+  const index = await manifest(meta)
   const occupied = index.postings[species.id]?.length > 0
   const candidates = await postings(species.id, job.nearest)
   if (job.nearest)

@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitest/config'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { gzipSync } from 'node:zlib'
+import { writeSearchIndex } from './tools/search-index'
 import { cpSync, existsSync, readdirSync, writeFileSync, readFileSync } from 'node:fs'
 
 export default defineConfig({
@@ -31,7 +32,8 @@ export default defineConfig({
           cpSync('public/data/' + release, 'dist/data/' + release, { recursive: true })
           const terrain = 'public/terrain/' + release
           if (existsSync(terrain)) cpSync(terrain, 'dist/terrain/' + release, { recursive: true })
-          writeFileSync('dist/data/' + name, contents)
+          const searchLookup = writeSearchIndex(release)
+          writeFileSync('dist/data/' + name, JSON.stringify({ ...JSON.parse(contents), searchLookup }))
         }
         const shell = [
           '/',

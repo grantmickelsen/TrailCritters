@@ -182,7 +182,7 @@
     if (!worker) connectWorker()
     const token = ++job
     pending.set(token, callback)
-    worker.postMessage({ ...data, token, meta: { release: meta.release, manifest: meta.manifest }, view, now, weather })
+    worker.postMessage({ ...data, token, meta: { release: meta.release, manifest: meta.manifest, searchLookup: meta.searchLookup }, view, now, weather })
     return token
   }
   $: mobile = width < 768

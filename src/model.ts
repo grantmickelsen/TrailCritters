@@ -67,6 +67,7 @@ export type Meta = {
   aliases: string
   tiles: { path: string; min: number; max: number; bounds: Box }[]
   manifest: string
+  searchLookup?: string
   reliefBounds: Point[]
   database: string[]
   statewideRankings?: string

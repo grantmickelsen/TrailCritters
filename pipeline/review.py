@@ -11,14 +11,21 @@ import duckdb
 import numpy as np
 import requests
 import shapely
+from pyproj import Transformer
 
 from .build import digest
 from .calibration import TRAILS, checklists, compare
 from .dwca import extract, GROUP
 from .evidence import LA, RULES
-from .geometry import project
 from .review_geometry import rows as trail_rows
 
+# The archived trail lines and public observations are both in geographic coordinates.
+# Pin the California Albers conversion independently of installed datum grids.
+project = Transformer.from_pipeline(
+    "+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad "
+    "+step +proj=aea +lat_0=0 +lon_0=-120 +lat_1=34 +lat_2=40.5 "
+    "+x_0=0 +y_0=-4000000 +ellps=GRS80"
+).transform
 
 FIELDS = ("id,obscured,geoprivacy,taxon_geoprivacy,captive,quality_grade,user.id,"
           "observed_on,time_observed_at,taxon.id,license_code,geojson,positional_accuracy")
@@ -34,7 +41,7 @@ def geometries(folder):
         regions.append(trail["region"])
         for line in trail["lines"]:
             xs, ys = project(*np.asarray(line).T)
-            xy = np.column_stack([xs, ys])
+            xy = np.round(np.column_stack([xs, ys]), 3)
             # Tiny envelopes keep the long-distance routes out of unrelated queries.
             for start in range(0, len(xy)-1, 24):
                 piece = shapely.LineString(xy[start:start+25])
@@ -67,22 +74,28 @@ def candidates(db, folder):
                          lng, lat, (hash(occurrence) % 512=0) AS statewide FROM eligible""")
     result = {}
     while batch := cursor.fetchmany(50000):
-        points = shapely.points(*project([r[6] for r in batch], [r[7] for r in batch]))
+        xs, ys = project([r[6] for r in batch], [r[7] for r in batch])
+        points = shapely.points(np.round(xs, 3), np.round(ys, 3))
         nearby = focal.query(points, predicate="dwithin", distance=100)[0]
         indices = np.union1d(nearby, np.flatnonzero([r[8] for r in batch])).astype(int)
         if not len(indices):
             continue
-        hits = all_lines.query_nearest(points[indices], max_distance=100, all_matches=True)
-        for local, part in hits.T:
+        local_hits, parts = all_lines.query(points[indices], predicate="dwithin", distance=100)
+        distances = shapely.distance(points[indices[local_hits]], all_lines.geometries[parts])
+        best = {}
+        for local, part, mm in zip(local_hits, parts, np.rint(distances * 1000).astype(int)):
+            owner = owners[part]
+            # Shared routes and reversed lines routinely tie at observation precision.
+            choice = (mm, ids[owner], owner)
+            if local not in best or choice < best[local]:
+                best[local] = choice
+        for local, (_, tid, owner) in best.items():
             i = indices[local]
             url, sid, scientific, group, taxon, license, lng, lat, sampled = batch[i]
             oid = int(url.rsplit("/", 1)[1])
-            tid = ids[owners[part]]
-            # GEOS returns all equidistant segments; use the same ID tie-break as TrailIndex.
-            if oid not in result or tid < result[oid]["trail"]:
-                result[oid] = dict(trail=tid, region=regions[owners[part]], species=sid,
-                                   scientific=scientific, group=group, taxon=taxon, license=license,
-                                   lng=lng, lat=lat, sampled=sampled)
+            result[oid] = dict(trail=tid, region=regions[owner], species=sid,
+                               scientific=scientific, group=group, taxon=taxon, license=license,
+                               lng=lng, lat=lat, sampled=sampled)
     return {k:v for k,v in result.items() if v["sampled"] or v["trail"] in TRAILS}
 
 
@@ -257,7 +270,11 @@ def review(job_path, folder, lists, out):
         rate = hits/others if others else k/n
         base = (k + RULES["prior"]*rate)/(n + RULES["prior"])
         scores[tid].append(dict(species_id=sid,group=group,scientific=label["scientific"],k=k,n=n,base=base))
-    report = dict(doi=job["doi"], geometry=folder.name, checkedAt=datetime.now(timezone.utc).isoformat(),
+    assignments = hashlib.sha256()
+    for oid, row in sorted(rows.items()):
+        assignments.update(f"{oid}\t{row['trail']}\n".encode())
+    report = dict(doi=job["doi"], geometry=folder.name.removesuffix(".jsonl.gz"),
+        assignmentSha256=assignments.hexdigest(), checkedAt=datetime.now(timezone.utc).isoformat(),
         candidates=len(rows), verified=verified, exclusions=dict(rejection),
         privacyBatchDigest=hashlib.sha256("".join(hashes).encode()).hexdigest(),
         method="All eligible GBIF observations nearest each of 12 preselected trails within 100 m. Rechecked against public iNaturalist identity, privacy, location, taxon, status and license. Local scores use distinct observer-days within taxonomic group. Leave-trail-out comparison rates use a 1/512 statewide occurrence sample. Checklist presence is park-scale and does not validate abundance or trail-level presence.",

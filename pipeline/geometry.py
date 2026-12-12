@@ -229,4 +229,4 @@ class TrailIndex:
         indices, tree = self.cells[x,y]
         nearby = tree.query(point, predicate="dwithin", distance=100)
         return min((self.rows[indices[i]] for i in nearby),
-                   key=lambda row: (row["geom"].distance(point), row["id"]), default=None)
+                   key=lambda row: (round(row["geom"].distance(point) * 1000), row["id"]), default=None)
