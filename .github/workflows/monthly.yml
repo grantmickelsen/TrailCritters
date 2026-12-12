@@ -61,7 +61,7 @@ jobs:
           if [ -n "$SNAPSHOT_MANIFEST" ]; then
             echo "ready=yes" >> "$GITHUB_OUTPUT"
           else
-            echo "Publishing the statewide frequency and trail calibration reports. The production field guide is pending its privacy companion." >> "$GITHUB_STEP_SUMMARY"
+            echo "Publishing statewide frequency and trail calibration reports. The production field guide requires a pinned spatial snapshot." >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Generate real statewide rankings and check twelve trail inventories
         env:

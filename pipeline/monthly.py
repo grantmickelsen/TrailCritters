@@ -10,6 +10,7 @@ import requests
 from .build import build, digest
 from .gbif import request
 from .normalize import normalize
+from .publisher import download
 
 
 def main():
@@ -51,7 +52,14 @@ def main():
     config["inputs"][archive]=job["sha256"]
     if "taxa.json" not in config["inputs"] and (root/"taxa.json").exists():
         raise ValueError("Existing taxonomy needs a pinned checksum")
-    normalize(root/archive,root)
+    publisher = None
+    if "identity.parquet" not in config["inputs"]:
+        publisher, source_info = download(root,month)
+        config["sources"]["iNaturalist"] = "iNaturalist Darwin Core archive, " + source_info["modified"]
+        config["companion"] = source_info
+        config["inputs"][publisher.name] = source_info["sha256"]
+    normalize(root/archive,root,publisher)
+    config["inputs"]["identity.parquet"]=digest(root/"identity.parquet")
     config["inputs"]["taxa.json"]=digest(root/"taxa.json")
     config["inputs"]["occurrences.parquet"]=digest(root/"occurrences.parquet")
     config.update(dois=[job["doi"]],query=job["query"])

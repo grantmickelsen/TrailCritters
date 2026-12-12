@@ -9,13 +9,17 @@ from .dwca import extract, GROUP
 from .evidence import INAT
 
 
-def normalize(archive, root):
+def normalize(archive, root, publisher=None):
     # The companion retains raw local timestamps and explicit wild and privacy evidence.
     # File names are fixed. Never extract arbitrary archive member paths.
     with tempfile.TemporaryDirectory(dir=root) as folder:
         work=Path(folder)
         narrow = work / "gbif.parquet"
         extract(archive, narrow)
+        if publisher is not None:
+            from .publisher import companion
+            total = companion(publisher, narrow, root/"identity.parquet")
+            print("Matched", total, "public wild iNaturalist observations to GBIF", flush=True)
         db = duckdb.connect()
         db.read_parquet(str(narrow)).create_view("gbif")
         db.read_parquet(str(root/"identity.parquet")).create_view("identity")

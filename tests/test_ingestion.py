@@ -11,11 +11,42 @@ import duckdb
 from pipeline.evidence import admit, INAT
 from pipeline.identity import convert, FIELDS
 from pipeline.normalize import normalize
+from pipeline.publisher import companion
 from pipeline.review import candidates
 from pipeline.sources import observations
 
 
 class Ingestion(unittest.TestCase):
+    def test_publisher_archive_filters_withheld_and_captive_records(self):
+        with tempfile.TemporaryDirectory() as directory, duckdb.connect() as db:
+            root = Path(directory)
+            archive = root/"publisher.zip"
+            fields = ("occurrenceID inaturalistLogin rightsHolder eventDate informationWithheld captive "
+                      "license decimalLatitude decimalLongitude coordinateUncertaintyInMeters taxonID").split()
+            records = io.StringIO()
+            writer = csv.writer(records)
+            writer.writerow(fields)
+            for oid, withheld, captive in [(1, "", "wild"), (2, "Coordinates hidden", "wild"),
+                                          (3, "", "cultivated"), (4, "", "wild"), (5, "", "wild")]:
+                writer.writerow([f"https://www.inaturalist.org/observations/{oid}", "Example", "Example, Inc.",
+                                 "2025-06-01T12:00:00-07:00", withheld, captive,
+                                 "https://creativecommons.org/licenses/by/4.0/", 37, -120, 25, 15])
+            with zipfile.ZipFile(archive, "w") as zipped:
+                zipped.writestr("observations.csv", records.getvalue())
+            gbif = root/"gbif.parquet"
+            db.sql("""SELECT 'https://www.inaturalist.org/observations/' || n AS occurrence,
+                             NULL::VARCHAR AS withheld, NULL::VARCHAR AS generalized,
+                             TRUE AS present, 25 AS accuracy, 'CC BY' AS license, 'SPECIES' AS rank, '1' AS species
+                      FROM range(1,4) AS r(n)
+                      UNION ALL SELECT 'https://www.inaturalist.org/observations/4',
+                             'Coordinate uncertainty increased', NULL, TRUE, 25, 'CC BY', 'SPECIES', '1'
+                   """).write_parquet(str(gbif))
+            out = root/"identity.parquet"
+            self.assertEqual(companion(archive, gbif, out), 1)
+            result = db.read_parquet(str(out)).fetchone()
+            self.assertTrue(result[0].endswith("/1"))
+            self.assertEqual(result[1:4], ("example", "Example, Inc.", "2025-06-01T12:00:00-07:00"))
+
     def test_shared_route_geometry_keeps_one_guide_assignment(self):
         segment = [[-120.0, 37.0], [-120.0, 37.01]]
         trails = [

@@ -14,6 +14,7 @@ from .build import digest
 from .gbif import request
 from .identity import convert
 from .normalize import normalize
+from .publisher import download
 
 
 def link(source, dest):
@@ -85,7 +86,7 @@ def prepare_spatial(root, month_root, geometry):
     return meta["sources"], result
 
 
-def prepare(root, month, spatial_only):
+def prepare(root, month, spatial_only, csv_companion=False):
     data = Path("public/data")
     geometry = data/json.loads((data/"baseline.json").read_bytes())["release"]
     target = root / str(month)[:7]
@@ -99,16 +100,24 @@ def prepare(root, month, spatial_only):
     archive = root / (job["key"]+".zip")
     link(archive,target/archive.name)
     pins[archive.name] = job["sha256"]
-    csv_hashes = convert(root/"inaturalist",target/"identity.parquet")
-    normalize(archive,target)
+    if csv_companion:
+        provenance = {"exports": convert(root/"inaturalist",target/"identity.parquet")}
+        publisher = None
+        source = "Public-coordinate CSV companion"
+    else:
+        publisher, provenance = download(root,month)
+        link(publisher,target/publisher.name)
+        pins[publisher.name] = provenance["sha256"]
+        source = "iNaturalist Darwin Core archive, " + provenance["modified"]
+    normalize(archive,target,publisher)
     for name in ("identity.parquet","occurrences.parquet","taxa.json"):
         pins[name] = digest(target/name)
     if (root/"registry.json").is_file():
         link(root/"registry.json",target/"registry.json")
         pins["registry.json"] = digest(target/"registry.json")
-    sources.update(GBIF=job["created"], **{"iNaturalist":"Public-coordinate CSV companion"})
+    sources.update(GBIF=job["created"], iNaturalist=source)
     config = dict(cutoff=str(month)+"T00:00:00Z", sources=sources, inputs=pins,
-                  query=job["query"], dois=[job["doi"]], companionExports=csv_hashes)
+                  query=job["query"], dois=[job["doi"]], companion=provenance)
     pending = target/"snapshot.tmp"
     pending.write_text(json.dumps(config,indent=2))
     pending.replace(target/"snapshot.json")
@@ -120,7 +129,8 @@ if __name__ == "__main__":
     parser.add_argument("--root",type=Path,default=Path(".inputs"))
     parser.add_argument("--month",type=date.fromisoformat,required=True)
     parser.add_argument("--spatial-only",action="store_true")
+    parser.add_argument("--csv-companion",action="store_true",help="Use existing exports instead of the public publisher archive")
     args = parser.parse_args()
     if args.month.day != 1:
         parser.error("--month must be the first day of the month")
-    prepare(args.root,args.month,args.spatial_only)
+    prepare(args.root,args.month,args.spatial_only,args.csv_companion)
