@@ -1,5 +1,12 @@
 name: Mobile operating system checks
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Mobile operating system
+        type: choice
+        default: both
+        options: [both, android, ios]
 permissions:
   contents: read
 jobs:
@@ -8,12 +15,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: android
-            runner: ubuntu-latest
-          - platform: ios
-            runner: macos-15
-    runs-on: ${{ matrix.runner }}
+        platform: ${{ fromJSON(inputs.platform == 'android' && '["android"]' || inputs.platform == 'ios' && '["ios"]' || '["android","ios"]') }}
+    runs-on: ${{ matrix.platform == 'ios' && 'macos-15' || 'ubuntu-latest' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -45,9 +48,18 @@ jobs:
           sudo chmod a+rw /dev/kvm
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'system-images;android-35;google_apis_playstore;x86_64' 'emulator' 'platform-tools'
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n TrailCritters -k 'system-images;android-35;google_apis_playstore;x86_64' --device pixel_7
-          "$ANDROID_HOME/emulator/emulator" -avd TrailCritters -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/android.log" 2>&1 &
-          adb wait-for-device
-          until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          df -h "$HOME"
+          "$ANDROID_HOME/emulator/emulator" -avd TrailCritters -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -feature -Vulkan -memory 2048 -cores 2 -partition-size 2048 > "$RUNNER_TEMP/android.log" 2>&1 &
+          emulator=$!
+          ready=false
+          for i in {1..150}; do
+            if ! kill -0 "$emulator" 2>/dev/null; then break; fi
+            if timeout 4 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then ready=true; break; fi
+            sleep 3
+          done
+          if ! "$ready"; then tail -60 "$RUNNER_TEMP/android.log"; adb devices; exit 1; fi
           adb shell input keyevent 82
           adb reverse tcp:4173 tcp:4173
           adb shell am set-debug-app --persistent com.android.chrome
