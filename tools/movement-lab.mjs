@@ -115,6 +115,22 @@ try {
     }
     await page.mouse.up()
     const trace = await recording
+    const renderer = await page.locator('.maplibregl-canvas').evaluate(canvas => {
+      const gl = canvas.getContext('webgl2') || canvas.getContext('webgl')
+      const ext = gl?.getExtension('WEBGL_debug_renderer_info')
+      return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl?.getParameter(gl.RENDERER)
+    })
+    await page.goto('about:blank')
+    const emptyFrames = await page.evaluate(() => new Promise(resolve => {
+      let start, count = 0
+      function next(now) {
+        if (start === undefined) start = now
+        else count++
+        if (now - start >= 5000) resolve(count)
+        else requestAnimationFrame(next)
+      }
+      requestAnimationFrame(next)
+    }))
     const data = {
       chrome: browser.version(),
       width,
@@ -122,6 +138,8 @@ try {
       weatherCalls,
       times,
       trace,
+      renderer,
+      emptyFrames,
       p75: [...times].sort((a, b) => a - b)[Math.ceil(times.length * 0.75) - 1],
       overBudget: trace.filter((f) => f > 16.7).length / trace.length,
     }
@@ -136,6 +154,10 @@ try {
       data.overBudget,
       'weather calls',
       weatherCalls,
+      'empty-page frames',
+      emptyFrames,
+      'renderer',
+      renderer,
     )
     await page.close()
   }

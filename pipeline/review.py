@@ -1,8 +1,10 @@
 """Statewide GBIF frequencies and an independently privacy-checked trail calibration."""
 import argparse
 from collections import Counter, defaultdict
+import csv
 from datetime import datetime, timezone
 import hashlib
+from itertools import groupby
 import json
 from pathlib import Path
 import time
@@ -177,8 +179,17 @@ def public_batches(ids, cache):
 
 def write_summary(out, summary, report):
     leaders = {}
-    for row in summary["rankings"]:
-        leaders.setdefault(row["group"], row)
+    with (out/"statewide-species.csv").open("w", newline="", encoding="utf8") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["group", "rank", "scientific_name", "occurrences", "gbif_species_key"])
+        for group, rows in groupby(summary["rankings"], key=lambda r: r["group"]):
+            previous_count, rank = None, 0
+            for position, row in enumerate(rows, start=1):
+                leaders.setdefault(group, row)
+                if row["records"] != previous_count:
+                    rank = position
+                previous_count = row["records"]
+                writer.writerow([group, rank, row["scientific"], row["records"], row["species_id"]])
     lines = ["# California wildlife rankings", "",
         f"The five-year window ending {summary['cutoff'][:10]} (exclusive) contains "
         f"{summary['rawRecords']:,} GBIF records. The statewide frequency ranking includes "

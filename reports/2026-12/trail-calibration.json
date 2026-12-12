@@ -1,0 +1,737 @@
+{
+  "doi": "10.15468/dl.3tj2zd",
+  "geometry": "terrain-f0884f0f76c2",
+  "assignmentSha256": "be597613beb165aa6289bd177d356d7b44a322c3ac90d6c0d4c05eccb83d38e5",
+  "checkedAt": "2026-12-12T15:53:54.492530+00:00",
+  "candidates": 14447,
+  "verified": 14441,
+  "exclusions": {
+    "status": 1,
+    "privacy": 4,
+    "taxon": 1
+  },
+  "privacyBatchDigest": "8670c099615a7414df5fbe979740de1480469411f6c4115efd50b78642db9354",
+  "method": "All eligible GBIF observations nearest each of 12 preselected trails within 100 m, including routes tied to the nearest millimetre. Rechecked against public iNaturalist identity, privacy, location, taxon, status and license. Local scores use distinct observer-days within taxonomic group. Leave-trail-out comparison rates use a 1/512 statewide occurrence sample. Checklist presence is park-scale and does not validate abundance or trail-level presence.",
+  "trails": [
+    {
+      "trail": "Fern Canyon Trail",
+      "trailId": "osm-w-10254069",
+      "park": "REDW",
+      "source": {
+        "url": "https://irmaservices.nps.gov/v3/rest/npspecies/checklist/REDW?format=json",
+        "sha256": "0a4f32fa223e271fce416adde8dd32b99f0483734a7126d2b195848e0ed3768f",
+        "presentNames": 1560
+      },
+      "top": [
+        {
+          "species_id": "2432022",
+          "group": "Amphibians",
+          "scientific": "Dicamptodon tenebrosus",
+          "k": 12,
+          "n": 15,
+          "base": 0.48,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2490926",
+          "group": "Birds",
+          "scientific": "Ixoreus naevius",
+          "k": 8,
+          "n": 24,
+          "base": 0.23892519970951345,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2482598",
+          "group": "Birds",
+          "scientific": "Cyanocitta stelleri",
+          "k": 7,
+          "n": 24,
+          "base": 0.2131445170660857,
+          "checklist": "present"
+        },
+        {
+          "species_id": "5154117",
+          "group": "Insects",
+          "scientific": "Aquarius remigis",
+          "k": 4,
+          "n": 11,
+          "base": 0.19047619047619047,
+          "checklist": "unmatched"
+        },
+        {
+          "species_id": "9606873",
+          "group": "Birds",
+          "scientific": "Cinclus mexicanus",
+          "k": 4,
+          "n": 24,
+          "base": 0.11764705882352941,
+          "checklist": "present"
+        }
+      ],
+      "matched": 4,
+      "assignedRecords": 562,
+      "sharedRecords": 0
+    },
+    {
+      "trail": "Lassen Peak Trail",
+      "trailId": "osm-w-27030041",
+      "park": "LAVO",
+      "source": {
+        "url": "https://irmaservices.nps.gov/v3/rest/npspecies/checklist/LAVO?format=json",
+        "sha256": "156172c331c570ace46b37e6fde4551006d9a29a37140756a86046ed41e98565",
+        "presentNames": 1278
+      },
+      "top": [
+        {
+          "species_id": "7593288",
+          "group": "Mammals",
+          "scientific": "Callospermophilus lateralis",
+          "k": 34,
+          "n": 36,
+          "base": 0.7391304347826086,
+          "checklist": "present"
+        },
+        {
+          "species_id": "5130696",
+          "group": "Insects",
+          "scientific": "Nymphalis californica",
+          "k": 34,
+          "n": 66,
+          "base": 0.448561880892708,
+          "checklist": "unmatched"
+        },
+        {
+          "species_id": "2482614",
+          "group": "Birds",
+          "scientific": "Nucifraga columbiana",
+          "k": 16,
+          "n": 31,
+          "base": 0.3905439054390544,
+          "checklist": "present"
+        },
+        {
+          "species_id": "4990203",
+          "group": "Insects",
+          "scientific": "Coccinella monticola",
+          "k": 12,
+          "n": 66,
+          "base": 0.15789473684210525,
+          "checklist": "unmatched"
+        },
+        {
+          "species_id": "7340146",
+          "group": "Birds",
+          "scientific": "Dendragapus fuliginosus",
+          "k": 6,
+          "n": 31,
+          "base": 0.14634146341463414,
+          "checklist": "unmatched"
+        }
+      ],
+      "matched": 2,
+      "assignedRecords": 867,
+      "sharedRecords": 0
+    },
+    {
+      "trail": "Bear Valley Trail",
+      "trailId": "osm-r-16675729",
+      "park": "PORE",
+      "source": {
+        "url": "https://irmaservices.nps.gov/v3/rest/npspecies/checklist/PORE?format=json",
+        "sha256": "200b16d7bf783bd84844a1125f0c2ac5411ca952decf86f7998e1ab1a9e14f3e",
+        "presentNames": 1567
+      },
+      "top": [
+        {
+          "species_id": "2431750",
+          "group": "Amphibians",
+          "scientific": "Batrachoseps attenuatus",
+          "k": 9,
+          "n": 17,
+          "base": 0.3838383838383838,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2453826",
+          "group": "Reptiles",
+          "scientific": "Pituophis catenifer",
+          "k": 9,
+          "n": 22,
+          "base": 0.29918032786885246,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2437448",
+          "group": "Mammals",
+          "scientific": "Tamias sonomae",
+          "k": 13,
+          "n": 37,
+          "base": 0.2781602002503129,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2440974",
+          "group": "Mammals",
+          "scientific": "Odocoileus hemionus",
+          "k": 11,
+          "n": 37,
+          "base": 0.26846057571964954,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2451234",
+          "group": "Reptiles",
+          "scientific": "Sceloporus occidentalis",
+          "k": 4,
+          "n": 22,
+          "base": 0.26844262295081966,
+          "checklist": "present"
+        }
+      ],
+      "matched": 5,
+      "assignedRecords": 1469,
+      "sharedRecords": 0
+    },
+    {
+      "trail": "Lands End Trail",
+      "trailId": "osm-w-250220741",
+      "park": "GOGA",
+      "source": {
+        "url": "https://irmaservices.nps.gov/v3/rest/npspecies/checklist/GOGA?format=json",
+        "sha256": "22f1842f230e0c83b319e53391e23858525f2f40f88fd62bac99ce973e492a28",
+        "presentNames": 1623
+      },
+      "top": [
+        {
+          "species_id": "2480542",
+          "group": "Birds",
+          "scientific": "Buteo jamaicensis",
+          "k": 3,
+          "n": 9,
+          "base": 0.16948030453492222,
+          "checklist": "present"
+        },
+        {
+          "species_id": "1311820",
+          "group": "Insects",
+          "scientific": "Dolichovespula arenaria",
+          "k": 2,
+          "n": 6,
+          "base": 0.125,
+          "checklist": "unmatched"
+        },
+        {
+          "species_id": "2484183",
+          "group": "Birds",
+          "scientific": "Euphagus cyanocephalus",
+          "k": 2,
+          "n": 9,
+          "base": 0.11188348229063223,
+          "checklist": "present"
+        },
+        {
+          "species_id": "1341976",
+          "group": "Insects",
+          "scientific": "Apis mellifera",
+          "k": 1,
+          "n": 6,
+          "base": 0.10256410256410256,
+          "checklist": "unmatched"
+        },
+        {
+          "species_id": "5231132",
+          "group": "Birds",
+          "scientific": "Zonotrichia leucophrys",
+          "k": 1,
+          "n": 9,
+          "base": 0.06256206554121152,
+          "checklist": "present"
+        }
+      ],
+      "matched": 3,
+      "assignedRecords": 0,
+      "sharedRecords": 63
+    },
+    {
+      "trail": "Mist Trail",
+      "trailId": "osm-r-6451906",
+      "park": "YOSE",
+      "source": {
+        "url": "https://irmaservices.nps.gov/v3/rest/npspecies/checklist/YOSE?format=json",
+        "sha256": "1f130606f0361171cb41f48123b2d7b62012fb5f50ad01f43823e910d4893649",
+        "presentNames": 1938
+      },
+      "top": [
+        {
+          "species_id": "8080937",
+          "group": "Mammals",
+          "scientific": "Otospermophilus beecheyi",
+          "k": 117,
+          "n": 127,
+          "base": 0.8636753971661658,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2482598",
+          "group": "Birds",
+          "scientific": "Cyanocitta stelleri",
+          "k": 112,
+          "n": 133,
+          "base": 0.7838188871399203,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2451234",
+          "group": "Reptiles",
+          "scientific": "Sceloporus occidentalis",
+          "k": 27,
+          "n": 53,
+          "base": 0.5014311735623211,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2428132",
+          "group": "Amphibians",
+          "scientific": "Pseudacris regilla",
+          "k": 5,
+          "n": 8,
+          "base": 0.45454545454545453,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2444446",
+          "group": "Reptiles",
+          "scientific": "Crotalus oreganus",
+          "k": 19,
+          "n": 53,
+          "base": 0.30418943533697634,
+          "checklist": "present"
+        }
+      ],
+      "matched": 5,
+      "assignedRecords": 474,
+      "sharedRecords": 334
+    },
+    {
+      "trail": "Condor Gulch Trail",
+      "trailId": "osm-r-7139331",
+      "park": "PINN",
+      "source": {
+        "url": "https://irmaservices.nps.gov/v3/rest/npspecies/checklist/PINN?format=json",
+        "sha256": "d3dbbe3ef6725d2405c139bd6bbab61e81558459af2d70e8e9230c077c301f72",
+        "presentNames": 1048
+      },
+      "top": [
+        {
+          "species_id": "2478133",
+          "group": "Birds",
+          "scientific": "Melanerpes formicivorus",
+          "k": 42,
+          "n": 93,
+          "base": 0.41082005251267023,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2451234",
+          "group": "Reptiles",
+          "scientific": "Sceloporus occidentalis",
+          "k": 30,
+          "n": 85,
+          "base": 0.36672325976230896,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2437444",
+          "group": "Mammals",
+          "scientific": "Tamias merriami",
+          "k": 12,
+          "n": 23,
+          "base": 0.36363636363636365,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2428132",
+          "group": "Amphibians",
+          "scientific": "Pseudacris regilla",
+          "k": 1,
+          "n": 2,
+          "base": 0.34848484848484845,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2451029",
+          "group": "Reptiles",
+          "scientific": "Uta stansburiana",
+          "k": 32,
+          "n": 85,
+          "base": 0.3368421052631579,
+          "checklist": "present"
+        }
+      ],
+      "matched": 5,
+      "assignedRecords": 1696,
+      "sharedRecords": 0
+    },
+    {
+      "trail": "Congress Trail",
+      "trailId": "osm-r-16865193",
+      "park": "SEKI",
+      "source": {
+        "url": "https://irmaservices.nps.gov/v3/rest/npspecies/checklist/SEKI?format=json",
+        "sha256": "0544c8a1a6203e7d1ab367e07d31869480311db3ad83f80aa8cbcad5ce02e5cd",
+        "presentNames": 1761
+      },
+      "top": [
+        {
+          "species_id": "2437369",
+          "group": "Mammals",
+          "scientific": "Marmota flaviventris",
+          "k": 16,
+          "n": 52,
+          "base": 0.2604540023894863,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2437281",
+          "group": "Mammals",
+          "scientific": "Tamiasciurus douglasii",
+          "k": 13,
+          "n": 52,
+          "base": 0.21206690561529273,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2440974",
+          "group": "Mammals",
+          "scientific": "Odocoileus hemionus",
+          "k": 10,
+          "n": 52,
+          "base": 0.1875746714456392,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2482492",
+          "group": "Birds",
+          "scientific": "Corvus corax",
+          "k": 6,
+          "n": 24,
+          "base": 0.18117357644164678,
+          "checklist": "present"
+        },
+        {
+          "species_id": "9362842",
+          "group": "Birds",
+          "scientific": "Junco hyemalis",
+          "k": 6,
+          "n": 24,
+          "base": 0.18008827147095,
+          "checklist": "present"
+        }
+      ],
+      "matched": 5,
+      "assignedRecords": 406,
+      "sharedRecords": 15
+    },
+    {
+      "trail": "Golden Canyon Trail",
+      "trailId": "osm-w-10377504",
+      "park": "DEVA",
+      "source": {
+        "url": "https://irmaservices.nps.gov/v3/rest/npspecies/checklist/DEVA?format=json",
+        "sha256": "0db63c192d15b7c5b032b0fbf1a9e38dcccededbebfc3d906fb55e7ed7129cb7",
+        "presentNames": 1854
+      },
+      "top": [
+        {
+          "species_id": "2451029",
+          "group": "Reptiles",
+          "scientific": "Uta stansburiana",
+          "k": 12,
+          "n": 13,
+          "base": 0.5502494654312189,
+          "checklist": "present"
+        },
+        {
+          "species_id": "1862841",
+          "group": "Insects",
+          "scientific": "Hyles lineata",
+          "k": 4,
+          "n": 8,
+          "base": 0.22852103804484758,
+          "checklist": "unmatched"
+        },
+        {
+          "species_id": "2482492",
+          "group": "Birds",
+          "scientific": "Corvus corax",
+          "k": 1,
+          "n": 3,
+          "base": 0.08922319992430694,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2480487",
+          "group": "Birds",
+          "scientific": "Circus cyaneus",
+          "k": 1,
+          "n": 3,
+          "base": 0.07976156684643769,
+          "checklist": "present"
+        },
+        {
+          "species_id": "5231483",
+          "group": "Birds",
+          "scientific": "Salpinctes obsoletus",
+          "k": 1,
+          "n": 3,
+          "base": 0.07692307692307693,
+          "checklist": "present"
+        }
+      ],
+      "matched": 4,
+      "assignedRecords": 113,
+      "sharedRecords": 0
+    },
+    {
+      "trail": "Kelso Dunes Trail",
+      "trailId": "usgs-{34583B3B-6A29-4D3B-BF83-95C1B0B37F9D}",
+      "park": "MOJA",
+      "source": {
+        "url": "https://irmaservices.nps.gov/v3/rest/npspecies/checklist/MOJA?format=json",
+        "sha256": "ffe5cc190b5bb7ca34a4774067fbb17f72115b93b13a44e50b657ebd599fcee2",
+        "presentNames": 1146
+      },
+      "top": [
+        {
+          "species_id": "5222442",
+          "group": "Reptiles",
+          "scientific": "Phrynosoma platyrhinos",
+          "k": 17,
+          "n": 39,
+          "base": 0.3486115757778521,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2451538",
+          "group": "Reptiles",
+          "scientific": "Urosaurus graciosus",
+          "k": 11,
+          "n": 39,
+          "base": 0.22616259618601542,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2459646",
+          "group": "Reptiles",
+          "scientific": "Dipsosaurus dorsalis",
+          "k": 9,
+          "n": 39,
+          "base": 0.18534626965540316,
+          "checklist": "present"
+        },
+        {
+          "species_id": "9451988",
+          "group": "Insects",
+          "scientific": "Eleodes armata",
+          "k": 7,
+          "n": 34,
+          "base": 0.1590909090909091,
+          "checklist": "unmatched"
+        },
+        {
+          "species_id": "1046245",
+          "group": "Insects",
+          "scientific": "Cysteodemus armatus",
+          "k": 6,
+          "n": 34,
+          "base": 0.13636363636363635,
+          "checklist": "unmatched"
+        }
+      ],
+      "matched": 3,
+      "assignedRecords": 319,
+      "sharedRecords": 0
+    },
+    {
+      "trail": "Cavern Point Loop Trail",
+      "trailId": "osm-w-267313884",
+      "park": "CHIS",
+      "source": {
+        "url": "https://irmaservices.nps.gov/v3/rest/npspecies/checklist/CHIS?format=json",
+        "sha256": "041b7a2e40b87a66393e8abd71e6c55e642bebf937fe5d78d4a06c0632da6d0b",
+        "presentNames": 1953
+      },
+      "top": [
+        {
+          "species_id": "2451029",
+          "group": "Reptiles",
+          "scientific": "Uta stansburiana",
+          "k": 21,
+          "n": 21,
+          "base": 0.7254632807137955,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2434559",
+          "group": "Mammals",
+          "scientific": "Urocyon littoralis",
+          "k": 13,
+          "n": 13,
+          "base": 0.600470035252644,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2482399",
+          "group": "Birds",
+          "scientific": "Aphelocoma insularis",
+          "k": 15,
+          "n": 27,
+          "base": 0.40540540540540543,
+          "checklist": "present"
+        },
+        {
+          "species_id": "1817702",
+          "group": "Insects",
+          "scientific": "Lophocampa indistincta",
+          "k": 4,
+          "n": 24,
+          "base": 0.11764705882352941,
+          "checklist": "unmatched"
+        },
+        {
+          "species_id": "2492870",
+          "group": "Birds",
+          "scientific": "Lanius ludovicianus",
+          "k": 4,
+          "n": 27,
+          "base": 0.10897435897435898,
+          "checklist": "present"
+        }
+      ],
+      "matched": 4,
+      "assignedRecords": 174,
+      "sharedRecords": 0
+    },
+    {
+      "trail": "Hidden Valley Nature Trail",
+      "trailId": "osm-r-19001647",
+      "park": "JOTR",
+      "source": {
+        "url": "https://irmaservices.nps.gov/v3/rest/npspecies/checklist/JOTR?format=json",
+        "sha256": "220dda364f0a988e42f867b093f0fc765f0460f7bde8d4a7a46d26a58682df2c",
+        "presentNames": 939
+      },
+      "top": [
+        {
+          "species_id": "2437570",
+          "group": "Mammals",
+          "scientific": "Ammospermophilus leucurus",
+          "k": 47,
+          "n": 52,
+          "base": 0.7580645161290323,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2459705",
+          "group": "Reptiles",
+          "scientific": "Sauromalus ater",
+          "k": 69,
+          "n": 142,
+          "base": 0.45502588438308883,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2491757",
+          "group": "Birds",
+          "scientific": "Amphispiza bilineata",
+          "k": 16,
+          "n": 36,
+          "base": 0.348360874913097,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2451234",
+          "group": "Reptiles",
+          "scientific": "Sceloporus occidentalis",
+          "k": 45,
+          "n": 142,
+          "base": 0.326251078515962,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2451029",
+          "group": "Reptiles",
+          "scientific": "Uta stansburiana",
+          "k": 46,
+          "n": 142,
+          "base": 0.30694564279551334,
+          "checklist": "present"
+        }
+      ],
+      "matched": 5,
+      "assignedRecords": 1752,
+      "sharedRecords": 0
+    },
+    {
+      "trail": "Bayside Trail",
+      "trailId": "osm-w-5960411",
+      "park": "CABR",
+      "source": {
+        "url": "https://irmaservices.nps.gov/v3/rest/npspecies/checklist/CABR?format=json",
+        "sha256": "f6dd96f3e7afb5c7d6b633cc2f62cd58b417bfcbe6f35d4a8fb59ef2cd636b81",
+        "presentNames": 940
+      },
+      "top": [
+        {
+          "species_id": "2451234",
+          "group": "Reptiles",
+          "scientific": "Sceloporus occidentalis",
+          "k": 68,
+          "n": 105,
+          "base": 0.6412580943570768,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2434793",
+          "group": "Mammals",
+          "scientific": "Phoca vitulina",
+          "k": 6,
+          "n": 9,
+          "base": 0.3442389758179232,
+          "checklist": "present"
+        },
+        {
+          "species_id": "2451029",
+          "group": "Reptiles",
+          "scientific": "Uta stansburiana",
+          "k": 38,
+          "n": 105,
+          "base": 0.34338575393154486,
+          "checklist": "present"
+        },
+        {
+          "species_id": "7341600",
+          "group": "Birds",
+          "scientific": "Melozone crissalis",
+          "k": 17,
+          "n": 54,
+          "base": 0.269130608974359,
+          "checklist": "unmatched"
+        },
+        {
+          "species_id": "1341976",
+          "group": "Insects",
+          "scientific": "Apis mellifera",
+          "k": 24,
+          "n": 104,
+          "base": 0.21969957573672744,
+          "checklist": "unmatched"
+        }
+      ],
+      "matched": 3,
+      "assignedRecords": 2086,
+      "sharedRecords": 0
+    }
+  ]
+}

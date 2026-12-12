@@ -82,7 +82,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/reports"
-          gh release create "wildlife-$MONTH-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "California wildlife rankings for $MONTH" --notes-file summary.md statewide-species.json trail-calibration.json summary.md
+          gh release create "wildlife-$MONTH-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "California wildlife rankings for $MONTH" --notes-file summary.md statewide-species.json statewide-species.csv trail-calibration.json summary.md
       - uses: actions/cache/restore@v4
         with:
           path: .inputs/registry.json

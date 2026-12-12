@@ -108,7 +108,11 @@ The scheduled workflow runs at 06:17 UTC on day one or by manual dispatch. It re
 
 ## Verification scope
 
-The local California catalog has 69,708 named trail entries and nine map archives. The wildlife adapter still needs the private pinned inputs and authenticated GBIF download. The public deployment guard deliberately refuses both local catalogs. No real statewide wildlife ranking, production quota result, field calibration, physical phone check, Safari measurement or hosted rollback is asserted.
+The December [statewide occurrence rankings](reports/2026-12/statewide-species.csv) use 4,383,210 qualifying occurrences from the 8,475,996-record GBIF download. In the [twelve-trail comparison](reports/2026-12/summary.md), 14,441 of 14,447 candidates across the focal trails and statewide comparison sample passed independent iNaturalist checks. Four failed the privacy check, one failed the research-grade or wild-status check, and one had a different taxon. The [park inventory review](reports/2026-12/inventory-review.md) documents the matches and gaps.
+
+The local California catalog has 69,708 named trail entries and nine map archives. Production trail cards and statewide observer-visit rankings still need the statewide privacy companion. Final Pages asset counts, production preview and rollback depend on the production build and Cloudflare access.
+
+The [December browser and performance checks](reports/2026-12/performance.md) cover mobile touch, cold statewide search and movement timing. The measurements below describe earlier preview builds.
 
 An initial 20-run lab on sample build `sample-2026-12-b7cfba10adb8` used Chrome 158.0.8127.108 on Windows, an empty context settled for 1.6 seconds before each navigation, disabled service workers, 4× CPU slowdown, 9/1.5 Mbps and 150 ms latency. The first visible locally rendered California map and trail overview took 1,033 ms p75 at 1280 × 800 and 1,028 ms at 390 × 844. Warm suggestions took 30 and 33 ms. Warm trail cards took 49 and 52 ms. These measurements exclude browser startup. The overview precedes detailed vector tiles. The phone-size run is desktop emulation. A full-scale performance signoff still needs cold shard measurements, dense urban pan and frame traces, weather latency, mobile Chrome and Safari.
 
