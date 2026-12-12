@@ -14,7 +14,7 @@ import shapely
 from pyproj import Transformer
 
 from .build import digest
-from .calibration import SITE_IDS, checklists, compare
+from .calibration import TRAILS, checklists, compare
 from .dwca import extract, GROUP
 from .evidence import LA, RULES
 from .review_geometry import rows as trail_rows
@@ -47,9 +47,9 @@ def geometries(folder):
                 piece = shapely.LineString(xy[start:start+25])
                 parts.append(piece)
                 owners.append(i)
-                if tid in SITE_IDS:
+                if tid in TRAILS:
                     selected.append(piece)
-    if not SITE_IDS.issubset(ids):
+    if not set(TRAILS).issubset(ids):
         raise ValueError("Calibration trail IDs changed")
     return ids, regions, np.asarray(owners), shapely.STRtree(parts), shapely.STRtree(selected)
 
@@ -68,6 +68,7 @@ def eligible(db, parquet):
 
 def candidates(db, folder):
     ids, regions, owners, all_lines, focal = geometries(folder)
+    focal_regions = {tid: region for tid, region in zip(ids, regions) if tid in TRAILS}
     # Recheck every assignment to the fixed twelve trails. A deterministic 1/512
     # statewide comparison sample supplies out-of-trail priors without bulk API scraping.
     cursor = db.execute("""SELECT occurrence, species, scientific, bio_group, inat_taxon, license,
@@ -83,20 +84,27 @@ def candidates(db, folder):
         local_hits, parts = all_lines.query(points[indices], predicate="dwithin", distance=100)
         distances = shapely.distance(points[indices[local_hits]], all_lines.geometries[parts])
         best = {}
+        near_sites = defaultdict(dict)
         for local, part, mm in zip(local_hits, parts, np.rint(distances * 1000).astype(int)):
             owner = owners[part]
             # Shared routes and reversed lines routinely tie at observation precision.
             choice = (mm, ids[owner], owner)
             if local not in best or choice < best[local]:
                 best[local] = choice
-        for local, (_, tid, owner) in best.items():
+            if ids[owner] in TRAILS:
+                by_site = near_sites[local]
+                by_site[ids[owner]] = min(mm, by_site.get(ids[owner], mm))
+        for local, (minimum, tid, owner) in best.items():
             i = indices[local]
             url, sid, scientific, group, taxon, license, lng, lat, sampled = batch[i]
             oid = int(url.rsplit("/", 1)[1])
+            sites = sorted(site for site, mm in near_sites.get(local, {}).items() if mm == minimum)
+            if not sampled and not sites:
+                continue
             result[oid] = dict(trail=tid, region=regions[owner], species=sid,
                                scientific=scientific, group=group, taxon=taxon, license=license,
-                               lng=lng, lat=lat, sampled=sampled)
-    return {k:v for k,v in result.items() if v["sampled"] or v["trail"] in SITE_IDS}
+                               lng=lng, lat=lat, sampled=sampled, sites=sites)
+    return result, focal_regions
 
 
 def verify(row, item, cutoff):
@@ -191,9 +199,9 @@ def write_summary(out, summary, report):
         names = ", ".join(f"*{r['scientific']}* ({r['checklist']})" for r in t["top"])
         lines.append(f"| {t['trail']} | {names or 'No eligible species'} | {t['matched']}/{len(t['top'])} "
                      f"| [{t['park']}]({t['source']['url']}) |")
-    for t in report["trails"]:
-        if sel := t.get("selection"):
-            lines.extend(["", f"{sel['originalTrail']}: {sel['reason']} [Park trail guide]({sel['source']})"])
+    lines += ["", "Where routes share a path, the comparison includes observations equally close to the named trail "
+              "and another mapped route, measured to the nearest millimetre. Each observer-day counts once per focal trail. "
+              "The JSON separates records assigned to the trail by the guide's ID rule from records on shared geometry."]
     lines += ["", "Each comparison uses up to five scored animal species. Park inventories establish "
         "park-level plausibility. An unmatched name needs further review, especially for invertebrates. "
         "The JSON report includes visit counts, scores, exclusions and reference checksums.", ""]
@@ -230,13 +238,14 @@ def review(job_path, folder, lists, out):
         if job.get("totalRecords") and summary["rawRecords"] != job["totalRecords"]:
             raise ValueError("Archive count disagrees with GBIF download metadata")
         (out/"statewide-species.json").write_text(json.dumps(summary,ensure_ascii=False),encoding="utf8")
-        rows = candidates(db,folder)
+        rows, regions = candidates(db,folder)
     print("Checking", len(rows), "observation IDs", flush=True)
     rejection = Counter()
     visits = defaultdict(set)
     sampled = defaultdict(set)
+    shared_comparison_visits = defaultdict(set)
+    record_counts = Counter()
     labels = {}
-    regions = {r["trail"]:r["region"] for r in rows.values() if r["trail"] in SITE_IDS}
     hashes = []
     verified = 0
     for batch, items, sha in public_batches(sorted(rows),work/"privacy"):
@@ -251,9 +260,12 @@ def review(job_path, folder, lists, out):
             tid, sid, group = row["trail"], row["species"], row["group"]
             labels[sid] = row
             visit = (tid, *result)
+            for site in row["sites"]:
+                record_counts[site,"assigned" if site == tid else "shared"] += 1
+                for label in (sid,group):
+                    visits[site,label].add(result)
+                    shared_comparison_visits[site,label].add(visit)
             for label in (sid,group):
-                if tid in SITE_IDS:
-                    visits[tid,label].add(visit)
                 if row["sampled"]:
                     for area in (row["region"],"*"):
                         sampled[area,label].add(visit)
@@ -266,8 +278,8 @@ def review(job_path, folder, lists, out):
         k,n = len(detections),len(visits[tid,group])
         region = regions[tid]
         for area in (region,"*"):
-            others = len(sampled[area,group] - visits[tid,group])
-            hits = len(sampled[area,sid] - detections)
+            others = len(sampled[area,group] - shared_comparison_visits[tid,group])
+            hits = len(sampled[area,sid] - shared_comparison_visits[tid,sid])
             if others >= RULES["comparisonVisits"]:
                 break
         rate = hits/others if others else k/n
@@ -275,13 +287,16 @@ def review(job_path, folder, lists, out):
         scores[tid].append(dict(species_id=sid,group=group,scientific=label["scientific"],k=k,n=n,base=base))
     assignments = hashlib.sha256()
     for oid, row in sorted(rows.items()):
-        assignments.update(f"{oid}\t{row['trail']}\n".encode())
+        assignments.update(f"{oid}\t{row['trail']}\t{','.join(row['sites'])}\n".encode())
     report = dict(doi=job["doi"], geometry=folder.name.removesuffix(".jsonl.gz"),
         assignmentSha256=assignments.hexdigest(), checkedAt=datetime.now(timezone.utc).isoformat(),
         candidates=len(rows), verified=verified, exclusions=dict(rejection),
         privacyBatchDigest=hashlib.sha256("".join(hashes).encode()).hexdigest(),
-        method="All eligible GBIF observations nearest each of 12 preselected trails within 100 m. Rechecked against public iNaturalist identity, privacy, location, taxon, status and license. Local scores use distinct observer-days within taxonomic group. Leave-trail-out comparison rates use a 1/512 statewide occurrence sample. Checklist presence is park-scale and does not validate abundance or trail-level presence.",
+        method="All eligible GBIF observations nearest each of 12 preselected trails within 100 m, including routes tied to the nearest millimetre. Rechecked against public iNaturalist identity, privacy, location, taxon, status and license. Local scores use distinct observer-days within taxonomic group. Leave-trail-out comparison rates use a 1/512 statewide occurrence sample. Checklist presence is park-scale and does not validate abundance or trail-level presence.",
         trails=compare(scores,checklists(lists)))
+    for trail in report["trails"]:
+        trail["assignedRecords"] = record_counts[trail["trailId"], "assigned"]
+        trail["sharedRecords"] = record_counts[trail["trailId"], "shared"]
     (out/"trail-calibration.json").write_text(json.dumps(report,indent=2),encoding="utf8")
     write_summary(out,summary,report)
     print("Verified",verified,"observations;",len(report["trails"]),"trails",flush=True)

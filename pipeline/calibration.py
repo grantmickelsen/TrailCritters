@@ -24,12 +24,6 @@ TRAILS = {
     "osm-w-5960411": ("Bayside Trail", "CABR"),
 }
 ANIMALS = {"Mammals", "Birds", "Reptiles", "Amphibians", "Insects"}
-# The original 281 m Lands End branch can have no assigned animal visits where
-# paths overlap. Select the longest named Coastal Trail segment in Lands End
-# from trail geometry alone, before counting wildlife on the alternative.
-LANDS_END = "osm-w-250220741"
-COASTAL_TRAIL = "osm-w-23866672"
-SITE_IDS = {*TRAILS, COASTAL_TRAIL}
 
 
 def checklists(folder):
@@ -69,19 +63,11 @@ def compare(scores, lists):
     results = []
     for tid, (name, park) in TRAILS.items():
         reference, source = lists[park]
-        selection = {}
-        if tid == LANDS_END and not any(r["group"] in ANIMALS for r in scores.get(tid, [])):
-            selection = dict(originalTrail=name, originalTrailId=tid, originalAnimalSpecies=0,
-                reason="The 281 m branch has no eligible animal species. The substitute is the longest mapped Coastal Trail segment in Lands End (885 m).",
-                source="https://www.nps.gov/goga/planyourvisit/landsend.htm")
-            tid, name = COASTAL_TRAIL, "Coastal Trail at Lands End"
         rows = sorted((s for s in scores.get(tid, []) if s["group"] in ANIMALS),
                       key=lambda s: (-s["base"], -s["k"], s["species_id"]))[:5]
         top = [dict(row, checklist=reference.get(row["scientific"].casefold(), "unmatched")) for row in rows]
         results.append(dict(trail=name, trailId=tid, park=park, source=source, top=top,
                             matched=sum(r["checklist"] == "present" for r in top)))
-        if selection:
-            results[-1]["selection"] = selection
     return results
 
 
@@ -92,7 +78,7 @@ def release_scores(folder):
     idx = json.loads((folder / meta["manifest"]).read_bytes())
     scores = {}
     taxa = {}
-    for tid in SITE_IDS:
+    for tid in TRAILS:
         trail = json.loads((folder / idx["trail"][tid]).read_bytes())[tid]
         rows = []
         for row in trail["rows"]:
