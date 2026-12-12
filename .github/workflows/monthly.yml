@@ -8,6 +8,10 @@ on:
         description: Existing GBIF download key for this month's exact query (optional)
         required: false
         type: string
+      verify_publisher:
+        description: Validate the full iNaturalist archive join without publishing a release
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -19,7 +23,7 @@ jobs:
     permissions:
       contents: write
     timeout-minutes: 350
-    if: github.event.repository.private == false
+    if: github.event.repository.private == false && !inputs.verify_publisher
     steps:
       - uses: actions/checkout@v4
         with:
@@ -150,3 +154,47 @@ jobs:
         with:
           path: .inputs/registry.json
           key: trails-registry-${{ github.run_id }}-${{ github.run_attempt }}
+  verify-publisher:
+    if: github.event.repository.private == false && inputs.verify_publisher
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.lock
+      - name: Download the public source archives and validate the join
+        env:
+          EXISTING_KEY: ${{ inputs.gbif_key }}
+          GBIF_USER: ${{ secrets.GBIF_USER }}
+          GBIF_PASSWORD: ${{ secrets.GBIF_PASSWORD }}
+        run: |
+          set -euo pipefail
+          python -m pip install -r requirements.lock
+          python -m unittest discover -s tests
+          python -m pipeline.gbif --key "$EXISTING_KEY"
+          python - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json
+          from collections import Counter
+          from datetime import datetime, timezone
+          from pathlib import Path
+          from pipeline.evidence import admit
+          from pipeline.normalize import normalize
+          from pipeline.publisher import download
+          from pipeline.sources import observations
+
+          root = Path(".inputs")
+          cutoff = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+          job = json.loads((root / f"gbif-{cutoff.date()}.json").read_bytes())
+          publisher, provenance = download(root, cutoff.date())
+          normalize(root / (job["key"] + ".zip"), root, publisher)
+          taxa = json.loads((root / "taxa.json").read_bytes())
+          counts = Counter(admit(row, cutoff, taxa) or "eligible" for row in observations(root))
+          if not counts["eligible"]:
+              raise ValueError("No eligible observations after checking both archives")
+          print(json.dumps({"gbif": job["doi"], "publisher": provenance, "observations": counts}, indent=2))
+          PY
