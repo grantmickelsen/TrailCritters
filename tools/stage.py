@@ -1,6 +1,5 @@
 """Fail closed on incomplete or over-budget Pages artifacts, before any upload."""
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import sys
@@ -14,6 +13,13 @@ from pipeline.build import validate
 
 def check(root,preview=None):
     files=[p for p in root.rglob("*") if p.is_file()]
+    for path in files:
+        relative = path.relative_to(root)
+        if (any(part.startswith(".") for part in relative.parts)
+                or path.suffix.lower() in {".parquet",".zip",".csv",".tsv",".pbf",".gpkg",".sqlite",".pem",".key"}
+                or path.name.lower() in {"_worker.js","registry.json","snapshot.json","taxa.json"}
+                or relative.parts[0] == "functions"):
+            raise ValueError("Private build input or executable hosting asset in staging: " + str(relative))
     largest=max(files,key=lambda p:p.stat().st_size)
     count=len(files)
     print("Deploy assets",count,"total",sum(f.stat().st_size for f in files),

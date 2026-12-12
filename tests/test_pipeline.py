@@ -25,6 +25,12 @@ class Contract(unittest.TestCase):
                 for secret in [b'"observer"',b'"lng"',b'"lat"',b'"occurrence"']:
                     self.assertNotIn(secret,file.read_bytes())
             trails=json.loads((release/"trail-0.json").read_bytes())
+            for trail in trails.values():
+                self.assertTrue(trail["sources"])
+                self.assertTrue(all(key.startswith(("osm-", "usgs-")) for key in trail["sources"]))
+            self.assertIn("Emerald Bay Trail", trails["t-10"]["aliases"])
+            self.assertEqual(trails["t-10"]["sources"], ["osm-w-252387786"])
+            self.assertEqual(len(trails["t-0"]["lines"]), 4)
             for tid in ("t-5","t-6"):
                 self.assertEqual(trails[tid]["name"],"Ridge Trail")
                 quail=next(r for r in trails[tid]["rows"] if r["species_id"]=="s-1")

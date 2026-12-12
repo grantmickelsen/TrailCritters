@@ -1,0 +1,310 @@
+import { tilt, type Surface } from './terrain'
+import { foliage } from './foliage'
+import { atmosphere } from './atmosphere'
+import { waterBuffers, waterLayer } from './water'
+
+type Vertex = Surface['vertices'][number] & { x: number; y: number }
+type XY = { x: number; y: number }
+
+// Interpolate colour and elevation on the same projected triangles. The elevation
+// gradient converts distance to a contour into screen pixels, even on steep slopes.
+function triangle(
+  image: ImageData,
+  a: Vertex,
+  b: Vertex,
+  c: Vertex,
+  dark: boolean,
+  weight: number,
+  buffers: ReturnType<typeof waterBuffers>,
+) {
+  const bx = b.x - a.x,
+    by = b.y - a.y,
+    cx = c.x - a.x,
+    cy = c.y - a.y
+  const area = bx * cy - cx * by
+  if (area <= 0) return
+  const left = Math.max(0, Math.ceil(Math.min(a.x, b.x, c.x)))
+  const right = Math.min(image.width - 1, Math.max(a.x, b.x, c.x))
+  const upper = Math.max(0, Math.ceil(Math.min(a.y, b.y, c.y)))
+  const lower = Math.min(image.height - 1, Math.max(a.y, b.y, c.y))
+  const dzB = b.level - a.level,
+    dzC = c.level - a.level
+  const grad = Math.hypot(cy * dzB - by * dzC, bx * dzC - cx * dzB) / area
+  const pixels = image.data
+  for (let y = upper; y <= lower; y++) {
+    for (let x = left; x <= right; x++) {
+      const u = ((x - a.x) * cy - (y - a.y) * cx) / area
+      const v = ((y - a.y) * bx - (x - a.x) * by) / area
+      if (u < -1e-6 || v < -1e-6 || u + v > 1.000001) continue
+      const level = a.level + dzB * u + dzC * v
+      const nearest = Math.round(level)
+      const width = nearest % 5 === 0 ? 0.84 : 0.43
+      const ink = grad
+        ? Math.min(1, Math.max(0, 0.5 + width * weight - Math.abs(level - nearest) / grad))
+        : 0
+      const offset = (y * image.width + x) * 4
+      if (buffers.elevation) buffers.elevation[offset / 4] = a.h * (1 - u - v) + b.h * u + c.h * v
+      if (buffers.lake) {
+        const water = buffers.waterAt
+          ? buffers.waterAt(a.u * (1 - u - v) + b.u * u + c.u * v, a.v * (1 - u - v) + b.v * u + c.v * v)
+          : a.water * (1 - u - v) + b.water * u + c.water * v
+        buffers.lake[offset / 4] = 0
+        if (water >= 0.5) {
+          const light = a.direct * (1 - u - v) + b.direct * u + c.direct * v
+          buffers.lake[offset / 4] = 1 + Math.round(light * 254)
+          if (buffers.windProjection) {
+            const east = a.u * (1 - u - v) + b.u * u + c.u * v - 0.5
+            const south = a.v * (1 - u - v) + b.v * u + c.v * v - 0.5
+            buffers.windProjection[offset / 4] =
+              (east * buffers.wind.east + south * buffers.wind.south) * 32000
+          }
+          const shoal = (1 - water) * 2
+          const ripple = Math.sin(y / (2 * weight) + 0.8 * Math.sin(x / (11 * weight)))
+          const brightness = (dark ? 0.58 : 0.81) + light * 0.23 + ripple * 0.031
+          pixels[offset] = (47 + shoal * 87) * brightness
+          pixels[offset + 1] = (151 + shoal * 60) * brightness
+          pixels[offset + 2] = (176 + shoal * 33) * brightness
+          pixels[offset + 3] = 255
+          continue
+        }
+      }
+      // Fine paper grain anchored to the ground, independent of camera motion.
+      const east = Math.floor((a.u * (1 - u - v) + b.u * u + c.u * v) * 410)
+      const south = Math.floor((a.v * (1 - u - v) + b.v * u + c.v * v) * 410)
+      let grain = (((Math.imul(east, 15485863) ^ Math.imul(south, 32452843)) >>> 16) % 11) - 5
+      if (a.material === 'sand') grain += 4 * Math.sin(south * 0.9 + east * 0.13 + Math.sin(east * 0.07))
+      else if (a.material === 'badland') grain += 6 * Math.cos(level * 3.2 + Math.sin(east * 0.032))
+      else if (a.material === 'rock') grain *= 1.7
+      grain *= 1 - 0.75 * a.snow
+      for (let k = 0; k < 3; k++) {
+        const value = grain + a.rgb[k] * (1 - u - v) + b.rgb[k] * u + c.rgb[k] * v
+        pixels[offset + k] = dark ? value + ink * (242 - value) * 0.38 : value * (1 - ink * 0.42)
+      }
+      pixels[offset + 3] = 255
+    }
+  }
+}
+
+function path(ctx: CanvasRenderingContext2D, points: XY[]) {
+  ctx.beginPath()
+  for (const point of points) ctx.lineTo(point.x, point.y)
+}
+
+function sunDisc(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, up: number) {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.scale(radius, radius)
+  const glow = ctx.createRadialGradient(0, 0, 0.8, 0, 0, Math.min(4.6, y / radius))
+  glow.addColorStop(0, '#ffce57a6')
+  glow.addColorStop(1, '#ffba3d00')
+  ctx.strokeStyle = up < 0.28 ? '#e67d31' : '#e8a22b'
+  ctx.lineWidth = 0.105
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  for (let i = 0; i < 12; i++) {
+    ctx.moveTo(0, 1.29)
+    ctx.lineTo(0, i % 2 ? 1.53 : 1.83)
+    ctx.rotate(Math.PI / 6)
+  }
+  ctx.stroke()
+  const disc = ctx.createLinearGradient(0, -1, 0, 1)
+  disc.addColorStop(0, '#fffbd0')
+  disc.addColorStop(1, up < 0.28 ? '#ff9745' : '#ffd04b')
+  ctx.fillStyle = disc
+  ctx.beginPath()
+  ctx.arc(0, 0, 1, 0, Math.PI * 2)
+  ctx.stroke()
+  ctx.fill()
+  ctx.fillStyle = glow
+  ctx.fillRect(-5, -5, 10, 10)
+  ctx.restore()
+}
+
+export function draw(canvas: HTMLCanvasElement, model: Surface, angle: number, dragging: boolean) {
+  const screen = canvas.getContext('2d')!
+  const { vertices, size, routes, dark, sun } = model
+  const width = canvas.clientWidth,
+    height = canvas.clientHeight
+  if (!width || !height) return
+  const ratio = Math.min(dragging ? 1 : 2, 1800 / width, 1500 / height)
+  canvas.width = Math.round(width * ratio)
+  canvas.height = Math.round(height * ratio)
+  const cos = Math.cos(angle),
+    sin = Math.sin(angle)
+  const sunRight = sun.east * cos - sun.south * sin
+  const sunNear = sun.east * sin + sun.south * cos
+  const depth = (u: number, v: number) => (u - 0.5) * sin + (v - 0.5) * cos
+  const base = -0.109
+  const across = Math.abs(cos) + Math.abs(sin)
+  const bottom = (across * tilt) / 2 - base
+  let top = 0
+  for (const p of vertices) top = Math.min(top, depth(p.u, p.v) * tilt - p.h)
+  const side = Math.min((canvas.width * 0.91) / across, (canvas.height * 0.78) / (bottom - top))
+  const unit = Math.max(0.62, Math.min(1.25, side / (ratio * 540))) * ratio
+  function project(u: number, v: number, h: number): XY {
+    return {
+      x: canvas.width / 2 + side * ((u - 0.5) * cos - (v - 0.5) * sin),
+      y: canvas.height * 0.525 + side * (depth(u, v) * tilt - h - (bottom + top) / 2),
+    }
+  }
+  const points = vertices.map((p) => ({ ...p, ...project(p.u, p.v, p.h) }))
+  const last = size - 1
+  const image = screen.createImageData(canvas.width, canvas.height)
+  const buffers = waterBuffers(model, image.width * image.height)
+  // Traverse from the back corner towards the camera for correct ridge occlusion.
+  for (let j = 0; j < last; j++) {
+    const y = cos >= 0 ? j : last - j - 1
+    for (let i = 0; i < last; i++) {
+      const x = sin >= 0 ? i : last - i - 1
+      const k = x + y * size
+      const a = points[k],
+        b = points[k + 1],
+        c = points[k + size],
+        d = points[k + size + 1]
+      triangle(image, a, b, c, dark, unit, buffers)
+      triangle(image, b, d, c, dark, unit, buffers)
+    }
+  }
+  screen.putImageData(image, 0, 0)
+  const { wind, cloud } = model.environment
+  const windRight = wind.east * cos - wind.south * sin
+  const windNear = wind.east * sin + wind.south * cos
+  const air = atmosphere(canvas, model, windRight, windNear, unit)
+  // On phones the Map and theme buttons share the top of the sky.
+  const skyWidth =
+    width < 550 ? Math.max(0, canvas.width / 2 - ratio * (sunRight < 0 ? 122 : 79)) : canvas.width * 0.39
+  const sunX = canvas.width / 2 + sunRight * Math.min(skyWidth, side * 0.85)
+  if (sun.up > 0) {
+    // Compress the sky into the headroom above the cutout. Near-side
+    // sunlight sits lower than a matching bearing behind the terrain.
+    const radius = Math.min(19 * unit, canvas.height * 0.035)
+    const sunY = radius * 2 + canvas.height * (1 - sun.up) * (0.085 + 0.036 * sunNear)
+    screen.save()
+    screen.globalCompositeOperation = 'destination-over'
+    screen.globalAlpha = 1 - cloud ** 2 * 0.85
+    sunDisc(screen, sunX, sunY, radius, sun.up)
+    screen.restore()
+  }
+  const rim = [project(0, 0, base), project(1, 0, base), project(1, 1, base), project(0, 1, base)]
+  screen.save()
+  screen.globalCompositeOperation = 'destination-over'
+  screen.shadowColor = dark ? '#050f1dd9' : '#51331e70'
+  screen.shadowOffsetX = -side * 0.048 * sunRight * sun.direct
+  screen.shadowOffsetY = side * (0.022 - 0.037 * sunNear * sun.direct)
+  screen.shadowBlur = side * 0.047
+  path(screen, rim)
+  screen.fillStyle = dark ? '#142332' : '#826046'
+  screen.fill()
+  screen.restore()
+  const water = waterLayer(screen, model, project, buffers, side, unit, sunX, windRight, windNear)
+  function layer() {
+    const copy = document.createElement('canvas')
+    copy.width = canvas.width
+    copy.height = canvas.height
+    return copy.getContext('2d')!
+  }
+  let ctx = screen
+  // The two exposed cuts share a continuous series of sediment bands.
+  const front = cos >= 0 ? last : 0,
+    right = sin >= 0 ? last : 0
+  const edges = [
+    Array.from({ length: size }, (_, i) => points[front * size + i]),
+    Array.from({ length: size }, (_, i) => points[i * size + right]),
+  ]
+  ctx.lineJoin = 'round'
+  for (const [index, edge] of edges.entries()) {
+    const facing = index ? sun.east * (right ? 1 : -1) : sun.south * (front ? 1 : -1)
+    const palette = dark
+      ? ['#213447', '#405861', '#334754', '#57685f', '#425b5a', '#91a477']
+      : ['#754638', '#c17548', '#ae603e', '#dc9153', '#edb569', '#f6d589']
+    const cuts = [1, 0.91, 0.8, 0.68, 0.48, 0.1, 0]
+    const layer = (fraction: number) =>
+      edge.map((p) => {
+        const h = p.h * (1 - fraction) + base * fraction
+        const bend = Math.sin((p.u + p.v) * 8 + fraction * 4) * 0.009 * Math.sin(fraction * Math.PI)
+        return project(p.u, p.v, h + bend)
+      })
+    for (let i = 0; i < palette.length; i++) {
+      path(ctx, [...layer(cuts[i]), ...layer(cuts[i + 1]).reverse()])
+      ctx.closePath()
+      ctx.fillStyle = ctx.strokeStyle = palette[i]
+      ctx.lineWidth = 1.25
+      ctx.stroke()
+      ctx.fill()
+    }
+    path(ctx, [...edge, ...layer(1).reverse()])
+    ctx.closePath()
+    ctx.globalAlpha = 0.32 + (1 - sun.daylight) * 0.12 - Math.max(0, facing) * sun.direct * 0.32
+    ctx.fillStyle = dark ? '#081326' : '#582c22'
+    ctx.fill()
+    ctx.globalAlpha = 1
+    ctx.strokeStyle = dark ? '#102636' : '#694c36aa'
+    ctx.lineWidth = unit
+    ctx.stroke()
+  }
+
+  const projected = routes.map((route) => route.map(([x, y, h]) => project(x, y, h)))
+  const plants = foliage(screen, model, project, depth, side, sunRight, windRight, windNear)
+  const paint = (seconds: number) => {
+    water?.(screen, seconds)
+    plants.paint(screen, seconds)
+    air.paint(screen, seconds)
+  }
+  // Only moving scenes need a background and a transparent trail overlay.
+  const background = !dragging && (water || plants.moving || air.moving) ? layer() : undefined
+  if (background) {
+    background.drawImage(canvas, 0, 0)
+    ctx = layer()
+  } else paint(0)
+  ctx.lineJoin = 'round'
+  ctx.lineCap = 'round'
+  const trail = new Path2D()
+  for (const line of projected) {
+    trail.moveTo(line[0].x, line[0].y)
+    for (const p of line) trail.lineTo(p.x, p.y)
+  }
+  for (const [thickness, color] of [
+    [12, '#33271869'],
+    [9, '#fff7d6'],
+    [5.4, dark ? '#ed8c32' : '#be4323'],
+  ] as const) {
+    ctx.lineWidth = thickness * unit
+    ctx.strokeStyle = color
+    ctx.stroke(trail)
+  }
+  const start = projected[0]?.[0]
+  if (!start) return
+  ctx.translate(start.x, start.y)
+  ctx.scale(unit, unit)
+  ctx.fillStyle = '#fff9de'
+  ctx.strokeStyle = '#562d20'
+  ctx.lineWidth = 2
+  ctx.beginPath()
+  ctx.arc(0, 0, 7, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.moveTo(0, 0)
+  ctx.lineTo(0, -36)
+  ctx.lineWidth = 3.5
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.moveTo(0, -36)
+  ctx.lineTo(24, -29)
+  ctx.lineTo(0, -21)
+  ctx.closePath()
+  ctx.fillStyle = '#da5329'
+  ctx.fill()
+  ctx.lineWidth = 2
+  ctx.strokeStyle = '#ffefd0'
+  ctx.stroke()
+  const animate = background
+    ? (seconds: number) => {
+        screen.clearRect(0, 0, canvas.width, canvas.height)
+        screen.drawImage(background.canvas, 0, 0)
+        paint(seconds)
+        screen.drawImage(ctx.canvas, 0, 0)
+      }
+    : undefined
+  return { origin: { x: start.x / ratio, y: start.y / ratio }, animate }
+}

@@ -20,6 +20,8 @@
   import CloudSun from '@lucide/svelte/icons/cloud-sun'
   import WifiOff from '@lucide/svelte/icons/wifi-off'
   import Map from './Map.svelte'
+  import Critter from './Critter.svelte'
+  import { chooseCritter, type Journey } from './critter'
   import Badge from './Badge.svelte'
   import Identification from './Identification.svelte'
   import {
@@ -108,6 +110,16 @@
   let firstY = 0,
     restoreFocus = false,
     focusKey = ''
+  let journey: Journey | undefined
+  function launch(button: HTMLElement, species?: Pick<Species, 'name' | 'group'>) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const rect = button.getBoundingClientRect()
+    journey = {
+      x: rect.right - 22,
+      y: Math.min(height - 32, rect.top + rect.height / 2),
+      kind: chooseCritter(species),
+    }
+  }
   const pending = new globalThis.Map<number, (response: any) => void>()
   const theme = matchMedia('(prefers-color-scheme: dark)')
   const switchTheme = () => {
@@ -170,7 +182,7 @@
     if (!worker) connectWorker()
     const token = ++job
     pending.set(token, callback)
-    worker.postMessage({ ...data, token, meta, view, now, weather })
+    worker.postMessage({ ...data, token, meta: { release: meta.release, manifest: meta.manifest }, view, now, weather })
     return token
   }
   $: mobile = width < 768
@@ -178,6 +190,17 @@
   $: trail = book?.trail
   $: clock = solar(now, trail?.anchor ?? center(view))
   $: dark = mode ?? (systemDark || clock.dark)
+  async function refreshWeather(opened: Guide, time: number) {
+    const { anchor } = opened.trail
+    if (document.hidden || fresh(weather, anchor, time)) return
+    waiting = true
+    const result = await forecast(anchor)
+    if (book === opened) {
+      waiting = false
+      if (result) weather = { ...weather, [grid(anchor)]: result }
+    }
+  }
+  $: if (book && !offline) refreshWeather(book, now)
   $: reading = trail && !offline ? fresh(weather, trail.anchor, now) : undefined
   $: scored = book
     ? book.trail.rows
@@ -277,6 +300,8 @@
     lookupToken = 0
   }
   function push(next: Page) {
+    journey = undefined
+    rankError = false
     returnRow = undefined
     historyStack = [
       ...historyStack,
@@ -306,7 +331,7 @@
     rank = undefined
     animal = undefined
     if (next !== 'species') book = undefined
-    snap = next === 'home' ? 0 : next === 'browse' ? 1 : 2
+    snap = next === 'home' ? 0 : next === 'browse' || next === 'trail' ? 1 : 2
     scroll.scrollTop = 0
     input.blur()
     heading()
@@ -316,6 +341,7 @@
     panel.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })
   }
   function back() {
+    journey = undefined
     if (suggesting) {
       clearSearch()
       input.focus({ preventScroll: true })
@@ -363,6 +389,7 @@
     })
   }
   function home() {
+    journey = undefined
     historyStack = []
     page = 'home'
     navigation++
@@ -469,19 +496,6 @@
         .then(saved)
         .then((items) => (recent = items))
         .catch(() => {})
-      const anchor = opened.trail.anchor
-      if (!offline && !fresh(weather, anchor, Date.now())) {
-        waiting = true
-        const timeout = setTimeout(() => {
-          if (book === opened) waiting = false
-        }, 1000)
-        const result = await forecast(anchor)
-        clearTimeout(timeout)
-        if (book === opened) {
-          waiting = false
-          if (result) weather = { ...weather, [grid(anchor)]: result }
-        }
-      }
     } catch {
       if (token === navigation) {
         failed = true
@@ -558,6 +572,7 @@
     }
   }
   function handleInput() {
+    journey = undefined
     restoreFocus = false
     suggesting = !!query.trim()
     busy = suggesting
@@ -587,12 +602,23 @@
   on:focus={updateTime}
 />
 <svelte:document on:visibilitychange={updateTime} />
-<div class="app" class:dark>
+<div class="app" class:dark class:arriving={!!journey}>
+  {#if journey && !failed && !rankError}
+    {#key journey}
+      <Critter
+        {journey}
+        destination={() => map?.landing(rank?.rows)}
+        done={() => (journey = undefined)}
+      />
+    {/key}
+  {/if}
   {#if meta}
     {#key meta.release}
       <Map
         bind:this={map}
         {meta}
+        {now}
+        {reading}
         {dark}
         {offline}
         selected={trail}
@@ -643,7 +669,14 @@
             {#each recent.filter((g) => g.trail.name
                 .toLowerCase()
                 .includes(query.trim().toLowerCase())) as g}
-              <button onclick={() => openTrail(g.id)}>{g.trail.name}</button>
+              <button
+                onclick={(event) => {
+                  openTrail(g.id)
+                  launch(event.currentTarget)
+                }}
+              >
+                {g.trail.name}
+              </button>
             {:else}<p>Open this trail online to save it here.</p>{/each}
           {:else if searchError || (failed && !meta)}<p>Couldn’t load search.</p>
             <button onclick={() => (meta ? find(query) : initialize())}>Retry</button>
@@ -656,7 +689,11 @@
               {#each items as hit}
                 <button
                   data-key={hit.id}
-                  onclick={() => (kind === 'trail' ? openTrail(hit.id) : openSpecies(hit.id))}
+                  onclick={(event) => {
+                    if (kind === 'trail') openTrail(hit.id)
+                    else openSpecies(hit.id)
+                    launch(event.currentTarget, kind === 'species' ? hit : undefined)
+                  }}
                 >
                   {#if kind === 'trail'}<Mountain size={19} />{:else}<Leaf size={19} />{/if}
                   <span>
@@ -756,7 +793,13 @@
               <h2>Meet the locals</h2>
               <div class="locals">
                 {#each [[0, 'Mule Deer'], [1, 'California Quail'], [4, 'California Poppy']] as item}
-                  <button data-key={'s-' + item[0]} onclick={() => openSpecies('s-' + item[0])}>
+                  <button
+                    data-key={'s-' + item[0]}
+                    onclick={(event) => {
+                      openSpecies('s-' + item[0])
+                      launch(event.currentTarget, { name: String(item[1]), group: '' })
+                    }}
+                  >
                     <span
                       class="art"
                       style:--x={Number(item[0]) % 3}
@@ -791,7 +834,9 @@
             <div class="context">
               <CloudSun size={16} />
               {reading
-                ? Math.round(reading.T) + ' °C · ' + Math.round(reading.W) + ' km/h wind'
+                ? Math.round(reading.T) + ' °C · ' + Math.round(reading.W) + ' km/h wind' +
+                  (reading.direction == null || !reading.W ? '' : ' from ' +
+                    ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(reading.direction / 45) % 8])
                 : waiting
                   ? 'Checking weather…'
                   : 'Weather unavailable'}
@@ -834,7 +879,11 @@
                 </button>{/each}
             </div>
             {#each shown as row (row.s.id)}
-              <button class="row animal" data-key={row.s.id} onclick={() => openSpecies(row.s.id, true)}>
+              <button
+                class="row animal"
+                data-key={row.s.id}
+                onclick={() => openSpecies(row.s.id, true)}
+              >
                 <span class="art" style:--x={art(row.s) % 3} style:--y={Math.floor(art(row.s) / 3)}
                 ></span>
                 <span class="grow">
@@ -842,8 +891,9 @@
                       Few records
                     </small>{/if}
                   {#if stamps.has(row.s.id)}<small class="stamped">
-                      ✓ Spotted {entries.find((e) => e.speciesId === row.s.id && e.trailId === trail?.id)
-                        ?.localDate ?? ''}
+                      ✓ Spotted {entries.find(
+                        (e) => e.speciesId === row.s.id && e.trailId === trail?.id,
+                      )?.localDate ?? ''}
                     </small>{/if}
                 </span><ChevronRight size={17} />
               </button>
@@ -930,7 +980,15 @@
                   {rank.included ? 'Weather included' : 'Ranked by season and time'}
                 </small>
                 {#each rank.rows as row (row.id)}
-                  <button class="row ranked" data-key={row.id} onclick={() => openTrail(row.id)}>
+                  <button
+                    class="row ranked"
+                    data-key={row.id}
+                    onclick={(event) => {
+                      const species = animal
+                      openTrail(row.id)
+                      launch(event.currentTarget, species)
+                    }}
+                  >
                     <span class="grow">
                       <strong>{row.name}</strong><small>{row.area}</small><Badge
                         value={row.value}
@@ -984,8 +1042,9 @@
           <div class="block about">
             <h1 tabindex="-1">About the data</h1>
             {#if meta.sample}<p>
-                <strong>Sample release</strong> · These illustrative paths and synthetic sightings demonstrate
-                the field guide. Trail metrics are examples.
+                <strong>Sample release</strong> · The guide uses mapped trails and simulated wildlife
+                sightings. Emerald Bay shows the Rubicon Trail around the bay, and Lost Coast shows
+                the Punta Gorda section. Some trails include branches or gaps in the source data.
               </p>{/if}
             <p>
               Updated {dateLabel(meta.cutoff)} · {meta.coverage.trails.toLocaleString()} trails · {meta.coverage.species.toLocaleString()}
@@ -997,6 +1056,9 @@
               skew results.
             </p>
             <h3>Wildlife records</h3>
+              {#if meta.statewideRankings}
+                <a download href={root(meta) + meta.statewideRankings}>Download statewide species rankings by observer visits</a>
+              {/if}
             <p>{meta.ebird}</p>
             {#if meta.baseline && meta.coverage.rasterTiles}
               <p>
@@ -1012,27 +1074,32 @@
             </p>
             <h3>Map and conditions</h3>
             <p>
+              Where available, <a href="https://landfire.gov/vegetation">LANDFIRE 2025</a> guides
+              plant type, cover and height. NASA EOSDIS <a href="https://www.earthdata.nasa.gov/gibs">GIBS</a>
+              provides NOAA-20 VIIRS eight-day greenness and daily snow imagery. Clouds and gaps can
+              limit coverage. Seasonal colors and modeled weather fill gaps. Individual plants, rock,
+              wind and snow patches are illustrations. Check local trail reports before heading out.
+            </p>
+            <p>
               Map © OpenStreetMap contributors, OpenMapTiles and OpenFreeMap. Overview relief from <a
                 href="https://registry.opendata.aws/terrain-tiles/"
               >
                 Terrain Tiles
               </a>. Weather by <a href="https://open-meteo.com/">Open-Meteo</a> · CC BY 4.0.
             </p>
-            {#if !meta.sample}
-              <p>
-                USGS National Digital Trails, U.S. Census boundaries and EPA Level III ecoregions.{#if !meta.baseline || meta.sources.WorldCover}
-                  USGS 3DEP. <a href="https://doi.org/10.5281/zenodo.7254221">Zanaga et al. (2022)</a> · ©
-                  ESA WorldCover project 2021. Contains modified Copernicus Sentinel data (2021) processed
-                  by ESA WorldCover consortium. CC BY 4.0.{/if}
-              </p>
-              <p>
-                Trail database © OpenStreetMap contributors under <a
-                  href="https://opendatacommons.org/licenses/odbl/1-0/"
-                >
-                  ODbL 1.0
-                </a>.
-              </p>
-            {/if}
+            <p>
+              Terrain model derived from USGS 3DEP and
+              <a href="https://doi.org/10.5281/zenodo.7254221">Zanaga et al. (2022)</a> · © ESA
+              WorldCover project 2021. Contains modified Copernicus Sentinel data (2021) processed by
+              ESA WorldCover consortium.
+              <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Relief is stylized
+              and routes are projected onto a sampled surface.
+            </p>
+            <p>
+              Trail geometry from USGS National Digital Trails and © OpenStreetMap contributors
+              under <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>.
+              {#if !meta.sample}Boundaries from the U.S. Census and EPA Level III ecoregions.{/if}
+            </p>
             <details>
               <summary>Download trail database · {meta.database.length} files</summary>
               {#each meta.database as path, i}<a download href={root(meta) + path}>

@@ -9,5 +9,7 @@ __pycache__/
 public/data/*
 !public/data/sample-*/
 !public/data/current.json
+public/terrain/*
+!public/terrain/sample-*/
 test-results/
 playwright-report/

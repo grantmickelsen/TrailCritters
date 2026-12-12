@@ -13,7 +13,7 @@ from pyproj import Transformer
 import shapely
 from .evidence import aggregate, RULES
 from .geometry import lines, unproject, fold
-from .sample import sample
+from .sample import ROUTES, sample
 from .tiles import archives
 from .relief import CORNERS, dem_relief
 
@@ -65,7 +65,8 @@ def emit(folder, trails, taxa, credits, meta, aliases):
     meta["aliases"] = put("aliases.json",aliases)
     trail_data, postings, search = {},defaultdict(list),[]
     for row in trails:
-        trail = {k:v for k,v in row.items() if k not in ("geom","web","members")}
+        trail = {k:row[k] for k in ("id","name","aliases","region","area","anchor","bounds","lines",
+            "length_m","gain_m","difficulty","habitats","rich","visits","rows")}
         trail.update(sources=sorted(row["members"]),version=meta["release"])
         trail_data[trail["id"]] = trail
         basic = {k:trail[k] for k in ("id","name","area","anchor","bounds","region","rich")}
@@ -150,15 +151,22 @@ def build(output=Path("public/data"), source=None):
         else:
             trails,taxa,records = sample()
             habitat = lambda point:"Tree cover"
-            meta = dict(sample=True,cutoff="2026-12-01T00:00:00Z",sources={"fixture":"2026-12-01"},
+            meta = dict(sample=True,cutoff="2026-12-01T00:00:00Z",
+                        sources={"Wildlife":"Simulated sightings", "Trails":"OpenStreetMap and USGS National Digital Trails",
+                                 "California snapshot":json.loads(ROUTES.read_bytes())["release"]},
                         dois=[],query=None,inputs={p.name:digest(p) for p in Path("pipeline").glob("*.py")})
+            meta["inputs"][ROUTES.name] = digest(ROUTES)
             aliases = dict(trail={},species={},retired={})
             shutil.copy("public/art/relief.webp",folder/"relief.webp")
         prepare(trails)
         meta.update(schema=1, ebird="2025 release excluded. No reported point uncertainty in the event, occurrence or protocol tables.")
         meta["release"] = ("sample-" if meta["sample"] else "ca-")+meta["cutoff"][:7]+"-"+hashlib.sha256(
             encode([meta,RULES,digest(folder/"relief.webp"),{p.name:digest(p) for p in Path("pipeline").glob("*.py")}])).hexdigest()[:12]
-        coverage, exclusions, credits = aggregate(trails,taxa,records,datetime.fromisoformat(meta["cutoff"]),habitat)
+        statewide = [] if source else None
+        coverage, exclusions, credits = aggregate(trails,taxa,records,datetime.fromisoformat(meta["cutoff"]),habitat,statewide)
+        if statewide is not None:
+            meta["statewideRankings"] = "statewide-rankings.json"
+            (folder/meta["statewideRankings"]).write_bytes(encode(statewide))
         meta.update(coverage=coverage,exclusions=exclusions)
         emit(folder,trails,taxa,credits,meta,aliases)
         release = output/meta["release"]

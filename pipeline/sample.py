@@ -1,27 +1,31 @@
-"""Synthetic evidence around illustrative paths. Never a production release."""
+"""Synthetic wildlife records on mapped California trails."""
 from datetime import datetime, timedelta
-from shapely.geometry import LineString
+import json
+from pathlib import Path
+
+import shapely
+from shapely.geometry import MultiLineString
 from .geometry import project
 from .evidence import INAT, EBIRD, LA
 
-# Trail coordinates are simplified sketches for exercising the map.
+ROUTES = Path(__file__).with_name("sample_routes.json")
 PLACES = [
-    ("Mist Trail", "Yosemite National Park", -119.559,37.732, -119.534,37.727, 560, "Sierra"),
-    ("Fern Canyon Trail", "Prairie Creek Redwoods", -124.067,41.401, -124.056,41.403, 46, "Coast"),
-    ("Hidden Valley Nature Trail", "Joshua Tree National Park", -116.168,34.012, -116.16,34.017, 37, "Desert"),
-    ("Bear Valley Trail", "Point Reyes National Seashore", -122.799,38.041, -122.838,38.007, 192, "Coast"),
-    ("Lassen Peak Trail", "Lassen Volcanic National Park", -121.505,40.474, -121.505,40.489, 598, "Sierra"),
-    ("Ridge Trail", "Marin County", -122.556,37.881, -122.571,37.904, 153, "Coast"),
-    ("Ridge Trail", "Santa Clara County", -121.831,37.19, -121.837,37.177, 110, "Coast"),
-    ("Congress Trail", "Sequoia National Park", -118.751,36.582, -118.746,36.566, 86, "Sierra"),
-    ("Torrey Pines Beach Trail", "San Diego County", -117.248,32.918, -117.255,32.909, 94, "Coast"),
-    ("Eaton Canyon Trail", "Los Angeles County", -118.096,34.178, -118.102,34.199, 121, "Coast"),
-    ("Emerald Bay Trail", "Lake Tahoe", -120.11,38.954, -120.085,38.963, 104, "Sierra"),
-    ("Valley Oak Trail", "Sacramento County", -121.645,38.565, -121.630,38.547, 14, "Valley"),
-    ("McWay Falls Trail", "Big Sur", -121.67,36.158, -121.674,36.158, 19, "Coast"),
-    ("Lost Coast Trail", "Humboldt County", -124.289,40.285, -124.348,40.348, 402, "Coast"),
-    ("Bumpass Hell Trail", "Shasta County", -121.505,40.459, -121.488,40.457, None, "Sierra"),
-    ("Golden Canyon Trail", "Death Valley National Park", -116.846,36.421, -116.823,36.428, None, "Desert")
+    ("Mist Trail", "Yosemite National Park", "Sierra", ["Vernal Fall"]),
+    ("Fern Canyon Trail", "Prairie Creek Redwoods State Park", "Coast", ["Fern Canyon Loop Trail"]),
+    ("Hidden Valley Nature Trail", "Joshua Tree National Park", "Desert", ["Hidden Valley Trail"]),
+    ("Bear Valley Trail", "Point Reyes National Seashore", "Coast", []),
+    ("Lassen Peak Trail", "Lassen Volcanic National Park", "Sierra", []),
+    ("Ridge Trail", "Marin County", "Coast", []),
+    ("Ridge Trail", "Santa Clara County", "Coast", []),
+    ("Congress Trail", "Sequoia National Park", "Sierra", []),
+    ("Torrey Pines Beach Trail", "Torrey Pines State Natural Reserve", "Coast", ["Beach Trail"]),
+    ("Eaton Canyon Trail", "Los Angeles County", "Coast", []),
+    ("Rubicon Trail at Emerald Bay", "Emerald Bay State Park", "Sierra", ["Emerald Bay Trail", "Rubicon Trail"]),
+    ("Valley Oak Trail", "Coyote Lake - Harvey Bear Ranch County Park", "Coast", []),
+    ("McWay Falls Trail", "Julia Pfeiffer Burns State Park", "Coast", ["McWay Falls Overlook Trail"]),
+    ("Lost Coast Trail at Punta Gorda", "Humboldt County", "Coast", ["Lost Coast Trail"]),
+    ("Bumpass Hell Trail", "Lassen Volcanic National Park", "Sierra", []),
+    ("Golden Canyon Trail", "Death Valley National Park", "Desert", []),
 ]
 SPECIES = [
     ("Mule Deer","Odocoileus hemionus","Mammals","Black-tailed deer","Large ears and a white rump frame a black-tipped tail."),
@@ -45,17 +49,16 @@ def sample():
                          aliases=[alias] if alias else [], description=description,
                          order="Strigiformes" if i == 11 else None, media=None, taxon=None)
             for i, (name,latin,group,alias,description) in enumerate(SPECIES)}
-    for i, (name,area,x,y,u,v,gain,region) in enumerate(PLACES):
-        coords = [(x,y)] + [(x+(u-x)*j/12+0.0015*((j*7)%5-2),
-                             y+(v-y)*j/12+0.0009*((j*3)%5-2)) for j in range(1,12)] + [(u,v)]
-        geom = LineString([project(*p) for p in coords])
-        habitats = ["Shrubland","Bare ground"] if region == "Desert" else ["Tree cover","Grassland","Shrubland"]
-        trails.append(dict(id=f"t-{i}",name=name,area=area,region=region,geom=geom,
-                           gain_m=gain, difficulty=None if gain is None else
-                           "Easy" if gain < 152.4 and geom.length < 4828 else
-                           "Moderate" if gain < 457.2 and geom.length < 11265 else "Strenuous",
-                           habitats=habitats, members={f"sample-{i}":geom.length},
-                           aliases=["Vernal Fall"] if i == 0 else []))
+    routes = {r["id"]: r for r in json.loads(ROUTES.read_bytes())["routes"]}
+    for i, (name, area, region, aliases) in enumerate(PLACES):
+        route = routes[f"t-{i}"]
+        # Keep separate branches separate. A straight join can cross open water.
+        geom = shapely.transform(MultiLineString(route["lines"]), project, interleaved=False)
+        trails.append(dict(id=route["id"], name=name, area=area, region=region, geom=geom,
+                           gain_m=route["gain_m"], difficulty=route["difficulty"],
+                           habitats=route["habitats"], members=dict.fromkeys(route["sources"]),
+                           aliases=aliases))
+        x, y = route["lines"][0][0]
         if i == len(PLACES)-1:
             continue
         for j in range(36):

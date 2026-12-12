@@ -29,7 +29,26 @@ export function parse(data: any, now: number): Reading {
   const amounts = Array.from({ length: 168 }, (_, i) => times.get(end - i * hour)!)
   if (!amounts.every((x) => Number.isFinite(x) && x >= 0)) throw Error('Missing rain history')
   const total = (n: number) => amounts.slice(0, n).reduce((a, b) => a + b, 0)
-  return { T, W, C, rain, hour: amounts[0], r48: total(48), r168: total(168), at: now }
+  const valid = (v: unknown, max: number, min = 0) =>
+    typeof v === 'number' && v >= min && v <= max ? v : undefined
+  const c = data.current
+  return {
+    observed: time * 1000,
+    direction: valid(c.wind_direction_10m, 360),
+    gust: valid(c.wind_gusts_10m, 500),
+    snowDepth: valid(c.snow_depth, 50),
+    snowfall: valid(c.snowfall, 200),
+    soil: valid(c.soil_moisture_0_to_1cm, 1),
+    elevation: valid(data.elevation, 9000, -500),
+    T,
+    W,
+    C,
+    rain,
+    hour: amounts[0],
+    r48: total(48),
+    r168: total(168),
+    at: now,
+  }
 }
 export async function forecast(anchor: Point) {
   const key = grid(anchor)
@@ -43,13 +62,15 @@ export async function forecast(anchor: Point) {
       timeformat: 'unixtime',
       temperature_unit: 'celsius',
       wind_speed_unit: 'kmh',
-      current: 'temperature_2m,cloud_cover,wind_speed_10m,precipitation',
+      current:
+        'temperature_2m,cloud_cover,wind_speed_10m,precipitation,wind_direction_10m,wind_gusts_10m,snow_depth,snowfall,soil_moisture_0_to_1cm',
       hourly: 'precipitation',
       past_days: '7',
       forecast_days: '1',
     })
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 3000)
+    // The guide renders immediately. Let slow model queries finish in the background.
+    const timer = setTimeout(() => controller.abort(), 20000)
     const request = fetch('https://api.open-meteo.com/v1/forecast?' + params, {
       signal: controller.signal,
     })

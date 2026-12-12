@@ -93,7 +93,7 @@ def richness(n, counts):
     return sum(1 - math.comb(n-k, 10)/math.comb(n, 10) for k in counts)
 
 
-def aggregate(trails, taxa, records, cutoff, habitat=lambda point: None):
+def aggregate(trails, taxa, records, cutoff, habitat=lambda point: None, statewide=None):
     index = TrailIndex(trails)
     seen, counts, excluded, coverage = set(), Counter(), Counter(), Counter()
     by_trail, latest, rights = defaultdict(set), {}, defaultdict(dict)
@@ -188,4 +188,12 @@ def aggregate(trails, taxa, records, cutoff, habitat=lambda point: None):
     coverage.update({"trails":len(trails), "withRecords":len(by_trail), "withoutRecords":len(trails)-len(by_trail),
                      "visits":counts["*","all"], "species":len({s for ids in by_trail.values() for s in ids})})
     coverage.update({"/".join(key):len(value) for key,value in stats.items()})
+    if statewide is not None:
+        for sid, taxon in taxa.items():
+            k = counts["*",sid]
+            if k:
+                group = taxon["group"]
+                statewide.append(dict(species_id=sid, scientific=taxon["scientific"], group=group,
+                                      detections=k, groupVisits=counts["*",group]))
+        statewide.sort(key=lambda r: (r["group"], -r["detections"], r["scientific"], r["species_id"]))
     return dict(coverage), dict(excluded), {k:list(v.values()) for k,v in rights.items()}

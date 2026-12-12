@@ -23,8 +23,8 @@ export async function json<T>(url: string): Promise<T> {
   }
   return memo.get(url)!
 }
-export const root = (m: Meta) => '/data/' + m.release + '/'
-export const manifest = (m: Meta) => json<Manifest>(root(m) + m.manifest)
+export const root = (m: Pick<Meta, 'release'>) => '/data/' + m.release + '/'
+export const manifest = (m: Pick<Meta, 'release' | 'manifest'>) => json<Manifest>(root(m) + m.manifest)
 export async function bootstrap() {
   const url = location.search.includes('catalog=california')
     ? '/data/baseline.json'

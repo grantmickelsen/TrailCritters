@@ -1,0 +1,55 @@
+import csv
+import io
+from datetime import datetime, timezone
+from pathlib import Path
+import tempfile
+import unittest
+import zipfile
+
+from pipeline.evidence import admit, INAT
+from pipeline.identity import convert, FIELDS
+from pipeline.normalize import normalize
+from pipeline.sources import observations
+
+
+class Ingestion(unittest.TestCase):
+    def test_public_csv_and_gbif_enum_licenses(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            base = dict(id="1", user_id="7", user_login="test", user_name="", observed_on="2025-06-01",
+                        time_observed_at="", geoprivacy="", taxon_geoprivacy="open",
+                        coordinates_obscured="false", captive_cultivated="false", license="cc-by",
+                        latitude="37", longitude="-120", positional_accuracy="20", taxon_id="3")
+            with (root/"export.csv").open("w", newline="") as f:
+                writer = csv.DictWriter(f, fieldnames=sorted(FIELDS))
+                writer.writeheader()
+                for i, change in enumerate([{}, {"coordinates_obscured":"true"},
+                    {"taxon_geoprivacy":"obscured"}, {"coordinates_obscured":""}, {"longitude":"-121"},
+                    {"captive_cultivated":"true"}, {"license":"cc0"}], 1):
+                    writer.writerow(dict(base, **(change | {"id":str(i)})))
+            convert(root, root/"identity.parquet")
+            raw = dict(datasetKey=INAT, occurrenceID="", speciesKey="5", species="Test species",
+                       taxonID="3", taxonRank="SPECIES", kingdom="Animalia", rightsHolder="Tester",
+                       decimalLongitude="-120", decimalLatitude="37", coordinateUncertaintyInMeters="20",
+                       informationWithheld="", dataGeneralizations="", occurrenceStatus="DETECTED",
+                       license="CC_BY_4_0", **{"class":"Aves","order":"Example"})
+            body = io.StringIO()
+            writer = csv.DictWriter(body, fieldnames=raw, delimiter="\t", lineterminator="\n")
+            writer.writeheader()
+            for i in range(1,9):
+                writer.writerow(dict(raw, occurrenceID="https://www.inaturalist.org/observations/"+str(i)))
+            with zipfile.ZipFile(root/"gbif.zip", "w") as z:
+                z.writestr("occurrence.txt", body.getvalue())
+            normalize(root/"gbif.zip",root)
+            cutoff = datetime(2026,12,1,tzinfo=timezone.utc)
+            accepted = [row for row in observations(root) if not admit(row,cutoff,{"5":{"group":"Birds"}})]
+            self.assertEqual(len(accepted),1)
+            self.assertTrue(accepted[0]["occurrence"].endswith("/1"))
+            self.assertEqual(accepted[0]["license"],"CC BY")
+
+    def test_missing_privacy_column(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root/"export.csv").write_text(",".join(sorted(FIELDS - {"taxon_geoprivacy"})))
+            with self.assertRaisesRegex(ValueError,"columns"):
+                convert(root,root/"identity.parquet")

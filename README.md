@@ -6,10 +6,24 @@ A California trail map and wildlife field guide. The Svelte app reads immutable 
 
 On this Windows checkout, double-click **Start Trailcritters.cmd** when the preview is stopped. It prefers the bundled Node runtime because the older system installation cannot build Vite. The server listens only on localhost. A running preview is available at [localhost:4173](http://localhost:4173/).
 
-- [Sample field guide](http://localhost:4173/) uses illustrative geometry and simulated reports. Try **Ridge Trail**, **Callipepla**, **Bobcat** and **Golden Canyon Trail**. Choose a trail from the species results to record a sighting. Try **Life list** to remove, undo, import or export sightings.
+- [Sample field guide](http://localhost:4173/) uses mapped California trails and simulated wildlife reports. Try **Ridge Trail**, **Callipepla**, **Bobcat** and **Golden Canyon Trail**. Choose a trail from the species results to record a sighting. Try **Life list** to remove, undo, import or export sightings.
 - [California map](http://localhost:4173/?catalog=california) uses the separate local trail dataset. Search for **Mist Trail** in Yosemite National Park. Wildlife records are pending. Open **About the data** for coverage, release metadata, credits and downloadable geometry. The statewide data is generated locally and excluded from Git.
 
 A release build registers the offline service worker. After opening a trail online, reload offline to see saved guides and the life list. Browser storage is specific to the origin, including port. Export the list before clearing site data.
+
+Choose an animal in search to see its cutout head to a matching trail. Trail searches pick a random animal. Reduced motion skips the transition. Selecting a trail opens a rotatable relief model. Drag horizontally or use the arrow buttons, press the compass to reset, and choose **Map** to return to the surrounding area. On phones, collapse the guide for a larger model.
+
+The model uses a sampled USGS 3DEP surface and ESA WorldCover 2021 land cover. Contour intervals are in feet. Vertical scale varies by trail for readability. The cutaway layers are illustrative, and the flag marks the first point of the stored geometry. The display limits vertical exaggeration where a high rim would hide the route. Missing terrain shows a flat route outline.
+
+LANDFIRE 2025 vegetation type, cover, and height guide the planted areas. Try Fern Canyon for redwoods or Hidden Valley for desert scrub. The sample terrain pack includes all three layers. After regenerating its terrain with `tools/dioramas.py`, run `python tools/vegetation.py` before building the site. Statewide trails load vegetation tiles from the site at approximately 85–110 m spacing. Rebuild those tiles with `python tools/vegetation.py --california` using the existing California boundary input. The browser caches recently used tiles locally.
+
+Open **Scene data** to see which inputs are available. NOAA-20 VIIRS imagery from NASA GIBS supplies eight-day greenness and a daily snow index where pixels are usable. Open-Meteo supplies modeled wind, gusts, precipitation, soil moisture, snow depth and cloud cover near the selected trail. Plants and water respond to the geographic wind direction as the camera rotates. Reduced motion freezes the scene. Seasonal colors and mapped cover keep the view available offline. Plant placement, rock material and snow distribution are artistic estimates.
+
+The sun follows the current time at the trail, updating each minute. The gold dot on the compass shows its bearing. Hover over the model for bearing and elevation. Slopes and ridge shadows use measured elevations within the cutout. The sky is compressed to fit the view, and direct light disappears below the horizon. The day and campfire themes change the palette independently of the sun.
+
+Try **Mist Trail** for the Merced River, **Rubicon Trail at Emerald Bay** for lake reflections and **Torrey Pines Beach Trail** for the ocean. Currents follow OpenStreetMap river and stream directions. The model skips channels tagged as intermittent, seasonal or underground. Shorelines use a finer WorldCover water mask where the elevation grid would blur the land-water boundary. Water motion is illustrative and does not report current discharge, tides or trail safety. Reduced motion keeps the water still.
+
+The 16 sample routes come from the California OpenStreetMap and USGS trail snapshot in `pipeline/sample_routes.json`. Search for **Emerald Bay Trail** to see the [Rubicon Trail](https://www.parks.ca.gov/?page_id=506) section from Eagle Point around the bay to the north shore. Lost Coast shows the Punta Gorda section. The 2D highlight, 3D model and distances use the same source lines, preserving branches and gaps. Ascent and difficulty may be unavailable for branched paths. Maps and terrain are approximate.
 
 ## Development
 
@@ -51,11 +65,33 @@ See [source audit](sources.md) for provenance and licensing. The private `.input
 python -m pipeline.baseline --cutoff 2026-12-01T00:00:00Z
 python -m pipeline.parks
 python -m pipeline.attributes --fetch
+python tools/dioramas.py --california
 ```
 
-The first command creates a separate map preview. The next two extract named park boundaries and sample 3DEP and ESA WorldCover at 30 m spacing. The raster job uses several GB. It resumes partial downloads and records SHA-256 digests in `.inputs/rasters/checksums.json`. Run only one fetch at a time. If interrupted, repeat the last command. Use `--partial` without `--fetch` to sample only verified tiles and leave missing profiles unavailable. Add `--preview` to refresh an existing local `dist/data/baseline.json` after validation. The previous dataset stays readable. Rebuild with npm after changes to the client.
+The first command creates a separate map preview. The next two extract named park boundaries and sample 3DEP and ESA WorldCover at 30 m spacing. The raster job uses several GB. It resumes partial downloads and records SHA-256 digests in `.inputs/rasters/checksums.json`. Run only one fetch at a time. If interrupted, repeat the attributes command. Use `--partial` without `--fetch` to sample only verified tiles and leave missing profiles unavailable. Add `--preview` to refresh an existing local `dist/data/baseline.json` after validation. The previous dataset stays readable.
+
+To refresh the sample geometry from the verified California preview, run `python -m tools.sample_routes`, then `python -m pipeline.build`, `python tools/dioramas.py` and `npm run build`. The extractor selects explicit trail IDs and endpoints. Review them when updating the source snapshot.
+
+The last command in the California build above builds compressed grids and downstream channel paths under `public/terrain/<release>` for the active California preview. Run it again after changing the release, then run `npm run build`. Without `--california`, the tool builds the current sample from the same verified tiles and the pinned December 10 California OSM extract, or the monthly release from its pinned DEM, cover mosaics and OSM extract. The sample pack is checked in. The larger statewide packs stay local. The browser fetches one pack on trail selection and caches recent packs for offline use.
 
 ## Monthly production inputs
+
+The public repository is [grantmickelsen/TrailCritters](https://github.com/grantmickelsen/TrailCritters). The monthly workflow can register a DOI even while companion inputs are pending. A manual dispatch accepts an existing GBIF key and verifies its complete predicate and format. The December 2026 cutoff uses [GBIF download 10.15468/dl.3tj2zd](https://doi.org/10.15468/dl.3tj2zd).
+
+### Prepare the privacy companion
+
+Request public-coordinate California research-grade observations on the [iNaturalist export page](https://www.inaturalist.org/observations/export). Use December 1, 2021 through November 30, 2026 for the December 2026 build, or the corresponding five-year window for later builds. Split large requests into disjoint dates. Include `id`, `user_id`, `user_name`, `user_login`, `observed_on`, `time_observed_at`, `coordinates_obscured`, `geoprivacy`, `taxon_geoprivacy`, `captive_cultivated`, `license`, `latitude`, `longitude`, `positional_accuracy`, and `taxon_id`. Save the unzipped CSVs under the private `.inputs/inaturalist/` directory and run `python -m pipeline.identity`. It writes `.inputs/identity.parquet` and prints the source digests. Keep exports with unknown privacy or captive status out of the accepted set. Missing timezone information contributes day-only evidence.
+
+To reproduce a December ranking and calibration report with the verified California geometry, run:
+
+```text
+python -m pipeline.gbif --month 2026-12-01 --key 0015631-261203113834103
+python -m pipeline.review --job .inputs/gbif-2026-12-01.json --geometry public/data/terrain-f0884f0f76c2 --lists .inputs/nps-2026-12-11 --out reports/2026-12
+```
+
+The statewide frequency table counts distinct GBIF occurrences within each taxonomic group. The separate calibration checks current public iNaturalist evidence for every candidate assigned to the twelve selected trails, identifies visits by observer and local day, and uses a deterministic statewide comparison sample for the scoring prior. The NPS inventories describe the enclosing parks. An unmatched name can reflect checklist coverage or nomenclature. Production releases with the bulk companion also provide statewide observer-visit rankings in **About the data**.
+
+On this Windows checkout, `python -m pipeline.gbif` can read the Trailcritters entry in Windows Credential Manager through Git for Windows. The download command uses `GBIF_USER` and `GBIF_PASSWORD` when both are set, which is how GitHub Actions supplies credentials. An existing download can resume from its saved job key without the password.
 
 The scheduled workflow runs at 06:17 UTC on day one or by manual dispatch. It requires a public GitHub repository and uses only static Cloudflare Pages hosting. No accounts, billing changes or deployment are created by the local build.
 

@@ -78,14 +78,13 @@ def observations(root):
     db = duckdb.connect()
     db.execute("SET threads=2")
     db.execute("SET preserve_insertion_order=false")
-    db.execute("INSTALL spatial")
-    db.execute("LOAD spatial")
     db.read_parquet(str(root/"identity.parquet")).create_view("identity")
     db.read_parquet(str(root/"occurrences.parquet")).create_view("occurrences")
     # The validated iNaturalist companion export records explicit nulls for open status.
     query = """
     SELECT o.*, i.observer, i.obscured, i.geoprivacy, i.taxon_geoprivacy,
-           ST_IsValid(ST_Point(o.lng,o.lat)) AS valid_point
+           (isfinite(o.lng) AND isfinite(o.lat) AND o.lng BETWEEN -180 AND 180
+             AND o.lat BETWEEN -90 AND 90) AS valid_point
     FROM occurrences o LEFT JOIN identity i ON o.occurrence = i.occurrence
     ORDER BY o.dataset,o.occurrence,o.date
     """
@@ -120,8 +119,12 @@ def inputs(manifest):
     versions = reconcile(rows,json.loads(registry.read_text()) if registry.exists() else {})
     (root/"next-registry.json").write_text(json.dumps(versions,sort_keys=True))
     cover = enrich(rows,root)
-    taxa = json.loads((root/"taxa.json").read_text(encoding="utf8"))
-    for sid,s in taxa.items():
+    source_taxa = json.loads((root/"taxa.json").read_text(encoding="utf8"))
+    taxa = {}
+    for sid,raw in source_taxa.items():
+        s = {k:raw[k] for k in ("id","name","scientific","group","description","aliases")}
+        s.update({k:raw.get(k) for k in ("order","taxon","media")})
+        taxa[sid] = s
         if not sid.isdecimal() or s["id"]!=sid:
             raise ValueError("Expected accepted GBIF species key")
         photo = s.get("media")
@@ -129,6 +132,8 @@ def inputs(manifest):
                 and all(str(photo.get(k)).startswith("https://") for k in ("source","url","licenseUrl"))
                 and "modification" in photo):
             s["media"] = None
+        else:
+            s["media"] = {k:photo[k] for k in ("license","creator","source","url","licenseUrl","modification")}
         if not str(s.get("taxon")).startswith("https://www.inaturalist.org/taxa/"):
             s["taxon"] = None
     aliases = dict(trail=versions["redirects"],retired=versions["retired"],species=config.get("taxonRedirects",{}))

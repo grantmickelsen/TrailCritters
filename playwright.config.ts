@@ -1,4 +1,4 @@
-import { defineConfig } from '@playwright/test'
+import { defineConfig, devices } from '@playwright/test'
 export default defineConfig({
   testDir: './tests',
   testMatch: '*.spec.ts',
@@ -6,9 +6,18 @@ export default defineConfig({
   workers: 1,
   use: {
     baseURL: 'http://localhost:4173',
-    channel: process.env.CI ? undefined : 'chrome',
-    launchOptions: { args: ['--enable-unsafe-swiftshader'] },
   },
+  projects: [
+    { name: 'desktop', testIgnore: /mobile\.spec/, use: {
+      channel: process.env.CI ? undefined : 'chrome',
+      launchOptions: { args: ['--enable-unsafe-swiftshader'] },
+    } },
+    { name: 'android-chromium', testMatch: 'mobile.spec.ts', use: {
+      ...devices['Pixel 7'], channel: process.env.CI ? undefined : 'chrome',
+      launchOptions: { args: ['--enable-unsafe-swiftshader'] },
+    } },
+    { name: 'iphone-webkit', testMatch: 'mobile.spec.ts', use: devices['iPhone 13'] },
+  ],
   webServer: {
     command: 'npm run preview -- --port 4173',
     url: 'http://localhost:4173',

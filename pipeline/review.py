@@ -1,0 +1,242 @@
+"""Statewide GBIF frequencies and an independently privacy-checked trail calibration."""
+import argparse
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+import time
+
+import duckdb
+import numpy as np
+import requests
+import shapely
+
+from .build import digest
+from .calibration import TRAILS, checklists, compare
+from .dwca import extract, GROUP
+from .evidence import LA, RULES
+from .geometry import project
+
+
+FIELDS = ("id,obscured,geoprivacy,taxon_geoprivacy,captive,quality_grade,user.id,"
+          "observed_on,time_observed_at,taxon.id,license_code,geojson,positional_accuracy")
+
+
+def geometries(folder):
+    meta = json.loads((folder / "meta.json").read_bytes())
+    index = json.loads((folder / meta["manifest"]).read_bytes())
+    ids, regions, parts, owners = [], [], [], []
+    selected = []
+    for name in sorted(set(index["trail"].values())):
+        path = folder / name
+        if digest(path) != meta["hashes"][name]:
+            raise ValueError("Trail shard hash mismatch")
+        for tid, trail in json.loads(path.read_bytes()).items():
+            i = len(ids)
+            ids.append(tid)
+            regions.append(trail["region"])
+            for line in trail["lines"]:
+                xs, ys = project(*np.asarray(line).T)
+                xy = np.column_stack([xs, ys])
+                # Tiny envelopes keep the long-distance routes out of unrelated queries.
+                for start in range(0, len(xy)-1, 24):
+                    piece = shapely.LineString(xy[start:start+25])
+                    parts.append(piece)
+                    owners.append(i)
+                    if tid in TRAILS:
+                        selected.append(piece)
+    if not set(TRAILS).issubset(ids):
+        raise ValueError("Calibration trail IDs changed")
+    return ids, regions, np.asarray(owners), shapely.STRtree(parts), shapely.STRtree(selected)
+
+
+def eligible(db, parquet):
+    db.read_parquet(str(parquet)).create_view("raw")
+    db.sql(f"""
+        SELECT *, {GROUP} AS bio_group FROM raw
+        WHERE rank IN ('SPECIES','SUBSPECIES') AND species IS NOT NULL AND scientific IS NOT NULL
+          AND present AND withheld IS NULL AND generalized IS NULL AND accuracy > 0 AND accuracy <= 100
+          AND isfinite(lat) AND isfinite(lng) AND license IS NOT NULL AND creator IS NOT NULL
+          AND regexp_full_match(occurrence,'https://www[.]inaturalist[.]org/observations/[0-9]+')
+          AND ({GROUP}) IS NOT NULL
+    """).create_view("eligible")
+
+
+def candidates(db, folder):
+    ids, regions, owners, all_lines, focal = geometries(folder)
+    # Recheck every assignment to the fixed twelve trails. A deterministic 1/512
+    # statewide comparison sample supplies out-of-trail priors without bulk API scraping.
+    cursor = db.execute("""SELECT occurrence, species, scientific, bio_group, inat_taxon, license,
+                         lng, lat, (hash(occurrence) % 512=0) AS statewide FROM eligible""")
+    result = {}
+    while batch := cursor.fetchmany(50000):
+        points = shapely.points(*project([r[6] for r in batch], [r[7] for r in batch]))
+        nearby = focal.query(points, predicate="dwithin", distance=100)[0]
+        indices = np.union1d(nearby, np.flatnonzero([r[8] for r in batch])).astype(int)
+        if not len(indices):
+            continue
+        hits = all_lines.query_nearest(points[indices], max_distance=100, all_matches=True)
+        for local, part in hits.T:
+            i = indices[local]
+            url, sid, scientific, group, taxon, license, lng, lat, sampled = batch[i]
+            oid = int(url.rsplit("/", 1)[1])
+            tid = ids[owners[part]]
+            # GEOS returns all equidistant segments; use the same ID tie-break as TrailIndex.
+            if oid not in result or tid < result[oid]["trail"]:
+                result[oid] = dict(trail=tid, region=regions[owners[part]], species=sid,
+                                   scientific=scientific, group=group, taxon=taxon, license=license,
+                                   lng=lng, lat=lat, sampled=sampled)
+    return {k:v for k,v in result.items() if v["sampled"] or v["trail"] in TRAILS}
+
+
+def verify(row, item, cutoff):
+    if item is None:
+        return "absent"
+    if (item.get("obscured") is not False or any(key not in item or item[key] not in (None, "open")
+            for key in ("geoprivacy", "taxon_geoprivacy"))):
+        return "privacy"
+    if item.get("captive") is not False or item.get("quality_grade") != "research":
+        return "status"
+    codes = {"cc-by": "CC BY", "cc-by-nc": "CC BY-NC", "cc0": "CC0"}
+    if codes.get(item.get("license_code")) != row["license"]:
+        return "license"
+    if str((item.get("taxon") or {}).get("id")) != row["taxon"]:
+        return "taxon"
+    xy = (item.get("geojson") or {}).get("coordinates", [])
+    if (len(xy) != 2 or abs(xy[0]-row["lng"]) > 0.00001 or abs(xy[1]-row["lat"]) > 0.00001
+            or not 0 < (item.get("positional_accuracy") or 0) <= 100):
+        return "location"
+    observer = (item.get("user") or {}).get("id")
+    if type(observer) is not int or observer <= 0:
+        return "observer"
+    try:
+        timed = item.get("time_observed_at")
+        when = datetime.fromisoformat(timed or item["observed_on"])
+        if timed and not when.tzinfo:
+            return "date"
+        day = when.astimezone(LA).date() if timed else when.date()
+        start = cutoff.replace(year=cutoff.year-5)
+        if not (start <= when < cutoff if timed else start.date() <= day < cutoff.date()):
+            return "window"
+    except (ValueError, TypeError, KeyError):
+        return "date"
+    return observer, day.isoformat()
+
+
+def public_batches(ids, cache):
+    cache.mkdir(exist_ok=True, parents=True)
+    with requests.Session() as session:
+        for start in range(0, len(ids), 200):
+            batch = ids[start:start+200]
+            values = ",".join(map(str, batch))
+            key = hashlib.sha256((FIELDS + values).encode()).hexdigest()
+            path = cache / (key + ".json")
+            if not path.exists():
+                for attempt in range(5):
+                    time.sleep(1.1 if attempt == 0 else min(60, 2**attempt * 2))
+                    try:
+                        response = session.get("https://api.inaturalist.org/v2/observations",
+                            params=dict(id=values, fields=FIELDS, per_page=200), timeout=60)
+                    except requests.RequestException:
+                        if attempt == 4:
+                            raise
+                        continue
+                    if response.status_code == 429:
+                        time.sleep(max(60, int(response.headers.get("Retry-After", "60"))))
+                    elif response.status_code < 500:
+                        break
+                response.raise_for_status()
+                payload = response.json()
+                items = payload["results"]
+                if (len(items) != payload["total_results"] or len(set(r["id"] for r in items)) != len(items)
+                        or not {r["id"] for r in items}.issubset(batch)):
+                    raise ValueError("Unexpected iNaturalist page or truncated batch")
+                temp = path.with_suffix(".part")
+                temp.write_bytes(response.content)
+                temp.replace(path)
+            yield batch, {r["id"]:r for r in json.loads(path.read_bytes())["results"]}, digest(path)
+
+
+def review(job_path, folder, lists, out):
+    job = json.loads(job_path.read_bytes())
+    archive = job_path.parent / (job["key"] + ".zip")
+    if digest(archive) != job["sha256"]:
+        raise ValueError("Unverified GBIF archive")
+    cutoff = datetime.fromisoformat(job_path.stem.removeprefix("gbif-")).replace(tzinfo=timezone.utc)
+    work = job_path.parent / ("review-" + job["key"])
+    work.mkdir(exist_ok=True)
+    parquet = work / "gbif.parquet"
+    if not parquet.exists():
+        extract(archive, parquet)
+    out.mkdir(exist_ok=True, parents=True)
+    with duckdb.connect() as db:
+        eligible(db, parquet)
+        totals = db.sql("""SELECT bio_group, species, scientific, count(distinct occurrence) AS records
+            FROM eligible GROUP BY ALL ORDER BY bio_group,records DESC,scientific,species""").fetchall()
+        summary = dict(doi=job["doi"], sha256=job["sha256"], cutoff=cutoff.isoformat(),
+            method="Distinct California GBIF occurrences by species and taxonomic group. Public GBIF records with positive uncertainty up to 100 m, no withholding or generalization, attribution and eligible licenses. Counts reflect reporting effort.",
+            rawRecords=db.sql("SELECT count(*) FROM raw").fetchone()[0],
+            eligibleRecords=sum(t[3] for t in totals),
+            rankings=[dict(group=g, species_id=s, scientific=n, records=c) for g,s,n,c in totals])
+        (out/"statewide-species.json").write_text(json.dumps(summary,ensure_ascii=False),encoding="utf8")
+        rows = candidates(db,folder)
+    print("Checking", len(rows), "observation IDs", flush=True)
+    rejection = Counter()
+    visits = defaultdict(set)
+    sampled = defaultdict(set)
+    labels = {}
+    regions = {r["trail"]:r["region"] for r in rows.values() if r["trail"] in TRAILS}
+    hashes = []
+    verified = 0
+    for batch, items, sha in public_batches(sorted(rows),work/"privacy"):
+        hashes.append(sha)
+        for key in batch:
+            row = rows[key]
+            result = verify(row,items.get(key),cutoff)
+            if isinstance(result,str):
+                rejection[result] += 1
+                continue
+            verified += 1
+            tid, sid, group = row["trail"], row["species"], row["group"]
+            labels[sid] = row
+            visit = (tid, *result)
+            for label in (sid,group):
+                if tid in TRAILS:
+                    visits[tid,label].add(visit)
+                if row["sampled"]:
+                    for area in (row["region"],"*"):
+                        sampled[area,label].add(visit)
+    scores = defaultdict(list)
+    for (tid,sid),detections in list(visits.items()):
+        if sid not in labels:
+            continue
+        label = labels[sid]
+        group = label["group"]
+        k,n = len(detections),len(visits[tid,group])
+        region = regions[tid]
+        for area in (region,"*"):
+            others = len(sampled[area,group] - visits[tid,group])
+            hits = len(sampled[area,sid] - detections)
+            if others >= RULES["comparisonVisits"]:
+                break
+        rate = hits/others if others else k/n
+        base = (k + RULES["prior"]*rate)/(n + RULES["prior"])
+        scores[tid].append(dict(species_id=sid,group=group,scientific=label["scientific"],k=k,n=n,base=base))
+    report = dict(doi=job["doi"], geometry=folder.name, checkedAt=datetime.now(timezone.utc).isoformat(),
+        candidates=len(rows), verified=verified, exclusions=dict(rejection),
+        privacyBatchDigest=hashlib.sha256("".join(hashes).encode()).hexdigest(),
+        method="All eligible GBIF observations nearest each of 12 preselected trails within 100 m. Rechecked against public iNaturalist identity, privacy, location, taxon, status and license. Local scores use distinct observer-days within taxonomic group. Leave-trail-out comparison rates use a 1/512 statewide occurrence sample. Checklist presence is park-scale and does not validate abundance or trail-level presence.",
+        trails=compare(scores,checklists(lists)))
+    (out/"trail-calibration.json").write_text(json.dumps(report,indent=2),encoding="utf8")
+    print("Verified",verified,"observations;",len(report["trails"]),"trails",flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--job",type=Path,required=True)
+    parser.add_argument("--geometry",type=Path,required=True)
+    parser.add_argument("--lists",type=Path,required=True)
+    parser.add_argument("--out",type=Path,required=True)
+    args = parser.parse_args()
+    review(args.job,args.geometry,args.lists,args.out)

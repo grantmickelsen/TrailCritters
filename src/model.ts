@@ -69,12 +69,20 @@ export type Meta = {
   manifest: string
   reliefBounds: Point[]
   database: string[]
+  statewideRankings?: string
   sources: Record<string, string>
   ebird: string
   dois: string[]
   coverage: Record<string, number>
 }
 export type Reading = {
+  observed?: number
+  direction?: number
+  gust?: number
+  snowDepth?: number
+  snowfall?: number
+  soil?: number
+  elevation?: number
   T: number
   W: number
   C: number
@@ -170,7 +178,8 @@ export function weatherFactor(group: string, band: number, hour: number, w?: Rea
       return 1
   }
 }
-export const grid = ([lng, lat]: Point) => [lat.toFixed(1), lng.toFixed(1)].join(',')
+// A tenth of a degree can put a mountain trail on the other side of a ridge.
+export const grid = ([lng, lat]: Point) => [lat.toFixed(2), lng.toFixed(2)].join(',')
 export const fresh = (weather: Weather, anchor: Point, now: number) => {
   const w = weather[grid(anchor)]
   return w && now - w.at < 1800000 ? w : undefined

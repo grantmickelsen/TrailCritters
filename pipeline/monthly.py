@@ -49,7 +49,10 @@ def main():
     if digest(root/archive)!=job["sha256"]:
         raise ValueError("GBIF download mismatch")
     config["inputs"][archive]=job["sha256"]
+    if "taxa.json" not in config["inputs"] and (root/"taxa.json").exists():
+        raise ValueError("Existing taxonomy needs a pinned checksum")
     normalize(root/archive,root)
+    config["inputs"]["taxa.json"]=digest(root/"taxa.json")
     config["inputs"]["occurrences.parquet"]=digest(root/"occurrences.parquet")
     config.update(dois=[job["doi"]],query=job["query"])
     config["sources"]["GBIF"]=job["created"]

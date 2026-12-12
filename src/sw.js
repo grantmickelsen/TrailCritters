@@ -50,6 +50,21 @@ self.addEventListener('fetch',event=>{
     return response
    }catch{return await cache.match(event.request,{ignoreVary:true})||Response.error()}
   })())
+ }else if(path.startsWith('/terrain/')&&path.endsWith('.bin')){
+  event.respondWith((async()=>{
+   const cache=await caches.open('trailcritters-terrain-v4')
+   const hit=await cache.match(event.request)
+   if(hit)return hit
+   let response
+   try{response=await fetch(event.request)}
+   catch{return await caches.match(event.request)||Response.error()}
+   if(response.ok&&!response.headers.get('Content-Type')?.includes('text/html')){
+    const keys=await cache.keys()
+    if(keys.length>=24)await cache.delete(keys[0])
+    await cache.put(event.request,response.clone()).catch(()=>{})
+   }
+   return response
+  })())
  }else if(path.endsWith('/meta.json')||path.endsWith('/aliases.json')||shell.includes(path)||event.request.mode==='navigate'){
   event.respondWith(caches.match(event.request.mode==='navigate'?'/':event.request,{ignoreVary:true}).then(hit=>hit||fetch(event.request)))
  }

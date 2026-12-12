@@ -20,7 +20,7 @@ export default defineConfig({
       writeBundle(_, bundle) {
         // Unpublished builds and prior snapshots can coexist locally with a pinned session.
         for (const path of readdirSync('public')) {
-          if (path !== 'data') cpSync('public/' + path, 'dist/' + path, { recursive: true })
+          if (path !== 'data' && path !== 'terrain') cpSync('public/' + path, 'dist/' + path, { recursive: true })
         }
         for (const name of ['current.json','baseline.json']) {
           const pointer = 'public/data/' + name
@@ -29,6 +29,8 @@ export default defineConfig({
           const {release} = JSON.parse(contents)
           if (!/^[a-z0-9-]+$/.test(release)) throw Error('Invalid release path')
           cpSync('public/data/' + release, 'dist/data/' + release, { recursive: true })
+          const terrain = 'public/terrain/' + release
+          if (existsSync(terrain)) cpSync(terrain, 'dist/terrain/' + release, { recursive: true })
           writeFileSync('dist/data/' + name, contents)
         }
         const shell = [

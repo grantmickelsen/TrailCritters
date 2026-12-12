@@ -4,7 +4,7 @@ import type { Box, Hit, Meta, Posting, Species, Weather } from './model'
 
 type Job = {
   token: number
-  meta: Meta
+  meta: Pick<Meta, 'release' | 'manifest'>
   view: Box
   query?: string
   species?: Species
@@ -25,8 +25,9 @@ async function run(job: Job) {
   }
   if (query !== undefined) {
     const q = fold(query)
-    const parts = index.search.filter((p) => q.length < 3 || p.grams.includes(q.slice(0, 3)))
     if (!q) return []
+    const grams = Array.from({ length: Math.max(0, q.length - 2) }, (_, i) => q.slice(i, i + 3))
+    const parts = index.search.filter((p) => grams.every(g => p.grams.includes(g)))
     const batches = await Promise.all(parts.map((p) => get<Hit[]>(p.path)))
     type Match = { item: Hit; tier: number; priority: number }
     const sort = (a: Match, b: Match) =>
@@ -80,9 +81,10 @@ async function run(job: Job) {
   const occupied = index.postings[species.id]?.length > 0
   const candidates = await postings(species.id, job.nearest)
   if (job.nearest)
-    return candidates
-      .sort((a, b) => distance(origin, a.lines) - distance(origin, b.lines) || a.id.localeCompare(b.id))
+    return candidates.map(row => ({ row, meters: distance(origin, row.lines) }))
+      .sort((a, b) => a.meters - b.meters || a.row.id.localeCompare(b.row.id))
       .slice(0, 3)
+      .map(({ row }) => row)
   const included = candidates.length > 0 && candidates.every((t) => fresh(weather, t.anchor, now))
   const rows = candidates.map((t) => ({
     ...t,

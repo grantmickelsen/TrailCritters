@@ -1,0 +1,21 @@
+import { expect, test } from '@playwright/test'
+
+test('open a trail and recover a saved sighting on a touch screen', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.route('https://**', route => route.abort())
+  await page.goto('/')
+  const search = page.getByPlaceholder('Search trails or species')
+  await search.fill('Mist Trail')
+  await page.locator('.results button').first().tap()
+  await expect(page.locator('h1')).toHaveText('Mist Trail')
+  await expect(page.locator('.legend')).toContainText('ft contours')
+  await expect(page.locator('.diorama canvas')).toBeInViewport()
+  await page.locator('.animal').first().tap()
+  await page.getByText('Spotted it!').tap()
+  await expect(page.getByText('Sighting saved.')).toBeVisible()
+  await page.reload()
+  await page.getByRole('button', { name: /Life list/ }).tap()
+  await expect(page.getByText('Mist Trail', { exact: false }).last()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Remove' })).toHaveCount(1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})

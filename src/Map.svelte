@@ -9,12 +9,17 @@
   import Sun from '@lucide/svelte/icons/sun'
   import Moon from '@lucide/svelte/icons/moon'
   import Compass from '@lucide/svelte/icons/compass'
+  import MapIcon from '@lucide/svelte/icons/map'
+  import BoxIcon from '@lucide/svelte/icons/box'
+  import type Diorama from './Diorama.svelte'
   import { state, overlaps } from './model'
-  import type { Box, Point, Meta, Line } from './model'
+  import type { Box, Point, Meta, Line, Trail, Reading } from './model'
   import { root } from './data'
   export let meta: Meta
+  export let now: number
+  export let reading: Reading | undefined
   export let dark: boolean
-  export let selected: Line | undefined
+  export let selected: Trail | undefined
   export let matching: string[] | undefined
   export let onSelect: (id: string) => void
   export let onView: (view: Box) => void
@@ -22,6 +27,31 @@
   export let offline: boolean
   export let toggle: () => void
   let container: HTMLDivElement
+  let model: Diorama | undefined
+  let terrainModule: Promise<typeof import('./Diorama.svelte')> | undefined
+  function loadTerrain() {
+    return terrainModule ??= import('./Diorama.svelte').catch(error => {
+      terrainModule = undefined
+      throw error
+    })
+  }
+  let flatTrail: Trail | undefined
+  $: if (flatTrail && flatTrail !== selected) flatTrail = undefined
+  $: inRelief = selected && flatTrail !== selected
+  export function landing(rows?: Line[]) {
+    if (inRelief) return model?.landing()
+    if (!rows) return
+    const rect = container.getBoundingClientRect()
+    const top = rect.width === innerWidth ? 84 : 32
+    const bottom = rect.height - sheet - 28
+    const visible = (p: { x: number; y: number }) =>
+      p.x > 20 && p.x < rect.width - 20 && p.y > top && p.y < bottom
+    // Nearby pins can collapse into one. Prefer a visible match over a hidden anchor.
+    const pin = markers.find((m) => m.id === rows[0]?.id && visible(m)) ?? markers.find(visible)
+    const target = pin ?? rows.map((row) => position(row.anchor, frame)).find(visible)
+    if (target) return { x: rect.left + target.x, y: target.y }
+    return { x: rect.left + rect.width / 2, y: (top + bottom) / 2 }
+  }
   let map: MapGL | undefined
   let failed = false,
     ready = false,
@@ -97,7 +127,11 @@
         },
       },
       layers: [
-        { id: 'paper', type: 'background', paint: { 'background-color': dark ? '#283846' : '#f4ead5' } },
+        {
+          id: 'paper',
+          type: 'background',
+          paint: { 'background-color': dark ? '#283846' : '#f4ead5' },
+        },
         {
           id: 'underlay',
           source: 'overview',
@@ -180,7 +214,8 @@
   const boundLayers = new Set<string>()
   let lastClick: MouseEvent | undefined
   function addTrails() {
-    if (!map) return
+    if (!map) return false
+    let added = false
     for (const [i, tile] of meta.tiles.entries()) {
       const key = 'trails' + i
       if (
@@ -191,6 +226,7 @@
       )
         continue
       const url = new URL(creditUrl(tile.path), location.href).href
+      added = true
       let whole: ArrayBuffer | undefined
       protocol.add(
         new PMTiles({
@@ -287,6 +323,7 @@
           },
         })
     }
+    return added
   }
   const protocol = new Protocol()
   function highlight(line: Line | undefined, ids: string[] | undefined) {
@@ -320,8 +357,6 @@
         })
     } else source.setData(data)
     // Detail archives can arrive after the selected outline.
-    map.moveLayer('glow')
-    map.moveLayer('active')
     meta.tiles.forEach((_, i) => {
       const key = 'trails' + i
       if (map?.getLayer(key))
@@ -344,10 +379,7 @@
       b = map.unproject([container.clientWidth, Math.max(70, container.clientHeight - sheet)])
     view = [a.lng, b.lat, b.lng, a.lat]
     zoom = map.getZoom()
-    if (ready && !offline) {
-      addTrails()
-      highlight(selected, matching)
-    }
+    if (ready && !offline && (addTrails() || !map.getSource('active'))) highlight(selected, matching)
     onView(view)
   }
   export function restore(bounds: Box) {
@@ -360,7 +392,7 @@
     })
   }
   export function fit(bounds: Box = state, instant = false) {
-    if (!map) return
+    if (!map || inRelief) return
     const margin = container.clientWidth < 520 ? 24 : 58
     const top = container.clientWidth < 520 ? 102 : margin
     if (container.clientHeight - sheet <= top + margin) return
@@ -374,10 +406,10 @@
     const p = map?.project(anchor)
     return p ? { x: p.x, y: p.y } : projectInitial(anchor)
   }
-  function pins(revision: number, ids?: string[]) {
+  function pins(revision: number, ids?: Set<string>) {
     const result: (Meta['overview'][number] & { x: number; y: number })[] = []
     for (const item of meta.overview) {
-      if (ids && !ids.includes(item.id)) continue
+      if (ids && !ids.has(item.id)) continue
       const p = position(item.anchor, revision)
       if (result.every((q) => Math.hypot(q.x - p.x, q.y - p.y) > 38)) result.push({ ...item, ...p })
     }
@@ -404,7 +436,8 @@
   }
   $: if (ready) refreshHighlight(selected, matching)
   $: if (ready && sheet >= 0) requestAnimationFrame(moved)
-  $: markers = pins(frame, matching)
+  $: matchingIds = matching ? new Set(matching) : undefined
+  $: markers = pins(frame, matchingIds)
   function labelPositions(revision: number, items: ReturnType<typeof pins>) {
     const width = container?.clientWidth ?? 0
     const result: { name: string; kind?: string; x: number; y: number }[] = []
@@ -418,7 +451,8 @@
       }
       if (p.x < half || p.x > width - half || p.y < 12) continue
       for (const dy of [0, 22, -24, 35, -38]) {
-        if (items.some((m) => Math.abs(m.x - p.x) < half + 16 && Math.abs(m.y - p.y - dy) < 26)) continue
+        if (items.some((m) => Math.abs(m.x - p.x) < half + 16 && Math.abs(m.y - p.y - dy) < 26))
+          continue
         if (
           result.some(
             (t) =>
@@ -486,8 +520,8 @@
   })
 </script>
 
-<div class="cartography" class:blank={offline && !!selected}>
-  {#if !painted && !offline}
+<div class="cartography" class:blank={!!inRelief || (offline && !!selected)}>
+  {#if !painted && !offline && !inRelief}
     <img
       class="initial-map"
       src={dark ? '/art/night-overview.webp' : '/art/day-overview.webp'}
@@ -500,7 +534,15 @@
     />
   {/if}
   <div class="canvas" bind:this={container} style:opacity={painted || offline ? 1 : 0}></div>
-  {#if failed || (offline && selected)}
+  {#if selected && inRelief}
+    {#await loadTerrain() then terrain}
+      {#key selected}
+        <svelte:component this={terrain.default} bind:this={model} trail={selected} {dark} {sheet} {now} {reading} {offline} />
+      {/key}
+    {:catch}
+      <p class="map-error">Terrain unavailable. Choose Map to see the route.</p>
+    {/await}
+  {:else if failed || (offline && selected)}
     {#if selected}
       {@const b = selected.bounds}
       <svg class="outline" viewBox="0 0 400 400" aria-label="Saved trail outline">
@@ -552,6 +594,25 @@
         </button>
       {/if}
     {/each}
+    <div class="north" aria-hidden="true">
+      <strong>N</strong><Compass size={46} strokeWidth={1.2} />
+    </div>
+  {/if}
+  {#if selected}
+    <button
+      class="view-switch"
+      aria-label={inRelief ? 'Show map' : 'Show 3D terrain'}
+      onclick={() => {
+        if (inRelief) {
+          flatTrail = selected
+          requestAnimationFrame(() => selected && fit(selected.bounds, true))
+        } else flatTrail = undefined
+      }}
+    >
+      {#if inRelief}<MapIcon size={17} /> Map{:else}<BoxIcon size={17} /> 3D terrain{/if}
+    </button>
+  {/if}
+  {#if inRelief || (!failed && !(offline && selected))}
     <div class="map-tools">
       <button
         title={dark ? 'Day map' : 'Campfire map'}
@@ -560,23 +621,24 @@
       >
         {#if dark}<Sun />{:else}<Moon />{/if}
       </button>
-      <div>
-        <button aria-label="Zoom in" onclick={() => map?.zoomIn({ duration: duration() })}>
-          <Plus />
+      {#if !inRelief}
+        <div>
+          <button aria-label="Zoom in" onclick={() => map?.zoomIn({ duration: duration() })}>
+            <Plus />
+          </button>
+          <button aria-label="Zoom out" onclick={() => map?.zoomOut({ duration: duration() })}>
+            <Minus />
+          </button>
+        </div>
+        <button aria-label="Fit California" title="Fit California" onclick={() => fit()}>
+          <Maximize size={20} />
         </button>
-        <button aria-label="Zoom out" onclick={() => map?.zoomOut({ duration: duration() })}>
-          <Minus />
-        </button>
-      </div>
-      <button aria-label="Fit California" title="Fit California" onclick={() => fit()}>
-        <Maximize size={20} />
-      </button>
+      {/if}
     </div>
-    <div class="north" aria-hidden="true"><strong>N</strong><Compass size={46} strokeWidth={1.2} /></div>
   {/if}
-  <div class="map-credit" style:bottom={sheet + 'px'}>
-    © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> ·
-    <a href="https://openmaptiles.org/">OpenMapTiles</a>
-    · <a href="https://openfreemap.org/">OpenFreeMap</a>
-  </div>
+  {#if !inRelief}<div class="map-credit" style:bottom={sheet + 'px'}>
+      © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> ·
+      <a href="https://openmaptiles.org/">OpenMapTiles</a>
+      · <a href="https://openfreemap.org/">OpenFreeMap</a>
+    </div>{/if}
 </div>
