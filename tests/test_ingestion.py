@@ -4,15 +4,35 @@ from datetime import datetime, timezone
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
+import duckdb
 
 from pipeline.evidence import admit, INAT
 from pipeline.identity import convert, FIELDS
 from pipeline.normalize import normalize
+from pipeline.review import candidates
 from pipeline.sources import observations
 
 
 class Ingestion(unittest.TestCase):
+    def test_shared_route_geometry_keeps_one_guide_assignment(self):
+        segment = [[-120.0, 37.0], [-120.0, 37.01]]
+        trails = [
+            dict(id="a-long-route", region="1", lines=[list(reversed(segment))]),
+            dict(id="b-focal", region="1", lines=[segment, list(reversed(segment))]),
+            dict(id="c-nearby", region="1", lines=[[[-119.9995, 37.0], [-119.9995, 37.01]]]),
+        ]
+        with patch("pipeline.review.trail_rows", return_value=trails), \
+             patch("pipeline.review.TRAILS", {"b-focal", "c-nearby"}), duckdb.connect() as db:
+            db.sql("""CREATE TABLE eligible AS SELECT
+                'https://www.inaturalist.org/observations/1' AS occurrence,
+                '5' AS species, 'Example bird' AS scientific, 'Birds' AS bio_group,
+                '3' AS inat_taxon, 'CC0' AS license, -120.0::DOUBLE AS lng, 37.005::DOUBLE AS lat""")
+            rows, _ = candidates(db, Path("."))
+        self.assertEqual(rows[1]["trail"], "a-long-route")
+        self.assertEqual(rows[1]["sites"], ["b-focal"])
+
     def test_public_csv_and_gbif_enum_licenses(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
