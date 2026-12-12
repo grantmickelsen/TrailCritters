@@ -1,0 +1,61 @@
+name: Mobile operating system checks
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            runner: ubuntu-latest
+          - platform: ios
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Build the guide and start the local browser test
+        run: |
+          npm ci
+          npm run build
+          node tools/mobile-os.mjs ${{ matrix.platform }} > "$RUNNER_TEMP/mobile-server.log" 2>&1 &
+          for i in {1..30}; do curl -fsS http://127.0.0.1:4173/__mobile_test > /dev/null && break; sleep 1; done
+      - name: Open the guide in iPhone Safari
+        if: matrix.platform == 'ios'
+        run: |
+          set -euo pipefail
+          device=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key|contains("iOS")) | .value[] | select(.isAvailable and (.name|startswith("iPhone")))] | last | .udid')
+          test -n "$device" && test "$device" != null
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl openurl "$device" http://127.0.0.1:4173/__mobile_test
+      - name: Enable the Android emulator on the hosted runner
+        if: matrix.platform == 'android'
+        run: |
+          sudo chmod a+rw /dev/kvm
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'system-images;android-35;google_apis_playstore;x86_64' 'emulator' 'platform-tools'
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n TrailCritters -k 'system-images;android-35;google_apis_playstore;x86_64' --device pixel_7
+          "$ANDROID_HOME/emulator/emulator" -avd TrailCritters -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/android.log" 2>&1 &
+          adb wait-for-device
+          until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done
+          adb shell input keyevent 82
+          adb reverse tcp:4173 tcp:4173
+          adb shell am set-debug-app --persistent com.android.chrome
+          adb shell 'echo "chrome --disable-fre --no-first-run --disable-default-apps" > /data/local/tmp/chrome-command-line'
+          adb shell am start -a android.intent.action.VIEW -d http://127.0.0.1:4173/__mobile_test -p com.android.chrome
+      - name: Verify browser identity and recovered sighting
+        run: |
+          result=".work/${{ matrix.platform }}-browser-result.json"
+          for i in {1..100}; do test -s "$result" && break; sleep 3; done
+          test -s "$result"
+          cat "$result" >> "$GITHUB_STEP_SUMMARY"
+          jq -e '.passed' "$result"

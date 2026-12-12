@@ -1,0 +1,48 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrailCritters mobile browser test</title>
+<style>html, body, iframe { margin: 0; width: 100%; height: 100%; border: 0; display: block }</style>
+<iframe src="/" title="Field guide"></iframe>
+<script type="module">
+  const frame = document.querySelector('iframe')
+  const doc = () => frame.contentDocument
+  async function until(read, description) {
+    const end = performance.now() + 60000
+    while (performance.now() < end) {
+      const value = read()
+      if (value) return value
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+    throw Error('Timed out waiting for ' + description)
+  }
+  const button = (label) => [...doc().querySelectorAll('button')].find(el =>
+    (el.getAttribute('aria-label') || el.textContent).trim().includes(label))
+  const result = { browser: navigator.userAgent, width: innerWidth, touchPoints: navigator.maxTouchPoints }
+  try {
+    const input = await until(() => doc().querySelector('input[placeholder="Search trails or species"]'), 'trail search')
+    input.value = 'Mist Trail'
+    input.dispatchEvent(new frame.contentWindow.Event('input', { bubbles: true }))
+    const hit = await until(() => doc().querySelector('.results button'), 'search results')
+    hit.click()
+    await until(() => doc().querySelector('h1')?.textContent.trim() === 'Mist Trail', 'trail card')
+    await until(() => doc().querySelector('.diorama canvas') && doc().querySelector('.legend')?.textContent.includes('ft contours'), 'relief model')
+    const species = await until(() => doc().querySelector('.animal'), 'species list')
+    species.click()
+    const spotted = await until(() => button('Spotted it!'), 'sighting control')
+    spotted.click()
+    await until(() => doc().body.textContent.includes('Sighting saved.'), 'sighting save')
+    await new Promise(resolve => {
+      frame.addEventListener('load', resolve, { once: true })
+      frame.contentWindow.location.reload()
+    })
+    const list = await until(() => button('Life list'), 'life list control')
+    list.click()
+    await until(() => doc().body.textContent.includes('Mist Trail') && button('Remove'), 'saved sighting after reload')
+    if (doc().documentElement.scrollWidth > frame.clientWidth) throw Error('Horizontal overflow')
+    if (result.touchPoints < 1) throw Error('Expected touch-capable browser')
+    result.passed = true
+  } catch (error) {
+    result.error = String(error)
+  }
+  await fetch('/__mobile_result', { method: 'POST', body: JSON.stringify(result) })
+</script>
