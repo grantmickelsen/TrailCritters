@@ -86,7 +86,7 @@ def prepare_spatial(root, month_root, geometry):
     return meta["sources"], result
 
 
-def prepare(root, month, spatial_only, csv_companion=False):
+def prepare(root, month, spatial_only, csv_companion=False, publisher_observations=None):
     data = Path("public/data")
     geometry = data/json.loads((data/"baseline.json").read_bytes())["release"]
     target = root / str(month)[:7]
@@ -105,13 +105,23 @@ def prepare(root, month, spatial_only, csv_companion=False):
         publisher = None
         source = "Public-coordinate CSV companion"
     else:
-        publisher, provenance = download(root,month)
+        if publisher_observations:
+            publisher = publisher_observations
+            provenance = json.loads(publisher.with_suffix(".json").read_bytes())
+            if digest(publisher) != provenance["sha256"]:
+                raise ValueError("Publisher observation archive does not match its checksum")
+        else:
+            publisher, provenance = download(root,month)
         link(publisher,target/publisher.name)
         pins[publisher.name] = provenance["sha256"]
         source = "iNaturalist Darwin Core archive, " + provenance["modified"]
     normalize(archive,target,publisher)
     for name in ("identity.parquet","occurrences.parquet","taxa.json"):
         pins[name] = digest(target/name)
+    from .trail_sections import INPUT
+    if (root/INPUT).is_file():
+        link(root/INPUT,target/INPUT)
+        pins[INPUT] = digest(target/INPUT)
     if (root/"registry.json").is_file():
         link(root/"registry.json",target/"registry.json")
         pins["registry.json"] = digest(target/"registry.json")
@@ -129,8 +139,10 @@ if __name__ == "__main__":
     parser.add_argument("--root",type=Path,default=Path(".inputs"))
     parser.add_argument("--month",type=date.fromisoformat,required=True)
     parser.add_argument("--spatial-only",action="store_true")
-    parser.add_argument("--csv-companion",action="store_true",help="Use existing exports instead of the public publisher archive")
+    evidence = parser.add_mutually_exclusive_group()
+    evidence.add_argument("--csv-companion",action="store_true",help="Use existing exports instead of the public publisher archive")
+    evidence.add_argument("--publisher-observations",type=Path,help="Use a checksum-pinned publisher ZIP subset")
     args = parser.parse_args()
     if args.month.day != 1:
         parser.error("--month must be the first day of the month")
-    prepare(args.root,args.month,args.spatial_only,args.csv_companion)
+    prepare(args.root,args.month,args.spatial_only,args.csv_companion,args.publisher_observations)

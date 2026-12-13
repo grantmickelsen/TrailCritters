@@ -13,11 +13,30 @@ from pipeline.evidence import admit, INAT
 from pipeline.identity import convert, FIELDS
 from pipeline.normalize import normalize
 from pipeline.publisher import companion, DownloadPacing, GIB, MAX_RATE, MIN_RATE, retry_after
+from pipeline.publisher_prefix import recover
 from pipeline.review import candidates
 from pipeline.sources import observations
 
 
 class Ingestion(unittest.TestCase):
+    def test_recover_complete_publisher_observations_before_partial_media(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            original = root / "source.zip"
+            records = b"id,occurrenceID,informationWithheld\n1,https://example.org/1,\n"
+            with zipfile.ZipFile(original, "w", zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr("eml.xml", "<eml/>")
+                archive.writestr("meta.xml", "<archive/>")
+                archive.writestr("observations.csv", records)
+                archive.writestr("media.csv", b"x" * 1000)
+                media_offset = archive.getinfo("media.csv").header_offset
+            partial = root / "inat-cafe-1.part"
+            partial.write_bytes(original.read_bytes()[:media_offset + 5])
+            output = recover(partial, datetime(2026, 12, 5, tzinfo=timezone.utc))
+            with zipfile.ZipFile(output) as archive:
+                self.assertEqual(archive.read("observations.csv"), records)
+                self.assertIsNone(archive.testzip())
+
     def test_publisher_cooldown_survives_restart(self):
         with tempfile.TemporaryDirectory() as directory:
             state = Path(directory) / "retry.json"
