@@ -1,4 +1,4 @@
-import { expect, test, vi } from 'vitest'
+import { expect, test } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { chooseCritter } from '../src/critter'
@@ -75,7 +75,7 @@ test('a ridge blocks low sun on the opposite side and casts no direct light at n
   expect(light('2026-03-21T07:00Z').every((p) => !p.direct)).toBe(true)
 })
 
-test('sample animals use their own cutouts, and trail searches draw a fresh animal', () => {
+test('transition tiles follow familiar animals, taxonomy, and direct trail searches', () => {
   for (const [name, group, kind] of [
     ['Great Horned Owl', 'Birds', 'owl'],
     ['California Quail', 'Birds', 'quail'],
@@ -88,14 +88,17 @@ test('sample animals use their own cutouts, and trail searches draw a fresh anim
     ['Steller’s Jay', 'Birds', 'jay'],
     ['Acorn Woodpecker', 'Birds', 'woodpecker'],
     ['Garter Snake', 'Reptiles', 'snake'],
+    ['Fox Squirrel', 'Mammals', 'squirrel'],
+    ['Deer Mouse', 'Mammals', 'rodent'],
+    ['Arizona Alligator Lizard', 'Reptiles', 'lizard'],
+    ['Southern California Legless Lizard', 'Reptiles', 'reptile'],
   ])
     expect(chooseCritter({ name, group })).toBe(kind)
-  const random = vi.spyOn(Math, 'random').mockReturnValueOnce(0).mockReturnValueOnce(0.999)
-  try {
-    expect(chooseCritter()).not.toBe(chooseCritter())
-  } finally {
-    random.mockRestore()
-  }
+  expect(chooseCritter({ name: 'Mylabris quadripunctata', group: 'Insects', order: 'Coleoptera' })).toBe('beetle')
+  expect(chooseCritter({ name: 'Haploembia tarsalis', group: 'Insects', order: 'Embioptera' })).toBe('insect')
+  expect(chooseCritter({ name: 'Myotis evotis', group: 'Mammals', order: 'Chiroptera' })).toBe('bat')
+  expect(chooseCritter({ name: 'Bird without an order', group: 'Birds' })).toBe('bird')
+  expect(chooseCritter()).toBe('trail')
 })
 
 test('the route follows the height grid across sparse segments and keeps disconnected paths separate', () => {

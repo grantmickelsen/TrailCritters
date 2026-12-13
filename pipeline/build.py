@@ -16,8 +16,11 @@ from .geometry import lines, unproject, fold
 from .sample import ROUTES, sample
 from .tiles import archives
 from .relief import CORNERS, dem_relief
+from .posting_packs import pack_postings
+from .thumbnails import INPUT as MEDIA_INPUT, PHOTO_BYTES, PHOTO_NAME, attach, local_photo, search_thumbnail, valid_media
 
 web = Transformer.from_crs(3310,3857,always_xy=True).transform
+MAX_SITE_FILES = 18000
 
 
 def encode(data):
@@ -48,7 +51,48 @@ def chunks(items):
         yield items
 
 
-def emit(folder, trails, taxa, credits, meta, aliases):
+def species_terms(taxon):
+    return sorted({fold(name) for name in [taxon["name"], taxon["scientific"], *taxon["aliases"]]})
+
+
+def search_grams(items):
+    return sorted({term[i:i+3] for item in items for term in item["terms"] for i in range(len(term)-2)})
+
+
+def posting_index(postings, put, compact):
+    def reference(path, rows):
+        bounds = list(zip(*(r["bounds"] for r in rows)))
+        return dict(path=path, bounds=[min(bounds[0]), min(bounds[1]), max(bounds[2]), max(bounds[3])])
+
+    index, shared = {}, {}
+    number, size = 0, 2
+
+    def flush():
+        nonlocal number, size
+        if shared:
+            path = put(f"posts-{number}.json", shared)
+            index.update({sid: [reference(path, rows)] for sid, rows in shared.items()})
+            shared.clear()
+            number += 1
+            size = 2
+
+    for i, (sid, rows) in enumerate(sorted(postings.items())):
+        ordered = sorted(rows, key=lambda r: r["anchor"])
+        if compact and 0 < len(ordered) <= 8:
+            entry = len(encode({sid: ordered}))
+            if entry <= 4 * 1024:
+                if len(shared) == 16 or size + entry > 16 * 1024:
+                    flush()
+                shared[sid] = ordered
+                size += entry
+                continue
+        index[sid] = [reference(put(f"post-{i}-{j}.json", part), part)
+                      for j, part in enumerate(chunks(ordered))]
+    flush()
+    return index
+
+
+def emit(folder, trails, taxa, meta, aliases, sections=None, nearby=None):
     def put(name,data):
         (folder/name).write_bytes(encode(data))
         return name
@@ -74,28 +118,35 @@ def emit(folder, trails, taxa, credits, meta, aliases):
         for pair in trail["rows"]:
             postings[pair["species_id"]].append(dict(**basic, **pair, lines=trail["lines"]))
     for taxon in taxa.values():
-        names = [taxon["name"],taxon["scientific"],*taxon["aliases"]]
         search.append(dict(id=taxon["id"],name=taxon["name"],group=taxon["group"],kind="species",
-                           terms=sorted({fold(x) for x in names}), areas=sorted({(int(p['bounds'][0]//1),int(p['bounds'][1]//1),int(p['bounds'][2]//1)+1,int(p['bounds'][3]//1)+1) for p in postings[taxon['id']]})))
-    paths = {"trail":pack("trail",trail_data),"species":pack("species",taxa),"credits":pack("credits",credits)}
-    paths["postings"] = {}
-    for i,(sid,rows) in enumerate(sorted(postings.items())):
-        paths["postings"][sid] = []
-        for j,part in enumerate(chunks(sorted(rows,key=lambda r:r["anchor"]))):
-            bounds = list(zip(*(r["bounds"] for r in part)))
-            paths["postings"][sid].append(dict(path=put(f"post-{i}-{j}.json",part),
-                bounds=[min(bounds[0]),min(bounds[1]),max(bounds[2]),max(bounds[3])]))
+                           terms=species_terms(taxon), areas=sorted({(int(p['bounds'][0]//1),int(p['bounds'][1]//1),int(p['bounds'][2]//1)+1,int(p['bounds'][3]//1)+1) for p in postings[taxon['id']]})))
+        if (thumbnail := search_thumbnail(taxon)):
+            search[-1]["thumbnail"] = thumbnail
+    paths = {"trail":pack("trail",trail_data),"species":pack("species",taxa),"credits":{}}
+    if sections:
+        paths["sections"] = pack("sections", sections)
+    if nearby is not None:
+        paths["nearby"] = pack("nearby", nearby)
+    paths["postings"] = posting_index(postings, put, compact=not meta["sample"])
     paths["search"] = []
     for i,part in enumerate(chunks(sorted(search,key=lambda x:x["terms"][0]))):
-        grams = sorted({term[j:j+3] for item in part for term in item["terms"] for j in range(len(term)-2)})
-        paths["search"].append(dict(path=put(f"search-{i}.json",part),grams=grams))
-    meta["manifest"] = put("index.json",paths)
+        paths["search"].append(dict(path=put(f"search-{i}.json",part),grams=search_grams(part)))
     meta["overview"] = [dict(id=r["id"],name=r["name"],area=r["area"],anchor=r["anchor"],
                              rich=r["rich"],count=len(r["rows"])) for r in trails[:24]]
     meta["database"] = []
     for i,batch in enumerate(chunks([{k:v for k,v in t.items() if k not in ("rows","visits","rich")}
                                      for t in trail_data.values()])):
         meta["database"].append(put(f"geometry-{i}.json",batch))
+    if not (meta["sample"] or meta.get("baseline") or meta.get("localReview")):
+        public = sum(p.is_file() for p in Path("public").rglob("*")
+                     if p.parts[1] not in ("data", "terrain"))
+        # Allow for the terrain buckets, search index and compiled app shell.
+        if len(list(folder.iterdir())) + public + 4096 + 64 + 100 > MAX_SITE_FILES:
+            unpacked, count = pack_postings(folder, folder, paths["postings"])
+            for name in unpacked:
+                (folder/name).unlink()
+            print(f"Packed {len(unpacked):,} posting files into {count:,} archives", flush=True)
+    meta["manifest"] = put("index.json",paths)
     meta["hashes"] = {p.name:digest(p) for p in folder.iterdir()}
     meta["scoring"] = RULES
     put("meta.json",meta)
@@ -112,12 +163,33 @@ def validate(folder):
     required = {meta["manifest"], meta["aliases"], "relief.webp", *meta["database"]}
     for kind in ("trail", "species", "credits"):
         required.update(paths[kind].values())
+    section_paths = paths.get("sections", {})
+    nearby_paths = paths.get("nearby", {})
+    if section_paths and (not meta["sources"].get("Overture Maps") or meta["sample"] or meta.get("baseline")
+                          or not section_paths.keys() <= paths["trail"].keys()):
+        raise ValueError("Invalid Overture section manifest")
+    if not meta["sample"] and paths["credits"]:
+        raise ValueError("Individual observation credits are private")
+    required.update(section_paths.values())
+    required.update(nearby_paths.values())
     required.update(tile["path"] for tile in meta["tiles"])
     required.update(piece["path"] for piece in paths["search"])
+    pack_sizes = {}
     for sid, shards in paths["postings"].items():
         if sid not in paths["species"]:
             raise ValueError("Unknown species in postings")
-        required.update(piece["path"] for piece in shards)
+        for piece in shards:
+            name = piece["path"]
+            required.add(name)
+            if "range" in piece:
+                offset, length = piece["range"]
+                if (not name.startswith("posting-pack-") or not name.endswith(".bin")
+                        or type(offset) is not int or type(length) is not int or offset < 0 or length <= 0):
+                    raise ValueError("Invalid posting byte range")
+                if name not in pack_sizes:
+                    pack_sizes[name] = (folder/name).stat().st_size
+                if offset + length > pack_sizes[name]:
+                    raise ValueError("Posting byte range exceeds its archive")
     if not required.issubset(meta["hashes"]):
         raise ValueError("Unverified shard reference")
     if any((folder/t["path"]).stat().st_size > 4*1024**2 for t in meta["tiles"]):
@@ -125,6 +197,20 @@ def validate(folder):
     for name, expected in meta["hashes"].items():
         if digest(folder/name) != expected:
             raise ValueError(name)
+    packed = defaultdict(set)
+    for sid, shards in paths["postings"].items():
+        for piece in shards:
+            if piece["path"].startswith("posts-"):
+                packed[piece["path"]].add(sid)
+    for name, species in packed.items():
+        file = folder/name
+        if file.stat().st_size > 16 * 1024:
+            raise ValueError("Oversize shared species shard")
+        shard = json.loads(file.read_bytes())
+        if set(shard) != species or any(not rows or any(r["species_id"] != sid for r in rows)
+                                        for sid, rows in shard.items()):
+            raise ValueError("Invalid shared species shard")
+    thumbnails = {}
     for kind in ("trail","species"):
         validator = jsonschema.Draft202012Validator(schema["$defs"][kind])
         for name in set(paths[kind].values()):
@@ -132,23 +218,85 @@ def validate(folder):
                 validator.validate(item)
                 if paths[kind].get(item["id"])!=name or (kind=="trail" and item["version"]!=meta["release"]):
                     raise ValueError("Invalid shard identity or version")
+                if kind == "species" and (item.get("media") or {}).get("url", "").startswith("/"):
+                    file = search_thumbnail(item)
+                    if (item["media"]["url"] != local_photo(meta["release"], item["id"]) or not file
+                            or file not in meta["hashes"] or (folder/file).stat().st_size > PHOTO_BYTES
+                            or not valid_media(item["media"])):
+                        raise ValueError("Invalid or missing species thumbnail")
+                    thumbnails[item["id"]] = file
                 for row in item.get("rows",[]):
                     if row["species_id"] not in paths["species"] or not 1 <= row["k"] <= row["n"]:
                         raise ValueError("Invalid visit counts or species reference")
+                    if not meta["sample"] and row["reference"] is not None:
+                        raise ValueError("Individual observation links are private")
+    if set(thumbnails.values()) != {name for name in meta["hashes"] if PHOTO_NAME.fullmatch(name)}:
+        raise ValueError("Orphan species thumbnail")
+    if thumbnails:
+        seen = set()
+        for shard in paths["search"]:
+            for hit in json.loads((folder/shard["path"]).read_bytes()):
+                expected = thumbnails.get(hit["id"]) if hit["kind"] == "species" else None
+                if hit.get("thumbnail") != expected:
+                    raise ValueError("Search thumbnail differs from its species card")
+                if expected:
+                    seen.add(hit["id"])
+        if seen != set(thumbnails):
+            raise ValueError("Missing thumbnail species in search")
+    section_validator = jsonschema.Draft202012Validator(schema["$defs"]["section"])
+    for name in set(section_paths.values()):
+        shard = json.loads((folder/name).read_bytes())
+        if set(shard) != {tid for tid, path in section_paths.items() if path == name}:
+            raise ValueError("Invalid section shard identity")
+        for areas in shard.values():
+            if not isinstance(areas, list) or not areas:
+                raise ValueError("Invalid section list")
+            for section in areas:
+                section_validator.validate(section)
+                for sid, (hits, visits) in section["reports"].items():
+                    if (sid not in paths["species"] or not RULES["profileDetections"] <= hits <= visits
+                            or visits < RULES["profileVisits"]):
+                        raise ValueError("Invalid section visit counts or species reference")
+    nearby_shards = defaultdict(set)
+    for area, name in nearby_paths.items():
+        nearby_shards[name].add(area)
+    nearby_validator = jsonschema.Draft202012Validator(schema["$defs"]["nearby"])
+    for name, areas in nearby_shards.items():
+        shard = json.loads((folder/name).read_bytes())
+        nearby_validator.validate(shard)
+        if set(shard) != areas:
+            raise ValueError("Invalid nearby shard identity")
+        for rows in shard.values():
+            species = {row["species_id"] for row in rows}
+            if len(species) != len(rows) or not species <= paths["species"].keys() or any(
+                row["k"] > row["n"] for row in rows
+            ):
+                raise ValueError("Invalid nearby visit counts or species reference")
     if any(p.stat().st_size>24*1024**2 for p in folder.iterdir()) or len(meta["hashes"])>17900:
         raise ValueError("Static asset budget exceeded")
 
 
-def build(output=Path("public/data"), source=None):
+def build(output=Path("public/data"), source=None, overture=None):
     output.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as tmp:
         folder = Path(tmp)/"release"
         folder.mkdir()
+        section_evidence = None
         if source:
             from .sources import inputs, mosaic_path
+            from .trail_sections import INPUT, SectionEvidence, load
             trails,taxa,records,habitat,meta,aliases = inputs(source)
+            if overture is None and INPUT in meta["inputs"]:
+                overture = source.parent / INPUT
+            if overture is not None:
+                version, spans = load(overture)
+                meta["sources"]["Overture Maps"] = version
+                meta["inputs"][INPUT] = digest(overture)
+                section_evidence = SectionEvidence(trails, spans)
             dem_relief(mosaic_path(source.parent,"dem"),folder/"relief.webp")
         else:
+            if overture is not None:
+                raise ValueError("Overture sections require a real wildlife source")
             trails,taxa,records = sample()
             habitat = lambda point:"Tree cover"
             meta = dict(sample=True,cutoff="2026-12-01T00:00:00Z",
@@ -163,12 +311,24 @@ def build(output=Path("public/data"), source=None):
         meta["release"] = ("sample-" if meta["sample"] else "ca-")+meta["cutoff"][:7]+"-"+hashlib.sha256(
             encode([meta,RULES,digest(folder/"relief.webp"),{p.name:digest(p) for p in Path("pipeline").glob("*.py")}])).hexdigest()[:12]
         statewide = [] if source else None
-        coverage, exclusions, credits = aggregate(trails,taxa,records,datetime.fromisoformat(meta["cutoff"]),habitat,statewide)
+        nearby = {}
+        coverage, exclusions = aggregate(trails,taxa,records,datetime.fromisoformat(meta["cutoff"]),
+                                                   habitat,statewide,section_evidence,nearby)
+        coverage["nearbyAreas"] = len(nearby)
         if statewide is not None:
             meta["statewideRankings"] = "statewide-rankings.json"
             (folder/meta["statewideRankings"]).write_bytes(encode(statewide))
         meta.update(coverage=coverage,exclusions=exclusions)
-        emit(folder,trails,taxa,credits,meta,aliases)
+        sections = section_evidence.output() if section_evidence else None
+        if sections:
+            coverage["withSections"] = len(sections)
+        if source:
+            print(f"Writing statewide release with {coverage['withRecords']:,} wildlife guides", flush=True)
+            if MEDIA_INPUT in meta["inputs"]:
+                thumbs = attach(source.parent / MEDIA_INPUT, folder, meta["release"], taxa)
+                meta["sources"]["Wildlife thumbnails"] = "iNaturalist photo rights from the pinned GBIF multimedia export"
+                print(f"Attached {len(thumbs):,} wildlife thumbnails", flush=True)
+        emit(folder,trails,taxa,meta,aliases,sections,nearby)
         release = output/meta["release"]
         if release.exists():
             validate(release)
@@ -186,5 +346,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--source",type=Path)
     parser.add_argument("--out",type=Path,default=Path("public/data"))
+    parser.add_argument("--overture",type=Path,help="Private Overture span input from tools.overture.export")
     args = parser.parse_args()
-    build(args.out,args.source)
+    build(args.out,args.source,args.overture)

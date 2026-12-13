@@ -11,6 +11,7 @@ from contextlib import ExitStack
 import rasterio
 
 from .build import digest
+from .common_names import INPUT as NAME_INPUT
 from .gbif import request
 from .identity import convert
 from .normalize import normalize
@@ -119,9 +120,10 @@ def prepare(root, month, spatial_only, csv_companion=False, publisher_observatio
     for name in ("identity.parquet","occurrences.parquet","taxa.json"):
         pins[name] = digest(target/name)
     from .trail_sections import INPUT
-    if (root/INPUT).is_file():
-        link(root/INPUT,target/INPUT)
-        pins[INPUT] = digest(target/INPUT)
+    for name in (INPUT, NAME_INPUT):
+        if (root/name).is_file():
+            link(root/name,target/name)
+            pins[name] = digest(target/name)
     if (root/"registry.json").is_file():
         link(root/"registry.json",target/"registry.json")
         pins["registry.json"] = digest(target/"registry.json")

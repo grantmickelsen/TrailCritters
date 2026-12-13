@@ -5,7 +5,7 @@ from pathlib import Path
 
 import shapely
 from shapely.geometry import MultiLineString
-from .geometry import project
+from .geometry import project, unproject
 from .evidence import INAT, EBIRD, LA
 
 ROUTES = Path(__file__).with_name("sample_routes.json")
@@ -75,4 +75,11 @@ def sample():
                                     creator="Synthetic fixture", url="https://creativecommons.org/publicdomain/zero/1.0/"))
     records.extend([dict(records[0], occurrence="photo-two"), dict(records[0],occurrence="hidden",public=False),
                     dict(records[1], occurrence="travel", dataset=EBIRD, stationary=False)])
+    # Golden Canyon has no on-trail records. These simulated visits are in its surrounding area.
+    route = max(trails[-1]["geom"].geoms, key=lambda line: line.length)
+    middle = route.interpolate(.5, normalized=True)
+    lng, lat = unproject(middle.x, middle.y - 1200)
+    for i in range(27):
+        records.append(dict(records[0], occurrence=f"nearby-{i}", observer=f"nearby-{i}",
+                            species="s-10" if i == 26 else "s-0", lng=lng, lat=lat))
     return trails, taxa, records

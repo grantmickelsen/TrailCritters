@@ -8,7 +8,8 @@ from urllib.parse import urljoin
 import requests
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from pipeline.build import validate
+from pipeline.build import MAX_SITE_FILES, validate
+from pipeline.thumbnails import PHOTO_NAME
 
 
 def check(root,preview=None):
@@ -24,7 +25,7 @@ def check(root,preview=None):
     count=len(files)
     print("Deploy assets",count,"total",sum(f.stat().st_size for f in files),
           "largest",largest,largest.stat().st_size)
-    if count>18000 or largest.stat().st_size>24*1024**2:
+    if count>MAX_SITE_FILES or largest.stat().st_size>24*1024**2:
         raise ValueError("Pages asset budget exceeded")
     data=root/"data"
     pointer=json.loads((data/"current.json").read_bytes())
@@ -32,7 +33,7 @@ def check(root,preview=None):
     folder=data/release
     validate(folder)
     meta=json.loads((folder/"meta.json").read_bytes())
-    if meta["sample"] or meta.get("baseline") or not meta["dois"] or not meta["coverage"]["species"]:
+    if meta["sample"] or meta.get("baseline") or meta.get("localReview") or not meta["dois"] or not meta["coverage"]["species"]:
         raise ValueError("A complete statewide release is required for publication")
     if any(p.name not in {"current.json",release} for p in data.iterdir()):
         raise ValueError("Stage only the current production release")
@@ -55,6 +56,27 @@ def check(root,preview=None):
         raise ValueError("Preview search index mismatch")
     if get("/").content!=(root/"index.html").read_bytes():
         raise ValueError("Preview shell mismatch")
+    thumbnail = next((name for name in meta["hashes"] if PHOTO_NAME.fullmatch(name)), None)
+    if thumbnail:
+        photo = get(f"/data/{release}/{thumbnail}")
+        if "image/webp" not in photo.headers.get("Content-Type", "") or photo.content != (folder/thumbnail).read_bytes():
+            raise ValueError("Preview wildlife thumbnail mismatch")
+    manifest = json.loads((folder/meta["manifest"]).read_bytes())
+    for kind in ("sections", "nearby"):
+        shard = next(iter(manifest.get(kind, {}).values()), None)
+        if shard and get(f"/data/{release}/{shard}").content != (folder/shard).read_bytes():
+            raise ValueError(f"Preview {kind} shard mismatch")
+    posting = next((p for shards in manifest["postings"].values() for p in shards if "range" in p), None)
+    if posting:
+        offset, length = posting["range"]
+        path = posting["path"]
+        with (folder/path).open("rb") as stream:
+            stream.seek(offset)
+            expected = stream.read(length)
+        result = get(f"/data/{release}/{path}", {"Range": f"bytes={offset}-{offset + length - 1}"})
+        actual = result.content if result.status_code == 206 else result.content[offset:offset + length]
+        if actual != expected:
+            raise ValueError("Preview posting byte range failed")
     for tile in meta["tiles"]:
         path=folder/tile["path"]
         if path.stat().st_size>4*1024**2:

@@ -12,12 +12,14 @@ export type Basic = {
   count: number
 }
 export type Line = Omit<Basic, 'count'> & { bounds: Box; region: string; lines: Point[][] }
-export type Pair = {
+export type Report = {
   species_id: string
   k: number
   n: number
   base: number
   few: boolean
+}
+export type Pair = Report & {
   recent: string | null
   reference: string | null
 }
@@ -35,6 +37,7 @@ export type Species = {
   name: string
   scientific: string
   group: string
+  order?: string | null
   description: string | null
   taxon: string | null
   habitats: Record<string, number>
@@ -49,9 +52,18 @@ export type Species = {
   }
 }
 export type Credit = { creator: string; url: string; license: string }
-export type Guide = { trail: Trail; taxa: Record<string, Species>; credits: Credit[]; cutoff: string }
+export type ReportSection = { label: string; lines: Point[][]; visits: number; groupVisits: number }
+export type Guide = {
+  trail: Trail
+  taxa: Record<string, Species>
+  credits: Credit[]
+  cutoff: string
+  sectionPath?: string
+  nearby?: Report[]
+  nearbyFailed?: boolean
+}
 export type Posting = Line & Pair
-export type Hit = Basic & { kind: 'species' | 'trail'; terms: string[]; group: string; areas: Box[] }
+export type Hit = Basic & { kind: 'species' | 'trail'; terms: string[]; group: string; areas: Box[]; thumbnail?: string }
 export type Aliases = {
   trail: Record<string, string>
   species: Record<string, string>
@@ -62,6 +74,7 @@ export type Meta = {
   schema: number
   sample: boolean
   baseline?: boolean
+  localReview?: boolean
   cutoff: string
   overview: Basic[]
   aliases: string
@@ -113,8 +126,17 @@ export const months = [
 export const tabs = ['Mammals', 'Birds', 'Reptiles & Amphibians', 'Bugs', 'Plants & Fungi']
 export const groups = ['Mammals', 'Birds', 'Reptiles', 'Insects', 'Plants', 'Fungi', 'Amphibians']
 export const tabFor = (g: string) => [0, 1, 2, 3, 4, 4, 2][groups.indexOf(g)]
-export const art = (s: Species) =>
-  s.id === 's-7' && s.name === 'Gray Fox' ? 7 : groups.indexOf(s.group)
+const guideArt = new Map([
+  ['Odocoileus hemionus', 0],
+  ['Callipepla californica', 1],
+  ['Sceloporus occidentalis', 2],
+  ['Danaus plexippus', 3],
+  ['Eschscholzia californica', 4],
+  ['Amanita muscaria', 5],
+  ['Pseudacris regilla', 6],
+  ['Urocyon cinereoargenteus', 7],
+])
+export const art = (species: Species) => guideArt.get(species.scientific) ?? 8
 export const california = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'America/Los_Angeles',
   year: 'numeric',
@@ -190,9 +212,9 @@ export function patterns(s: Species, region = '*') {
     all = s.profiles['*']
   return { month: local?.month ?? all?.month, time: local?.time ?? all?.time }
 }
-export function score(base: number, s: Species, t: Line, now: number, weather?: Reading) {
+export function score(base: number, s: Species, t: Line, now: number, weather?: Reading,
+  clock = solar(now, t.anchor)) {
   const { month, time } = patterns(s, t.region)
-  const clock = solar(now, t.anchor)
   return Math.min(
     1,
     Math.max(

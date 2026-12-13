@@ -47,6 +47,8 @@ function all<T>(name: string) {
 }
 export const life = () => all<Entry>('entries')
 export const saved = async () => (await all<Saved>('guides')).sort((a, b) => b.opened - a.opened)
+export const clearSavedGuides = () =>
+  transaction('guides', 'readwrite', (store) => store.clear())
 export const remove = (entry: Entry) =>
   transaction('entries', 'readwrite', (store) => store.delete(key(entry)))
 export const remember = (g: Guide) =>

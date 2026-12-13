@@ -1,0 +1,15 @@
+/*
+  Referrer-Policy: no-referrer
+  Permissions-Policy: geolocation=(), camera=(), microphone=()
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https://tiles.openfreemap.org https://*.openfreemap.org https://api.open-meteo.com https://gibs.earthdata.nasa.gov; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/data/current.json
+  Cache-Control: no-cache
+
+/sw.js
+  Cache-Control: no-cache

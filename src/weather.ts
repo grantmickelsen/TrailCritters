@@ -1,6 +1,6 @@
 import { grid } from './model'
 import type { Point, Reading } from './model'
-const pending = new Map<string, Promise<Reading | undefined>>()
+const pending = new Map<string, { controller: AbortController; request: Promise<Reading | undefined> }>()
 const retry = new Map<string, number>()
 const hour = 3600000
 
@@ -50,6 +50,11 @@ export function parse(data: any, now: number): Reading {
     at: now,
   }
 }
+export function cancelForecasts() {
+  for (const { controller } of pending.values()) controller.abort()
+  pending.clear()
+}
+
 export async function forecast(anchor: Point) {
   const key = grid(anchor)
   if ((retry.get(key) ?? 0) > Date.now() || !navigator.onLine) return
@@ -70,11 +75,15 @@ export async function forecast(anchor: Point) {
     })
     const controller = new AbortController()
     // The guide renders immediately. Let slow model queries finish in the background.
-    const timer = setTimeout(() => controller.abort(), 20000)
+    const timeout = new AbortController()
+    const timer = setTimeout(() => timeout.abort(), 20000)
     const request = fetch('https://api.open-meteo.com/v1/forecast?' + params, {
-      signal: controller.signal,
+      signal: AbortSignal.any([controller.signal, timeout.signal]),
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
     })
       .then(async (r) => {
+        if (controller.signal.aborted) return
         if (!r.ok) {
           const h = r.headers.get('retry-after') || '0'
           retry.set(key, Number.isFinite(+h) ? Date.now() + Number(h) * 1000 : Date.parse(h) || 0)
@@ -83,14 +92,15 @@ export async function forecast(anchor: Point) {
         return parse(await r.json(), Date.now())
       })
       .catch(() => {
-        retry.set(key, Math.max(retry.get(key) ?? 0, Date.now() + 300000))
+        if (!controller.signal.aborted)
+          retry.set(key, Math.max(retry.get(key) ?? 0, Date.now() + 300000))
         return undefined
       })
       .finally(() => {
         clearTimeout(timer)
-        pending.delete(key)
+        if (pending.get(key)?.controller === controller) pending.delete(key)
       })
-    pending.set(key, request)
+    pending.set(key, { controller, request })
   }
-  return pending.get(key)
+  return pending.get(key)?.request
 }

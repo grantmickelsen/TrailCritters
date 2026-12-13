@@ -1,4 +1,4 @@
-"""Only aggregates and rights records cross the publication boundary."""
+"""Aggregate eligible records without publishing individual observations."""
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
@@ -60,7 +60,8 @@ def admit(row, cutoff, taxa):
 def sun(day, anchor):
     from suncalc import get_times
     noon = datetime.combine(day, datetime.min.time(), tzinfo=LA) + timedelta(hours=12)
-    times = get_times(noon.astimezone(timezone.utc).replace(tzinfo=None), *anchor)
+    times = get_times(noon.astimezone(timezone.utc).replace(tzinfo=None), *anchor,
+                      times=((-0.833, "sunrise", "sunset"),))
     return [times[k].to_pydatetime(warn=False).replace(tzinfo=timezone.utc) for k in ("sunrise", "sunset")]
 
 
@@ -93,15 +94,58 @@ def richness(n, counts):
     return sum(1 - math.comb(n-k, 10)/math.comb(n, 10) for k in counts)
 
 
-def aggregate(trails, taxa, records, cutoff, habitat=lambda point: None, statewide=None):
+def report_counts(k, n, comparison_hits, comparison_visits):
+    prior = comparison_hits / comparison_visits if comparison_visits else k / n
+    return dict(k=k, n=n, base=(k + RULES["prior"] * prior) / (n + RULES["prior"]),
+                few=n < 10 or k < 3)
+
+
+class NearbyEvidence:
+    """Pool off-trail visits in overlapping 0.1° areas around trail midpoints."""
+
+    def __init__(self, trails):
+        centers = {tuple(math.floor(v * 20 + .5) for v in t["anchor"]) for t in trails}
+        self.areas = {
+            f"{x},{y}": [(x-1, y-1), (x-1, y), (x, y-1), (x, y)]
+            for x, y in sorted(centers)
+        }
+        self.cells = {cell: defaultdict(set) for cells in self.areas.values() for cell in cells}
+
+    def record(self, obs, visit):
+        cell = self.cells.get((math.floor(float(obs["lng"]) * 20), math.floor(float(obs["lat"]) * 20)))
+        if cell is not None:
+            cell[obs["species"]].add(visit)
+
+    def output(self, taxa, counts):
+        for area, keys in self.areas.items():
+            species_visits, group_visits = defaultdict(set), defaultdict(set)
+            for key in keys:
+                for species, visits in self.cells[key].items():
+                    species_visits[species].update(visits)
+                    group_visits[taxa[species]["group"]].update(visits)
+            if species_visits:
+                # Use statewide on-trail reporting as the prior for off-trail areas.
+                yield area, [
+                    dict(species_id=sid, **report_counts(
+                        len(visits), len(group_visits[taxa[sid]["group"]]),
+                        counts.get(("*", sid), 0), counts.get(("*", taxa[sid]["group"]), 0)))
+                    for sid, visits in sorted(species_visits.items())
+                ]
+
+
+def aggregate(trails, taxa, records, cutoff, habitat=lambda point: None, statewide=None, sections=None,
+              nearby=None):
     index = TrailIndex(trails)
+    nearby_evidence = NearbyEvidence(trails) if nearby is not None else None
     seen, counts, excluded, coverage = set(), Counter(), Counter(), Counter()
-    by_trail, latest, rights = defaultdict(set), {}, defaultdict(dict)
+    by_trail, latest = defaultdict(set), {}
     bins = defaultdict(Counter)
     stats = defaultdict(set)
     for t in taxa.values():
         t.update(profiles={}, habitats=Counter())
-    for obs in records:
+    for processed, obs in enumerate(records, start=1):
+        if processed % 500000 == 0:
+            print(f"Checked {processed:,} occurrence rows", flush=True)
         reason = admit(obs, cutoff, taxa)
         if reason:
             excluded[reason] += 1
@@ -116,23 +160,27 @@ def aggregate(trails, taxa, records, cutoff, habitat=lambda point: None, statewi
         trail = index.nearest(point)
         if trail is None:
             excluded["distance"] += 1
-            continue
-        tid, region, sid = trail["id"], trail["region"], obs["species"]
-        group = taxa[sid]["group"]
+            if nearby_evidence is None:
+                continue
         when = datetime.fromisoformat(obs["date"])
         timed = when.tzinfo is not None
         day = when.astimezone(LA).date() if timed else when.date()
-        visit = (source, tid, (obs["observer"], day) if source == "iNaturalist"
-                 else obs.get("shared") or obs["checklist"])
+        visit_key = (obs["observer"], day) if source == "iNaturalist" else obs.get("shared") or obs["checklist"]
+        if trail is None:
+            nearby_evidence.record(obs, (source, visit_key))
+            continue
+        tid, region, sid = trail["id"], trail["region"], obs["species"]
+        group = taxa[sid]["group"]
+        visit = (source, tid, visit_key)
+        if sections is not None and source == "iNaturalist":
+            sections.record(tid, sid, group, visit[2], point, float(obs.get("section_accuracy", obs["accuracy"])))
         by_trail[tid].add(sid)
         cover = habitat(point)
         if cover:
             taxa[sid]["habitats"][cover] += 1
-        ref = {key: obs[key] for key in ("creator", "url", "license")}
-        rights[tid][obs["url"]] = ref
         if (source == "iNaturalist" and cutoff.date()-timedelta(days=RULES["recentDays"]) <= day < cutoff.date()
-                and ((tid,sid) not in latest or day > latest[tid,sid][0])):
-            latest[tid,sid] = day, ref["url"]
+                and ((tid,sid) not in latest or day > latest[tid,sid])):
+            latest[tid,sid] = day
         stats[source,group,"visits"].add(visit)
         stats[source,group,"species"].add(sid)
         periods = [("month", day.month-1)]
@@ -158,15 +206,12 @@ def aggregate(trails, taxa, records, cutoff, habitat=lambda point: None, statewi
             group = taxon["group"]
             k, n = counts[tid,sid], counts[tid,group]
             area = region if counts[region,group]-n >= RULES["comparisonVisits"] else "*"
-            others = counts[area,group]-n
-            rate = (counts[area,sid]-k)/others if others else k/n
-            base = (k + RULES["prior"]*rate)/(n + RULES["prior"])
-            few = n < 10 or k < 3
-            coverage["sparse"] += int(few)
-            row = dict(species_id=sid, k=k, n=n, base=base, few=few, recent=None, reference=None)
-            if base < RULES["thresholds"][0] and (tid,sid) in latest:
-                day, url = latest[tid,sid]
-                recent.append((-day.toordinal(), sid, row, day.isoformat()[:7], url))
+            row = dict(species_id=sid, recent=None, reference=None, **report_counts(
+                k, n, counts[area,sid]-k, counts[area,group]-n))
+            coverage["sparse"] += int(row["few"])
+            if row["base"] < RULES["thresholds"][0] and (tid,sid) in latest:
+                day = latest[tid,sid]
+                recent.append((-day.toordinal(), sid, row, day.isoformat()[:7]))
             rows.append(row)
             for area in ("*", region):
                 if area in taxon["profiles"]:
@@ -177,8 +222,8 @@ def aggregate(trails, taxa, records, cutoff, habitat=lambda point: None, statewi
                     profiles[kind] = profile(*[[bins[area,key,kind][i] for i in range(length)]
                                                for key in (sid,group)], boost)
                 taxon["profiles"][area] = profiles
-        for _, _, row, month, url in sorted(recent)[:5]:
-            row.update(recent=month, reference=url)
+        for _, _, row, month in sorted(recent)[:5]:
+            row.update(recent=month)
         trail.update(rows=rows, rich=False, visits=counts[tid,"all"])
         if trail["visits"] >= 10:
             ranked[region].append((-richness(trail["visits"], [r["k"] for r in rows]),tid,trail))
@@ -196,4 +241,6 @@ def aggregate(trails, taxa, records, cutoff, habitat=lambda point: None, statewi
                 statewide.append(dict(species_id=sid, scientific=taxon["scientific"], group=group,
                                       detections=k, groupVisits=counts["*",group]))
         statewide.sort(key=lambda r: (r["group"], -r["detections"], r["scientific"], r["species_id"]))
-    return dict(coverage), dict(excluded), {k:list(v.values()) for k,v in rights.items()}
+    if nearby_evidence is not None:
+        nearby.update(nearby_evidence.output(taxa, counts))
+    return dict(coverage), dict(excluded)

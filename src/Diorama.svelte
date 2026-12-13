@@ -21,17 +21,19 @@
   export let now: number
   export let reading: Reading | undefined
   export let offline: boolean
+  export let externalContent: boolean
+  export let covered: boolean
   let flora: Flora | undefined
   let imagery: Satellite | undefined
   let request: AbortController | undefined
   $: date = satelliteDate(now)
-  $: if (grid) observe(grid, date, offline)
-  function observe(data: Grid, day: string, disconnected: boolean) {
-    if (disconnected && request && imagery?.date === day) return
+  $: if (grid) observe(grid, date, offline, externalContent)
+  function observe(data: Grid, day: string, disconnected: boolean, allowSatellite: boolean) {
+    if (allowSatellite && disconnected && request && imagery?.date === day) return
     request?.abort()
     request = new AbortController()
     const { signal } = request
-    if (imagery?.date !== day) imagery = undefined
+    if (!allowSatellite || imagery?.date !== day) imagery = undefined
     flora ??= packedFlora(data.flora)
     if (!flora)
       landfire(data.bounds, signal)
@@ -39,11 +41,12 @@
           if (!signal.aborted) flora = result
         })
         .catch(() => {})
-    satellite(data, day, signal)
-      .then((result) => {
-        if (!signal.aborted) imagery = result
-      })
-      .catch(() => {})
+    if (allowSatellite)
+      satellite(data, day, signal)
+        .then((result) => {
+          if (!signal.aborted) imagery = result
+        })
+        .catch(() => {})
   }
   $: sources = [
     flora ? 'LANDFIRE 2025' : 'WorldCover 2021',
@@ -71,6 +74,7 @@
   let angle = initial
   let drag: { id: number; x: number; angle: number } | undefined
   let frame: number
+  let paused = false
   const motion = matchMedia('(prefers-reduced-motion: reduce)')
   $: sun = sunlight(now, trail.anchor)
   $: sunLabel =
@@ -83,10 +87,10 @@
     flora,
     satellite: imagery,
   })
-  $: if (canvas) schedule(surface, angle, !!drag)
-  function schedule(model: Surface, rotation: number, dragging: boolean) {
+  $: if (canvas) schedule(surface, angle, !!drag, paused, covered)
+  function schedule(model: Surface, rotation: number, dragging: boolean, frozen: boolean, obscured: boolean) {
     cancelAnimationFrame(frame)
-    if (document.hidden) return
+    if (document.hidden || obscured) return
     frame = requestAnimationFrame((time) => {
       const scene = draw(canvas, model, rotation, dragging)
       origin = scene?.origin
@@ -95,10 +99,10 @@
       let last = -Infinity
       const tick = (t: number) => {
         if (t - last >= 1000 / 24) {
-          animate(motion.matches ? 0 : t / 1000)
+          animate(frozen || motion.matches ? 0 : t / 1000)
           last = t
         }
-        if (!motion.matches) frame = requestAnimationFrame(tick)
+        if (!frozen && !motion.matches) frame = requestAnimationFrame(tick)
       }
       tick(time)
     })
@@ -115,7 +119,7 @@
     readTerrain(trail, abort.signal)
       .then((data) => (grid = data))
       .catch(() => (unavailable = true))
-    const refresh = () => schedule(surface, angle, !!drag)
+    const refresh = () => schedule(surface, angle, !!drag, paused, covered)
     const observer = new ResizeObserver(refresh)
     motion.addEventListener('change', refresh, { signal: abort.signal })
     document.addEventListener('visibilitychange', refresh, { signal: abort.signal })
@@ -194,7 +198,10 @@
   {#if grid}
     <details>
       <summary>Scene data</summary>
-      <div>{sources}</div>
+      <div>
+        {sources}
+        <label class="preference"><input type="checkbox" bind:checked={paused} /> Pause terrain animation</label>
+      </div>
     </details>
   {/if}
 </section>

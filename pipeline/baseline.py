@@ -44,7 +44,7 @@ def baseline(source, output, cutoff, rows=None):
         temp = Path(stage)/"data"
         temp.mkdir()
         shutil.copy("public/art/relief.webp",temp/"relief.webp")
-        emit(temp,rows,{},{},meta,dict(trail=versions["redirects"],species={},retired={}))
+        emit(temp,rows,{},meta,dict(trail=versions["redirects"],species={},retired={}))
         release = output/meta["release"]
         if not release.exists():
             temp.rename(release)

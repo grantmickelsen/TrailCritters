@@ -32,7 +32,11 @@ async function raster<T>(url: string, signal: AbortSignal, decode: (response: Re
   const hit = await cache?.match(url).catch(() => undefined)
   if (hit) return decode(hit)
   if (!navigator.onLine) throw Error('Offline')
-  const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]) })
+  const response = await fetch(url, {
+    signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
+    credentials: 'same-origin',
+    referrerPolicy: 'no-referrer',
+  })
   if (!response.ok) throw Error('Unavailable raster')
   const copy = cache && response.clone()
   const result = await decode(response)

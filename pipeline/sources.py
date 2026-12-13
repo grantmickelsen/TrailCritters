@@ -7,14 +7,16 @@ import xml.etree.ElementTree as ET
 
 import duckdb
 import geopandas as gp
+import numpy as np
 import rasterio
 from pyproj import Transformer
 import shapely
 from shapely import STRtree
 
 from .build import digest
+from .common_names import INPUT as NAME_INPUT, SOURCE as NAME_SOURCE, add_common_names
 from .evidence import INAT, EBIRD, RIGHTS
-from .geometry import ascent, catalog, longest_overlap, osm, reconcile, samples
+from .geometry import ascent, catalog, lines, longest_overlap, osm, reconcile
 
 COVER = {10:"Tree cover",20:"Shrubland",30:"Grassland",40:"Cropland",50:"Built-up",
          60:"Bare ground",70:"Snow and ice",80:"Permanent water",90:"Herbaceous wetland",
@@ -44,6 +46,15 @@ class Raster:
     def cover(self,point):
         return COVER.get(next(self.read([point])))
 
+    def read_many(self, points):
+        from .terrain import read_blocks
+        coords = np.column_stack(self.convert(*points.T))
+        columns, rows = (~self.src.transform) * (coords[:,0], coords[:,1])
+        within = (columns >= 0) & (columns < self.src.width) & (rows >= 0) & (rows < self.src.height)
+        values = np.full(len(coords), np.nan)
+        values[within] = read_blocks(self.src, coords[within])
+        return values
+
 
 def mosaic_path(root, stem):
     return root/(stem + (".tif" if (root/(stem+".tif")).is_file() else ".vrt"))
@@ -71,10 +82,17 @@ def enrich(rows,root,full=True):
         area = longest_overlap(geom,parks) or (county+" County" if county else "Unavailable")
         region = longest_overlap(geom,regions,"unknown")
         row.update(area=area,region=region,habitats=[],gain_m=None,difficulty=None)
-        if full:
-            points = list(samples(geom))
-            row["gain_m"],row["difficulty"] = ascent(geom,list(dem.read(points)))
-            hits = Counter(COVER[c] for c in cover.read(points) if c in COVER)
+    if full and rows:
+        from .terrain import coordinates
+        paths = [coordinates(lines(row["geom"])) for row in rows]
+        offsets = np.cumsum([len(points) for points in paths[:-1]])
+        points = np.concatenate(paths)
+        elev = np.split(dem.read_many(points), offsets)
+        habitats = np.split(cover.read_many(points), offsets)
+        for row, z, habitat in zip(rows, elev, habitats):
+            if np.isfinite(z).all():
+                row["gain_m"],row["difficulty"] = ascent(row["geom"], z.tolist())
+            hits = Counter(COVER[c] for c in habitat if c in COVER)
             row["habitats"] = [name for name,n in hits.most_common(3) if n >= hits.total()*.1]
     return cover
 
@@ -83,11 +101,17 @@ def observations(root):
     db = duckdb.connect()
     db.execute("SET threads=2")
     db.execute("SET preserve_insertion_order=false")
-    db.read_parquet(str(root/"identity.parquet")).create_view("identity")
+    identity = db.read_parquet(str(root/"identity.parquet"))
+    identity.create_view("identity")
     db.read_parquet(str(root/"occurrences.parquet")).create_view("occurrences")
     # The validated iNaturalist companion export records explicit nulls for open status.
-    query = """
+    # The production companion agrees with GBIF within 0.00001° on each axis.
+    # Add two metres for that displacement and retain the larger uncertainty.
+    radius = ("greatest(o.accuracy,i.source_accuracy)+2" if "source_accuracy" in identity.columns
+              else "o.accuracy")
+    query = f"""
     SELECT o.*, i.observer, i.obscured, i.geoprivacy, i.taxon_geoprivacy,
+           {radius} AS section_accuracy,
            (isfinite(o.lng) AND isfinite(o.lat) AND o.lng BETWEEN -180 AND 180
              AND o.lat BETWEEN -90 AND 90) AS valid_point
     FROM occurrences o LEFT JOIN identity i ON o.occurrence = i.occurrence
@@ -129,10 +153,12 @@ def inputs(manifest):
         if digest(root/name)!=sha:
             raise ValueError("Checksum mismatch for "+name)
     rows = assemble(root)
+    print(f"Assembled {len(rows):,} catalog trails", flush=True)
     registry = root/"registry.json"
     versions = reconcile(rows,json.loads(registry.read_text()) if registry.exists() else {})
     (root/"next-registry.json").write_text(json.dumps(versions,sort_keys=True))
     cover = enrich(rows,root)
+    print(f"Sampled terrain for {len(rows):,} catalog trails", flush=True)
     source_taxa = json.loads((root/"taxa.json").read_text(encoding="utf8"))
     taxa = {}
     for sid,raw in source_taxa.items():
@@ -152,4 +178,6 @@ def inputs(manifest):
             s["taxon"] = None
     aliases = dict(trail=versions["redirects"],retired=versions["retired"],species=config.get("taxonRedirects",{}))
     meta = {key:config[key] for key in ("inputs","cutoff","dois","query","sources")}
+    if NAME_INPUT in config["inputs"]:
+        meta["sources"][NAME_SOURCE] = add_common_names(taxa, root/NAME_INPUT)
     return rows,taxa,observations(root),cover.cover,dict(meta,sample=False),aliases

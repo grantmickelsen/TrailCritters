@@ -14,6 +14,7 @@ test('search flies to ranked trails and opens a rotatable, isolated model', asyn
   await input.fill('Callipepla')
   await page.locator('.results button').first().click()
   await expect(page.locator('.critter')).toHaveAttribute('data-kind', 'quail')
+  await expect(page.locator('.critter svg')).toBeVisible()
   await expect(page.locator('.critter')).toHaveCount(0)
   await page.locator('.ranked').first().click()
   await expect(page.locator('.critter')).toHaveAttribute('data-kind', 'quail')
@@ -54,7 +55,7 @@ test('search flies to ranked trails and opens a rotatable, isolated model', asyn
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await input.fill('Mist Trail')
   await page.locator('.results button').first().click()
-  await expect(page.locator('.critter')).toHaveCount(1)
+  await expect(page.locator('.critter')).toHaveAttribute('data-kind', 'trail')
   await expect(page.locator('h1')).toHaveText('Mist Trail')
 })
 
@@ -77,6 +78,15 @@ test('currents and open water animate independently and respect reduced motion',
     await expect(page.locator('.critter')).toHaveCount(0)
     await expect(canvas).toHaveAttribute('title', /Sun bearing .*elevation/)
     expect(await changes()).toBe(trail !== 'Hidden Valley Nature Trail')
+    if (trail === 'Congress Trail') {
+      await page.getByText('Scene data', { exact: true }).click()
+      const pause = page.getByRole('checkbox', { name: 'Pause terrain animation' })
+      await pause.check()
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)))
+      expect(await changes()).toBe(false)
+      await pause.uncheck()
+      await page.getByText('Scene data', { exact: true }).click()
+    }
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.evaluate(
       () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),

@@ -6,18 +6,23 @@
   export let trail: Trail | undefined = undefined
   $: profile = patterns(species, trail?.region)
   $: habitat = trail?.habitats.find((h) => species.habitats[h])
+  $: chartDescription = profile.month && months.map((month, i) =>
+    profile.month!.support[i] ? month + ' ' + profile.month!.factors[i].toFixed(2) : month + ' no data',
+  ).join(', ')
 </script>
 
 <section class="identification">
   <i>{species.scientific}</i>
-  <p>{species.description || 'Unavailable'}</p>
-  <h3>Seasonal records</h3>
-  <div class="bars">
+  {#if species.description}<p>{species.description}</p>{/if}
+  <h2>Seasonal records</h2>
+  <div class="bars" role="img" aria-label={chartDescription
+    ? 'Relative seasonal record factors by month. ' + chartDescription
+    : 'No monthly record factors available.'}>
     {#each months as month, i}
       {@const supported = profile.month?.support[i]}
       <div
-        title={month + (supported ? '' : ' · No data')}
-        aria-label={month + (supported ? '' : ' · No data')}
+        title={month + (supported ? ' · ' + profile.month!.factors[i].toFixed(2) : ' · No data')}
+        aria-hidden="true"
       >
         <span
           class:missing={!supported}
@@ -29,11 +34,11 @@
   <p>
     {profile.month ? 'Most recorded in ' + months[profile.month.best] + '.' : 'Too few records to tell.'}
   </p>
-  <h3>Best time</h3>
+  <h2>Best time</h2>
   <p>{profile.time ? bands[profile.time.best] : 'Too few records to tell.'}</p>
-  <h3>Weather · group rule</h3>
+  <h2>Weather · group rule</h2>
   <p>{preferences[species.group]}</p>
-  {#if habitat}<h3>Shared habitat</h3>
+  {#if habitat}<h2>Shared habitat</h2>
     <p>{habitat}</p>{/if}
   {#if species.taxon}<a class="text-action" href={species.taxon} target="_blank" rel="noreferrer">
       View on iNaturalist <ExternalLink size={15} />

@@ -13,18 +13,21 @@
   import BoxIcon from '@lucide/svelte/icons/box'
   import type Diorama from './Diorama.svelte'
   import { state, overlaps } from './model'
-  import type { Box, Point, Meta, Line, Trail, Reading } from './model'
+  import type { Box, Point, Meta, Line, ReportSection, Trail, Reading } from './model'
   import { root } from './data'
-  export let meta: Meta
+  export let meta: Meta | undefined
   export let now: number
   export let reading: Reading | undefined
   export let dark: boolean
   export let selected: Trail | undefined
+  export let reports: ReportSection[] = []
   export let matching: string[] | undefined
   export let onSelect: (id: string) => void
   export let onView: (view: Box) => void
   export let sheet: number
   export let offline: boolean
+  export let externalContent: boolean
+  export let covered: boolean
   export let toggle: () => void
   let container: HTMLDivElement
   let model: Diorama | undefined
@@ -38,22 +41,33 @@
   let flatTrail: Trail | undefined
   $: if (flatTrail && flatTrail !== selected) flatTrail = undefined
   $: inRelief = selected && flatTrail !== selected
-  export function landing(rows?: Line[]) {
-    if (inRelief) return model?.landing()
-    if (!rows) return
+  function boundsForReports(sections: ReportSection[]): Box | undefined {
+    if (!sections.length) return undefined
+    const bounds: Box = [180, 90, -180, -90]
+    for (const section of sections) for (const line of section.lines) for (const [x, y] of line) {
+      bounds[0] = Math.min(bounds[0], x)
+      bounds[1] = Math.min(bounds[1], y)
+      bounds[2] = Math.max(bounds[2], x)
+      bounds[3] = Math.max(bounds[3], y)
+    }
+    return bounds
+  }
+  $: reportBounds = boundsForReports(reports)
+  export function showReportMap() {
+    if (!selected || !reportBounds) return
+    flatTrail = selected
+    requestAnimationFrame(() => reportBounds && fit(reportBounds, true))
+  }
+  export function trailLanding(id: string) {
+    if (selected?.id !== id || covered || !container) return
     const rect = container.getBoundingClientRect()
-    const top = rect.width === innerWidth ? 84 : 32
-    const bottom = rect.height - sheet - 28
-    const visible = (p: { x: number; y: number }) =>
-      p.x > 20 && p.x < rect.width - 20 && p.y > top && p.y < bottom
-    // Nearby pins can collapse into one. Prefer a visible match over a hidden anchor.
-    const pin = markers.find((m) => m.id === rows[0]?.id && visible(m)) ?? markers.find(visible)
-    const target = pin ?? rows.map((row) => position(row.anchor, frame)).find(visible)
-    if (target) return { x: rect.left + target.x, y: target.y }
-    return { x: rect.left + rect.width / 2, y: (top + bottom) / 2 }
+    const anchor = inRelief ? undefined : position(selected.anchor, frame)
+    const point = anchor ? { x: rect.left + anchor.x, y: rect.top + anchor.y } : model?.landing()
+    if (point && point.x > rect.left + 16 && point.x < rect.right - 16 &&
+        point.y > rect.top + 16 && point.y < rect.bottom - sheet - 16) return point
   }
   let map: MapGL | undefined
-  let failed = false,
+  let failed = !meta,
     ready = false,
     frame = 0,
     painted = false
@@ -75,8 +89,8 @@
         ((mercator(state[3]) + mercator(state[1])) / 2 - mercator(lat)) * scale,
     }
   }
-  const corner = projectInitial(meta.reliefBounds[0])
-  const side = projectInitial(meta.reliefBounds[1]).x - corner.x
+  const corner = meta ? projectInitial(meta.reliefBounds[0]) : { x: 0, y: 0 }
+  const side = meta ? projectInitial(meta.reliefBounds[1]).x - corner.x : 0
   function overviewLoaded() {
     requestAnimationFrame(() => {
       if (!performance.getEntriesByName('california-map').length) performance.mark('california-map')
@@ -106,24 +120,16 @@
     ['Monterey', -121.9, 36.6],
   ]
   const duration = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 240)
-  function creditUrl(name: string) {
-    return root(meta) + name
-  }
-  function style(): StyleSpecification {
-    return {
+  function style(catalog: Meta): StyleSpecification {
+    const spec: StyleSpecification = {
       version: 8,
       glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
       sources: {
         world: { type: 'vector', url: 'https://tiles.openfreemap.org/planet', maxzoom: 12 },
         overview: {
           type: 'image',
-          url: dark ? '/art/night.webp' : '/art/day.webp',
-          coordinates: meta.reliefBounds as [Point, Point, Point, Point],
-        },
-        relief: {
-          type: 'image',
-          url: creditUrl('relief.webp'),
-          coordinates: meta.reliefBounds as [Point, Point, Point, Point],
+          url: dark ? '/art/night-overview.webp' : '/art/day-overview.webp',
+          coordinates: catalog.reliefBounds as [Point, Point, Point, Point],
         },
       },
       layers: [
@@ -131,13 +137,6 @@
           id: 'paper',
           type: 'background',
           paint: { 'background-color': dark ? '#283846' : '#f4ead5' },
-        },
-        {
-          id: 'underlay',
-          source: 'overview',
-          minzoom: 7.5,
-          type: 'raster',
-          paint: { 'raster-opacity': 0.57, 'raster-fade-duration': 0 },
         },
         {
           id: 'wood',
@@ -156,16 +155,6 @@
             'fill-color': dark ? '#30564e' : '#a8b98a',
             'fill-opacity': 0.5,
             'fill-outline-color': dark ? '#85a089' : '#617854',
-          },
-        },
-        {
-          id: 'terrain',
-          source: 'relief',
-          type: 'raster',
-          minzoom: 7,
-          paint: {
-            'raster-opacity': ['interpolate', ['linear'], ['zoom'], 7, 0.68, 13, 0.48, 16, 0.24],
-            'raster-fade-duration': 0,
           },
         },
         {
@@ -210,11 +199,45 @@
         })),
       ],
     }
+    if (!externalContent) {
+      delete spec.glyphs
+      delete spec.sources.world
+      spec.layers = spec.layers.filter((layer) => !('source' in layer && layer.source === 'world'))
+    }
+    return spec
+  }
+  function addMapDetail() {
+    // MapLibre loads image sources when added, even below their layers' minimum zoom.
+    if (!map || !meta || zoom < 7 || map.getSource('relief')) return
+    const coordinates = meta.reliefBounds as [Point, Point, Point, Point]
+    map.addSource('underlay', {
+      type: 'image',
+      url: dark ? '/art/night.webp' : '/art/day.webp',
+      coordinates,
+    })
+    map.addLayer({
+      id: 'underlay',
+      source: 'underlay',
+      minzoom: 7.5,
+      type: 'raster',
+      paint: { 'raster-opacity': 0.57, 'raster-fade-duration': 0 },
+    }, externalContent ? 'wood' : 'overview')
+    map.addSource('relief', { type: 'image', url: root(meta) + 'relief.webp', coordinates })
+    map.addLayer({
+      id: 'terrain',
+      source: 'relief',
+      type: 'raster',
+      minzoom: 7,
+      paint: {
+        'raster-opacity': ['interpolate', ['linear'], ['zoom'], 7, 0.68, 13, 0.48, 16, 0.24],
+        'raster-fade-duration': 0,
+      },
+    }, externalContent ? 'water' : 'overview')
   }
   const boundLayers = new Set<string>()
   let lastClick: MouseEvent | undefined
   function addTrails() {
-    if (!map) return false
+    if (!map || !meta) return false
     let added = false
     for (const [i, tile] of meta.tiles.entries()) {
       const key = 'trails' + i
@@ -225,7 +248,7 @@
         (zoom >= tile.max + 2 && tile.max < 12)
       )
         continue
-      const url = new URL(creditUrl(tile.path), location.href).href
+      const url = new URL(root(meta) + tile.path, location.href).href
       added = true
       let whole: ArrayBuffer | undefined
       protocol.add(
@@ -284,7 +307,7 @@
           if (map) map.getCanvas().style.cursor = ''
         })
       }
-      if (tile.max === 12 && !meta.sample && !meta.baseline) {
+      if (externalContent && tile.max === 12 && !meta.sample && !meta.baseline) {
         map.addLayer({
           ...source,
           id: key + '-rich',
@@ -304,7 +327,7 @@
           },
         })
       }
-      if (tile.max === 12)
+      if (externalContent && tile.max === 12)
         map.addLayer({
           ...source,
           id: key + '-names',
@@ -326,8 +349,8 @@
     return added
   }
   const protocol = new Protocol()
-  function highlight(line: Line | undefined, ids: string[] | undefined) {
-    if (!map || !ready) return
+  function highlight(line: Line | undefined, ids: string[] | undefined, sections: ReportSection[]) {
+    if (!map || !meta || !ready || inRelief) return
     const color = dark ? '#e2a73e' : '#b5532f'
     const source = map.getSource('active') as import('maplibre-gl').GeoJSONSource
     const data = {
@@ -356,6 +379,36 @@
           paint: { 'line-color': ink, 'line-width': width, 'line-blur': id === 'glow' ? 5 : 0 },
         })
     } else source.setData(data)
+    for (const id of ['glow', 'active']) {
+      map.setPaintProperty(id, 'line-opacity', sections.length ? 0.45 : 1)
+      map.moveLayer(id)
+    }
+    const reportsSource = map.getSource('wildlife-sections') as import('maplibre-gl').GeoJSONSource | undefined
+    if (sections.length || reportsSource) {
+      const max = Math.max(1, ...sections.map((s) => s.visits))
+      const observations = {
+        type: 'FeatureCollection' as const,
+        features: sections.map((section) => ({
+          type: 'Feature' as const,
+          geometry: { type: 'MultiLineString' as const, coordinates: section.lines },
+          properties: { strength: section.visits / max },
+        })),
+      }
+      if (reportsSource) reportsSource.setData(observations)
+      else {
+        map.addSource('wildlife-sections', { type: 'geojson', data: observations })
+        map.addLayer({
+          id: 'wildlife-sections', source: 'wildlife-sections', type: 'line',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: {
+            'line-color': ['interpolate', ['linear'], ['get', 'strength'], 0,
+              dark ? '#368b82' : '#59afa3', 1, dark ? '#a2f5d9' : '#075154'],
+            'line-width': ['interpolate', ['linear'], ['get', 'strength'], 0, 5, 1, 9],
+          },
+        })
+      }
+      map.moveLayer('wildlife-sections')
+    }
     // Detail archives can arrive after the selected outline.
     meta.tiles.forEach((_, i) => {
       const key = 'trails' + i
@@ -370,8 +423,6 @@
               : ['interpolate', ['linear'], ['zoom'], 4, 0.1, 6, 0.3, 9, 0.85, 12, 1],
         )
     })
-    map.moveLayer('glow')
-    map.moveLayer('active')
   }
   function moved() {
     if (!map) return
@@ -379,7 +430,10 @@
       b = map.unproject([container.clientWidth, Math.max(70, container.clientHeight - sheet)])
     view = [a.lng, b.lat, b.lng, a.lat]
     zoom = map.getZoom()
-    if (ready && !offline && (addTrails() || !map.getSource('active'))) highlight(selected, matching)
+    if (ready && !inRelief && !offline) {
+      addMapDetail()
+      if (addTrails() || !map.getSource('active')) highlight(selected, matching, reports)
+    }
     onView(view)
   }
   export function restore(bounds: Box) {
@@ -408,7 +462,7 @@
   }
   function pins(revision: number, ids?: Set<string>) {
     const result: (Meta['overview'][number] & { x: number; y: number })[] = []
-    for (const item of meta.overview) {
+    for (const item of meta?.overview ?? []) {
       if (ids && !ids.has(item.id)) continue
       const p = position(item.anchor, revision)
       if (result.every((q) => Math.hypot(q.x - p.x, q.y - p.y) > 38)) result.push({ ...item, ...p })
@@ -416,28 +470,41 @@
     return result
   }
   let lastDark = dark
+  let lastExternalContent = externalContent
   function load() {
     if (!map) return
     ready = true
     moved()
   }
-  $: if (map && dark !== lastDark) {
+  $: if (map && meta && (dark !== lastDark || externalContent !== lastExternalContent)) {
     lastDark = dark
+    lastExternalContent = externalContent
     ready = false
     map.once('style.load', load)
-    map.setStyle(style(), { diff: false })
+    map.setStyle(style(meta), { diff: false })
   }
   let highlightFrame = 0
-  function refreshHighlight(line: Line | undefined, ids: string[] | undefined) {
+  function refreshHighlight(line: Line | undefined, ids: string[] | undefined, sections: ReportSection[]) {
     cancelAnimationFrame(highlightFrame)
     highlightFrame = requestAnimationFrame(() => {
-      highlightFrame = requestAnimationFrame(() => highlight(line, ids))
+      highlightFrame = requestAnimationFrame(() => highlight(line, ids, sections))
     })
   }
-  $: if (ready) refreshHighlight(selected, matching)
-  $: if (ready && sheet >= 0) requestAnimationFrame(moved)
+  $: if (ready && !inRelief) refreshHighlight(selected, matching, reports)
+  function outlinePoints(line: Point[], b: Box) {
+    const extent = Math.max(b[2] - b[0], b[3] - b[1], 0.00001)
+    return line.map(([x, y]) => [200 + ((x - (b[0] + b[2]) / 2) * 310) / extent,
+      200 - ((y - (b[1] + b[3]) / 2) * 310) / extent].join(',')).join(' ')
+  }
+  $: if (ready && sheet >= 0 && !inRelief) requestAnimationFrame(moved)
   $: matchingIds = matching ? new Set(matching) : undefined
-  $: markers = pins(frame, matchingIds)
+  $: markers = inRelief ? [] : pins(frame, matchingIds)
+  function pinInView(marker: { x: number; y: number }, revision: number, sheetHeight: number) {
+    const width = container?.clientWidth || initialWidth
+    const height = container?.clientHeight || innerHeight
+    return marker.x >= 22 && marker.x <= width - 22 &&
+      marker.y >= (innerWidth < 768 ? 88 : 22) && marker.y <= height - sheetHeight - 28
+  }
   function labelPositions(revision: number, items: ReturnType<typeof pins>) {
     const width = container?.clientWidth ?? 0
     const result: { name: string; kind?: string; x: number; y: number }[] = []
@@ -467,8 +534,10 @@
     }
     return result
   }
-  $: labels = labelPositions(frame, markers)
+  $: labels = inRelief ? [] : labelPositions(frame, markers)
   onMount(() => {
+    const catalog = meta
+    if (!catalog) return
     let disposed = false
     Promise.all([import('maplibre-gl'), import('maplibre-gl/dist/maplibre-gl.css')])
       .then(([{ default: gl }]) => {
@@ -476,7 +545,7 @@
         gl.addProtocol('pmtiles', protocol.tile)
         map = new gl.Map({
           container,
-          style: style(),
+          style: style(catalog),
           center: [-119.5, 37],
           zoom: 5,
           minZoom: 3.6,
@@ -486,6 +555,8 @@
           touchPitch: false,
           renderWorldCopies: false,
         })
+        map.getCanvas().setAttribute('aria-label', 'Interactive California trail map')
+        map.getCanvas().setAttribute('aria-describedby', 'map-keyboard-help')
         map.on('move', () => {
           frame++
           zoom = map!.getZoom()
@@ -520,12 +591,14 @@
   })
 </script>
 
-<div class="cartography" class:blank={!!inRelief || (offline && !!selected)}>
-  {#if !painted && !offline && !inRelief}
+<section class="cartography" aria-label="Trail map" inert={covered}
+  class:blank={!!inRelief || (offline && !!selected)}>
+  {#if meta && !painted && !offline && !inRelief}
     <img
       class="initial-map"
       src={dark ? '/art/night-overview.webp' : '/art/day-overview.webp'}
       alt=""
+      crossorigin="anonymous"
       fetchpriority="high"
       onload={overviewLoaded}
       style:left={corner.x + 'px'}
@@ -533,50 +606,55 @@
       style:width={side + 'px'}
     />
   {/if}
-  <div class="canvas" bind:this={container} style:opacity={painted || offline ? 1 : 0}></div>
+  <div class="canvas" bind:this={container} inert={!painted && !offline}
+    style:opacity={painted || offline ? 1 : 0}></div>
+  <p id="map-keyboard-help" class="visually-hidden">
+    Use the arrow keys to pan and the plus and minus keys to zoom. Use field guide search to find
+    trails and species by name.
+  </p>
   {#if selected && inRelief}
     {#await loadTerrain() then terrain}
       {#key selected}
-        <svelte:component this={terrain.default} bind:this={model} trail={selected} {dark} {sheet} {now} {reading} {offline} />
+        <svelte:component this={terrain.default} bind:this={model} trail={selected} {dark} {sheet} {now} {reading} {offline} {externalContent} {covered} />
       {/key}
     {:catch}
       <p class="map-error">Terrain unavailable. Choose Map to see the route.</p>
     {/await}
   {:else if failed || (offline && selected)}
     {#if selected}
-      {@const b = selected.bounds}
-      <svg class="outline" viewBox="0 0 400 400" aria-label="Saved trail outline">
+      {@const b = reportBounds ?? selected.bounds}
+      <svg class="outline" role="img" viewBox="0 0 400 400" aria-label={'Trail outline for ' + selected.name}>
         {#each selected.lines as line}
           <polyline
             fill="none"
             stroke="var(--rust)"
             stroke-width="4"
-            points={line
-              .map(([x, y]) =>
-                [
-                  200 + ((x - (b[0] + b[2]) / 2) * 310) / Math.max(b[2] - b[0], b[3] - b[1]),
-                  200 - ((y - (b[1] + b[3]) / 2) * 310) / Math.max(b[2] - b[0], b[3] - b[1]),
-                ].join(','),
-              )
-              .join(' ')}
+            points={outlinePoints(line, b)}
           />
+        {/each}
+        {#each reports as section}
+          {#each section.lines as line}
+            <polyline fill="none" stroke={dark ? '#a2f5d9' : '#075154'} stroke-width="6"
+              stroke-linecap="round" stroke-linejoin="round" points={outlinePoints(line, b)} />
+          {/each}
         {/each}
       </svg>
     {:else}<p class="map-error">Map unavailable. Search or browse the field guide.</p>{/if}
   {:else}
-    {#if zoom < 7.5}
+    {#if zoom < 7.5 || !externalContent}
       {#each labels as label}
         <span
           style:left={label.x + 'px'}
           style:top={label.y + 'px'}
           class={'place ' + (label.kind || 'city')}
+          aria-hidden="true"
         >
           {label.name}
         </span>
       {/each}
     {/if}
     {#each markers as marker (marker.id)}
-      {#if zoom < 10 || (meta.sample && marker.rich)}
+      {#if (zoom < 10 || (meta?.sample && marker.rich)) && pinInView(marker, frame, sheet)}
         <button
           class="pin"
           class:rich={marker.rich && zoom >= 12}
@@ -623,14 +701,14 @@
       </button>
       {#if !inRelief}
         <div>
-          <button aria-label="Zoom in" onclick={() => map?.zoomIn({ duration: duration() })}>
+          <button aria-label="Zoom in" disabled={!map} onclick={() => map?.zoomIn({ duration: duration() })}>
             <Plus />
           </button>
-          <button aria-label="Zoom out" onclick={() => map?.zoomOut({ duration: duration() })}>
+          <button aria-label="Zoom out" disabled={!map} onclick={() => map?.zoomOut({ duration: duration() })}>
             <Minus />
           </button>
         </div>
-        <button aria-label="Fit California" title="Fit California" onclick={() => fit()}>
+        <button aria-label="Fit California" title="Fit California" disabled={!map} onclick={() => fit()}>
           <Maximize size={20} />
         </button>
       {/if}
@@ -638,7 +716,8 @@
   {/if}
   {#if !inRelief}<div class="map-credit" style:bottom={sheet + 'px'}>
       © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> ·
-      <a href="https://openmaptiles.org/">OpenMapTiles</a>
-      · <a href="https://openfreemap.org/">OpenFreeMap</a>
+      {#if externalContent}<a href="https://openmaptiles.org/">OpenMapTiles</a>
+      · <a href="https://openfreemap.org/">OpenFreeMap</a>{/if}
+      {#if reports.length} · <a href="https://www.overturemaps.org/">Overture Maps</a>{/if}
     </div>{/if}
-</div>
+</section>

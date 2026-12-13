@@ -14,6 +14,27 @@ type Job = {
   nearest?: boolean
 }
 let latestSearch = 0
+type PostingShard = Posting[] | Record<string, Posting[]>
+const postingCache = new Map<string, Promise<PostingShard>>()
+
+function packedPosting(url: string, [offset, length]: [number, number]) {
+  const key = `${url}:${offset}:${length}`
+  if (!postingCache.has(key)) {
+    const task = (async () => {
+      const response = await fetch(url, { headers: { Range: `bytes=${offset}-${offset + length - 1}` } })
+      if (!response.ok) throw Error('Posting download failed')
+      const data = await response.arrayBuffer()
+      const bytes = response.status === 206 ? data : data.slice(offset, offset + length)
+      if (bytes.byteLength !== length) throw Error('Incomplete posting range')
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
+      return (await new Response(stream).json()) as PostingShard
+    })().catch((error) => { postingCache.delete(key); throw error })
+    postingCache.set(key, task)
+    if (postingCache.size > 120) postingCache.delete(postingCache.keys().next().value!)
+  }
+  return postingCache.get(key)!
+}
+
 async function run(job: Job) {
   const { meta, view, query, species, now, weather } = job
   const base = new URL('/data/' + meta.release + '/', self.location.origin)
@@ -22,7 +43,10 @@ async function run(job: Job) {
   async function postings(id: string, all = false) {
     const index = await manifest(meta)
     const shards = (index.postings[id] ?? []).filter((s) => all || overlaps(view, s.bounds))
-    const rows = (await Promise.all(shards.map((s) => get<Posting[]>(s.path)))).flat()
+    const files = await Promise.all(shards.map((s) => s.range
+      ? packedPosting(new URL(s.path, base).href, s.range)
+      : get<PostingShard>(s.path)))
+    const rows = files.flatMap((file) => Array.isArray(file) ? file : (file[id] ?? []))
     return [...new Map(rows.map((t) => [t.id, t])).values()].filter((t) => all || intersects(t, view))
   }
   if (query !== undefined) {
@@ -48,6 +72,7 @@ async function run(job: Job) {
     }
     if (latestSearch !== job.token) return []
     const batches = await Promise.all(paths.map(path => get<Hit[]>(path)))
+    if (latestSearch !== job.token) return []
     type Match = { item: Hit; tier: number; priority: number }
     const sort = (a: Match, b: Match) =>
       a.tier - b.tier ||
@@ -83,10 +108,11 @@ async function run(job: Job) {
     wildlife.sort(sort)
     const top: Match[] = []
     for (const candidate of wildlife) {
+      if (latestSearch !== job.token) return []
       if (top.length >= 5 && candidate.tier > top[4].tier) break
       if (
         candidate.item.areas.some((b) => overlaps(view, b)) &&
-        (await postings(candidate.item.id)).length
+        (await postings(candidate.item.id).catch(() => [])).length
       )
         candidate.priority = 0
       top.push(candidate)

@@ -27,25 +27,29 @@ def normalize(archive, root, publisher=None):
             raise ValueError("Companion occurrence IDs must be unique")
         # Bulk CSV exports also carry current license, coordinates and taxon.
         # A changed identification or moved observation needs a new GBIF snapshot.
-        checks = ""
+        checks = "true"
         extra = {"source_taxon","source_lat","source_lng","source_accuracy","source_license"}
         columns = set(db.table("identity").columns)
         if columns & extra:
             if not extra <= columns:
                 raise ValueError("Incomplete companion source checks")
-            checks = """AND i.source_taxon=o.inat_taxon AND i.source_accuracy > 0
+            checks = """i.source_taxon=o.inat_taxon AND i.source_accuracy > 0
                         AND i.source_accuracy <= 100 AND abs(i.source_lat-o.lat) <= 0.00001
                         AND abs(i.source_lng-o.lng) <= 0.00001
                         AND i.source_license=CASE o.license WHEN 'CC0' THEN 'cc0'
                             WHEN 'CC BY' THEN 'cc-by' WHEN 'CC BY-NC' THEN 'cc-by-nc' END"""
         db.execute(f"""
-            CREATE VIEW accepted AS
-            SELECT o.dataset, o.occurrence, o.species, i.local_event AS date,
-                   o.lng, o.lat, o.accuracy, o.withheld, o.generalized, o.present,
-                   i.wild, coalesce(o.creator,i.creator) AS creator,
-                   o.occurrence AS url, o.license
-            FROM gbif o LEFT JOIN identity i ON o.occurrence=i.occurrence {checks}
-            WHERE o.rank IN ('SPECIES','SUBSPECIES')
+            CREATE VIEW accepted AS WITH paired AS (
+                SELECT o.*, i.local_event, i.wild, i.creator AS identity_creator, ({checks}) AS verified
+                FROM gbif o LEFT JOIN identity i ON o.occurrence=i.occurrence
+                WHERE o.rank IN ('SPECIES','SUBSPECIES')
+            )
+            SELECT dataset, occurrence, species, CASE WHEN verified THEN local_event END AS date,
+                   lng, lat, accuracy, withheld, generalized, present,
+                   CASE WHEN verified THEN wild END AS wild,
+                   coalesce(creator, CASE WHEN verified THEN identity_creator END) AS creator,
+                   occurrence AS url, license
+            FROM paired
         """)
         if not db.execute("SELECT count(*) FROM accepted WHERE dataset=? AND date IS NOT NULL",[INAT]).fetchone()[0]:
             raise ValueError("No matching iNaturalist identity rows")

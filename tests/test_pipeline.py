@@ -1,18 +1,92 @@
+import gzip
 import json
 import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from zipfile import ZipFile
 
 from shapely.geometry import LineString, Point, box
 
-from pipeline.build import build, prepare
-from pipeline.evidence import aggregate, admit, EBIRD, profile, richness
-from pipeline.geometry import ascent, catalog, reconcile, TrailIndex, walkable
+from pipeline.build import build, encode, posting_index, prepare, species_terms
+from pipeline.common_names import add_common_names
+from pipeline.evidence import aggregate, admit, EBIRD, profile, richness, RULES
+from pipeline.geometry import ascent, catalog, project, reconcile, TrailIndex, walkable
+from pipeline.posting_packs import pack_postings
 from pipeline.sample import sample
+from tools.bundle_postings import bundle
 
 
 class Contract(unittest.TestCase):
+    def test_common_animal_names_keep_scientific_search_and_curated_preferences(self):
+        squirrel = dict(group='Mammals', name='Otospermophilus beecheyi', scientific='Otospermophilus beecheyi', aliases=[])
+        jay = dict(group='Birds', name='My curated jay', scientific='Cyanocitta stelleri', aliases=['Mountain jay'])
+        alias = dict(group='Mammals', name='Spermophilus beecheyi', scientific='Spermophilus beecheyi', aliases=[])
+        with tempfile.TemporaryDirectory() as tmp:
+            taxonomy = Path(tmp) / 'names.zip'
+            with ZipFile(taxonomy, 'w') as archive:
+                archive.writestr('eml.xml', '<eml><dataset><pubDate>2026-12-01</pubDate></dataset></eml>')
+                archive.writestr('taxa.csv', 'id,scientificName,taxonRank,kingdom,class\n'
+                                 '1,Otospermophilus beecheyi,species,Animalia,Mammalia\n'
+                                 '2,Cyanocitta stelleri,species,Animalia,Aves\n'
+                                 '3,Spermophilus beecheyi,genus,Animalia,Mammalia\n')
+                archive.writestr('VernacularNames-english.csv',
+                                 'id,vernacularName,language,countryCode,source,created\n'
+                                 '1,Other local name,en,AU,Checklist,2021\n'
+                                 '1,California Ground Squirrel,en,US,Checklist,2023\n'
+                                 '1,California ground squirrel,en,,Checklist,2021\n'
+                                 '1,Graydigger,en,,,2021\n'
+                                 '2,Steller’s Jay,en,,Checklist,2021\n'
+                                 '3,Squirrel,en,,Checklist,2021\n')
+            self.assertEqual(add_common_names({'1': squirrel, '2': jay, '3': alias}, taxonomy), '2026-12-01')
+        self.assertEqual(squirrel['name'], 'California Ground Squirrel')
+        self.assertEqual(squirrel['aliases'], ['Graydigger'])
+        self.assertEqual(species_terms(squirrel), ['california ground squirrel', 'graydigger', 'otospermophilus beecheyi'])
+        self.assertEqual(jay['name'], 'My curated jay')
+        self.assertEqual(jay['aliases'], ['Mountain jay', 'Steller’s Jay'])
+        self.assertEqual(alias['aliases'], [])
+
+    def test_archive_preserves_exact_species_posting_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            before = build(root / "original")
+            after = bundle(before, root / "bundled")
+            old = json.loads((before / "index.json").read_bytes())["postings"]["s-1"][0]
+            new = json.loads((after / "index.json").read_bytes())["postings"]["s-1"][0]
+            start, size = new["range"]
+            self.assertEqual(new["bounds"], old["bounds"])
+            self.assertEqual(gzip.decompress((after / new["path"]).read_bytes()[start:start + size]),
+                             (before / old["path"]).read_bytes())
+
+    def test_archive_removes_individual_links_from_legacy_postings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            report = dict(reference='https://example.org/observation/1?q="test"', recent='2026-11')
+            (root / 'posts-0.json').write_bytes(encode({'1': [report]}))
+            postings = {'1': [{'path': 'posts-0.json'}]}
+            pack_postings(root, root, postings)
+            piece = postings['1'][0]
+            self.assertEqual(json.loads(gzip.decompress((root / piece['path']).read_bytes())),
+                             {'1': [dict(reference=None, recent='2026-11')]})
+
+    def test_small_species_share_bounded_postings_with_independent_bounds(self):
+        files = {}
+
+        def put(name, rows):
+            files[name] = encode(rows)
+            return name
+
+        west = dict(species_id="1", anchor=[-124, 41], bounds=[-124, 41, -123, 42])
+        east = dict(species_id="2", anchor=[-115, 33], bounds=[-115, 33, -114, 34])
+        many = [dict(west, species_id="3")] * 9
+        index = posting_index({"1":[west], "2":[east], "3":many}, put, compact=True)
+        name = index["1"][0]["path"]
+        self.assertEqual(index["2"], [{"path":name,"bounds":east["bounds"]}])
+        self.assertEqual(index["1"][0]["bounds"], west["bounds"])
+        self.assertEqual(json.loads(files[name]), {"1":[west], "2":[east]})
+        self.assertLessEqual(len(files[name]),16 * 1024)
+        self.assertEqual(json.loads(files[index["3"][0]["path"]]), many)
+
     def test_release(self):
         with tempfile.TemporaryDirectory() as tmp:
             release=build(Path(tmp))
@@ -20,14 +94,17 @@ class Contract(unittest.TestCase):
             meta=json.loads((release/"meta.json").read_bytes())
             expected={"trails":16,"withRecords":15,"withoutRecords":1,"species":12,"visits":540}
             self.assertEqual({k:meta["coverage"][k] for k in expected},expected)
-            self.assertEqual(meta["exclusions"],{"privacy":1,"checklist":1})
+            self.assertEqual(meta["exclusions"],{"privacy":1,"checklist":1,"distance":27})
             for file in release.glob("*.json"):
                 for secret in [b'"observer"',b'"lng"',b'"lat"',b'"occurrence"']:
                     self.assertNotIn(secret,file.read_bytes())
             trails=json.loads((release/"trail-0.json").read_bytes())
+            index = json.loads((release/"index.json").read_bytes())
+            self.assertEqual(index["credits"], {})
             for trail in trails.values():
                 self.assertTrue(trail["sources"])
                 self.assertTrue(all(key.startswith(("osm-", "usgs-")) for key in trail["sources"]))
+                self.assertTrue(all(row["reference"] is None for row in trail["rows"]))
             self.assertIn("Emerald Bay Trail", trails["t-10"]["aliases"])
             self.assertEqual(trails["t-10"]["sources"], ["osm-w-252387786"])
             self.assertEqual(len(trails["t-0"]["lines"]), 4)
@@ -36,6 +113,26 @@ class Contract(unittest.TestCase):
                 quail=next(r for r in trails[tid]["rows"] if r["species_id"]=="s-1")
                 self.assertEqual((quail["k"],quail["n"]),(30,36))
             self.assertEqual(trails["t-15"]["rows"],[])
+            area = ','.join(str(int((coordinate * 20 + .5) // 1)) for coordinate in trails["t-15"]["anchor"])
+            nearby = json.loads((release/index["nearby"][area]).read_bytes())[area]
+            self.assertEqual([(row["species_id"], row["k"], row["n"]) for row in nearby],
+                             [("s-0", 26, 27), ("s-10", 1, 27)])
+            self.assertGreaterEqual(nearby[0]["base"], RULES["thresholds"][0])
+            self.assertLess(nearby[1]["base"], RULES["thresholds"][0])
+
+    def test_nearby_deduplicates_visits_across_cells_and_excludes_hidden_locations(self):
+        _, taxa, observations = sample()
+        trail = dict(id="test", region="test", anchor=[-120, 37],
+                     geom=LineString([project(-120.002, 37), project(-119.998, 37)]))
+        first = dict(observations[0], species="s-0", lng=-120.001, lat=37.02)
+        records = [first, dict(first, occurrence="second-photo", lng=-119.999),
+                   dict(first, occurrence="hidden", species="s-10", generalized=True),
+                   dict(first, occurrence="on-route", species="s-10", lng=-120, lat=37)]
+        nearby = {}
+        aggregate([trail], taxa, records, datetime.fromisoformat("2026-12-01T00:00:00Z"), nearby=nearby)
+        rows = nearby["-2400,740"]
+        self.assertEqual([(row["species_id"], row["k"], row["n"]) for row in rows], [("s-0", 1, 1)])
+        self.assertEqual([row["species_id"] for row in trail["rows"]], ["s-10"])
 
     def test_boundary_tie_and_nearest(self):
         a=LineString([(0,0),(100,0)])
@@ -58,7 +155,7 @@ class Contract(unittest.TestCase):
         bird=dict(obs,dataset=EBIRD,stationary=True,checklist="1",shared="group")
         records=[obs,dict(obs,occurrence="photo"),dict(obs,occurrence="plant",species="s-4",observer="other"),
                  bird,dict(bird,occurrence="shared",checklist="2")]
-        coverage,_,_=aggregate(trails,taxa,records,cutoff)
+        coverage,_=aggregate(trails,taxa,records,cutoff)
         self.assertEqual(coverage["visits"],3)
         row=trails[0]["rows"][0]
         self.assertEqual((row["k"],row["n"]),(2,2))
