@@ -1,9 +1,12 @@
 """Fetch the public iNaturalist archive used by GBIF and retain its companion fields."""
 import argparse
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 import json
+import os
+from random import uniform
 import re
 import tempfile
 import time
@@ -17,18 +20,123 @@ import requests
 from .build import digest
 
 URL = "https://www.inaturalist.org/observations/gbif-observations-dwca.zip"
-RANGE_BYTES = 64 * 1024**2
+MIB = 1024**2
+GIB = 1024**3
+RANGE_BYTES = 128 * MIB
+MAX_RATE = 2 * MIB
+MIN_RATE = MIB
 REQUIRED = {
     "occurrenceID", "inaturalistLogin", "rightsHolder", "eventDate", "informationWithheld",
     "captive", "license", "decimalLatitude", "decimalLongitude", "coordinateUncertaintyInMeters", "taxonID",
 }
 
 
+@contextmanager
+def download_lock(path):
+    with path.open("a+b") as handle:
+        handle.seek(0)
+        try:
+            if os.name == "nt":
+                from msvcrt import LK_NBLCK, locking
+                locking(handle.fileno(), LK_NBLCK, 1)
+            else:
+                from fcntl import LOCK_EX, LOCK_NB, flock
+                flock(handle.fileno(), LOCK_EX | LOCK_NB)
+        except OSError as error:
+            raise RuntimeError("A publisher download is already running in this workspace") from error
+        yield
+
+
+def retry_after(headers, now):
+    value = headers.get("Retry-After", "").strip()
+    if value.isdecimal():
+        return int(value)
+    if value:
+        try:
+            return max(0, parsedate_to_datetime(value).timestamp() - now)
+        except (OverflowError, TypeError, ValueError):
+            pass
+    return 0
+
+
+class DownloadPacing:
+    def __init__(self, path):
+        self.path = path
+        self.state = json.loads(path.read_bytes()) if path.exists() else {
+            "failures": 0, "retryAt": 0, "bytesPerSecond": MAX_RATE,
+        }
+        self.working_bytes = 0
+
+    def save(self):
+        pending = self.path.with_suffix(".tmp")
+        pending.write_text(json.dumps(self.state), encoding="utf8")
+        pending.replace(self.path)
+
+    def wait(self):
+        while (remaining := self.state["retryAt"] - time.time()) > 0:
+            time.sleep(min(remaining, 60))
+
+    def failure(self, error):
+        response = error.response
+        status = response.status_code if response is not None else None
+        if status is not None and status not in (403, 408, 412, 429) and not 500 <= status <= 599:
+            raise error
+        now = time.time()
+        blocks = status in (403, 429)
+        initial, ceiling = (1800, 21600) if status == 403 else (300, 3600) if blocks else (15, 900)
+        delay = min(ceiling, initial * 2**min(self.state["failures"], 10))
+        delay += uniform(0, delay * 0.1)
+        if response is not None:
+            delay = max(delay, retry_after(response.headers, now))
+        self.state.update(failures=self.state["failures"] + 1, retryAt=now + delay)
+        if blocks:
+            self.state["bytesPerSecond"] = max(MIN_RATE, self.state["bytesPerSecond"] // 2)
+            self.working_bytes = 0
+        self.save()
+        retry_at = datetime.fromtimestamp(self.state["retryAt"], timezone.utc).isoformat(timespec="seconds")
+        reason = f"HTTP {status}" if status else "connection interrupted"
+        print(f"Publisher {reason}. Next attempt after {retry_at}.", flush=True)
+
+    def received(self, size):
+        self.working_bytes += size
+        reset = self.state["failures"] or self.state["retryAt"]
+        self.state.update(failures=0, retryAt=0)
+        if self.working_bytes >= GIB and self.state["bytesPerSecond"] < MAX_RATE:
+            self.state["bytesPerSecond"] = min(MAX_RATE, self.state["bytesPerSecond"] + MIB // 4)
+            self.working_bytes = 0
+            reset = True
+        if reset:
+            self.save()
+
+
+def archive_headers(session, pacing):
+    while True:
+        pacing.wait()
+        try:
+            response = session.head(URL, allow_redirects=True, timeout=45)
+            response.raise_for_status()
+            return response
+        except requests.RequestException as error:
+            pacing.failure(error)
+
+
 def download(root, cutoff):
     root.mkdir(parents=True, exist_ok=True)
+    with download_lock(root / ".publisher.lock"):
+        pacing = DownloadPacing(root / "publisher-retry.json")
+        while True:
+            try:
+                return download_archive(root, cutoff, pacing)
+            except requests.HTTPError as error:
+                if error.response is None or error.response.status_code != 412:
+                    raise
+                pacing.failure(error)
+
+
+def download_archive(root, cutoff, pacing):
     with requests.Session() as session:
-        response = session.head(URL, allow_redirects=True, timeout=45)
-        response.raise_for_status()
+        session.headers["User-Agent"] = "TrailCritters environmental data ingestion (https://github.com/grantmickelsen/TrailCritters)"
+        response = archive_headers(session, pacing)
         url = urlsplit(response.url)
         if url.scheme != "https" or url.hostname not in {"www.inaturalist.org", "static.inaturalist.org"}:
             raise ValueError("Unexpected publisher archive host")
@@ -49,8 +157,10 @@ def download(root, cutoff):
             return path, source
         temp = path.with_suffix(".part")
         offset = temp.stat().st_size if temp.exists() else 0
-        failures = 0
+        print(f"Publisher archive {offset / GIB:.2f}/{size / GIB:.2f} GiB, "
+              f"download cap {pacing.state['bytesPerSecond'] / MIB:.2f} MiB/s.", flush=True)
         while offset < size:
+            pacing.wait()
             end = min(offset + RANGE_BYTES, size) - 1
             try:
                 with session.get(response.url, headers={"Range": f"bytes={offset}-{end}",
@@ -60,19 +170,25 @@ def download(root, cutoff):
                             or body.headers.get("Content-Range") != f"bytes {offset}-{end}/{size}"):
                         raise ValueError("Publisher archive changed or returned an unexpected byte range")
                     with temp.open("ab") as out:
-                        for block in body.iter_content(4 * 1024**2):
+                        began = time.monotonic()
+                        received = 0
+                        for block in body.iter_content(MIB):
                             out.write(block)
+                            received += len(block)
+                            wait = began + received / pacing.state["bytesPerSecond"] - time.monotonic()
+                            if wait > 0:
+                                time.sleep(wait)
                     if temp.stat().st_size != end + 1:
                         raise requests.RequestException("Incomplete publisher range")
-                    failures = 0
-            except requests.RequestException:
-                failures += 1
-                if failures == 6:
+                    pacing.received(received)
+            except requests.RequestException as error:
+                if error.response is not None and error.response.status_code == 412:
                     raise
-                time.sleep(2**failures)
+                pacing.failure(error)
             next_offset = temp.stat().st_size if temp.exists() else 0
-            if next_offset // (1024**3) > offset // (1024**3):
-                print("Downloaded", next_offset // (1024**3), "GiB of publisher archive", flush=True)
+            if next_offset // GIB > offset // GIB:
+                print(f"Downloaded {next_offset / GIB:.2f}/{size / GIB:.2f} GiB. "
+                      f"Current cap {pacing.state['bytesPerSecond'] / MIB:.2f} MiB/s.", flush=True)
             offset = next_offset
         if not temp.exists() or temp.stat().st_size != size:
             raise ValueError("Incomplete publisher archive")

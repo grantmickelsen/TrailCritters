@@ -84,6 +84,8 @@ The production pipeline uses iNaturalist's public Darwin Core archive, the feed 
 
 Run `python -m pipeline.local --month 2026-12-01` for the local build. The command reuses the DOI-pinned GBIF archive, resumes the publisher download, and writes the private snapshot manifest. If you already have verified files from the iNaturalist export page, `--csv-companion` uses them instead. See `pipeline/identity.py` for its required fields.
 
+The publisher download uses one paced connection capped at 2 MiB/s. An HTTP 403 starts a cooldown of at least 30 minutes. HTTP 429 starts at five minutes. Both reduce the transfer rate, which gradually recovers after successful ranges. The downloader honors longer `Retry-After` values, persists the next retry time across restarts, and keeps partial archives keyed by the publisher's version. These pacing settings belong to TrailCritters.
+
 To reproduce a December ranking and calibration report with the verified California geometry, run:
 
 ```text

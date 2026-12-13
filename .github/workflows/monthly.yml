@@ -96,6 +96,12 @@ jobs:
           path: .inputs/registry.json
           key: trails-registry-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: trails-registry-
+      - uses: actions/cache/restore@v4
+        if: steps.snapshot.outputs.ready == 'yes'
+        with:
+          path: .inputs/publisher-retry.json
+          key: publisher-retry-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: publisher-retry-
       - name: Compile and validate pinned inputs
         if: steps.snapshot.outputs.ready == 'yes'
         env:
@@ -116,6 +122,11 @@ jobs:
         with:
           path: .inputs/gbif-*.json
           key: gbif-${{ steps.period.outputs.month }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('.inputs/publisher-retry.json') != ''
+        with:
+          path: .inputs/publisher-retry.json
+          key: publisher-retry-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Verify calibration and free hosting
         if: steps.snapshot.outputs.ready == 'yes'
         env:
@@ -159,6 +170,11 @@ jobs:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: requirements.lock
+      - uses: actions/cache/restore@v4
+        with:
+          path: .inputs/publisher-retry.json
+          key: publisher-retry-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: publisher-retry-
       - name: Download the public source archives and validate the join
         env:
           EXISTING_KEY: ${{ inputs.gbif_key }}
@@ -190,6 +206,11 @@ jobs:
               raise ValueError("No eligible observations after checking both archives")
           print(json.dumps({"gbif": job["doi"], "publisher": provenance, "observations": counts}, indent=2))
           PY
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('.inputs/publisher-retry.json') != ''
+        with:
+          path: .inputs/publisher-retry.json
+          key: publisher-retry-${{ github.run_id }}-${{ github.run_attempt }}
   prepare-pages:
     if: github.event.repository.private == false && inputs.prepare_pages
     runs-on: ubuntu-latest

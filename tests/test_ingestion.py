@@ -7,16 +7,39 @@ import unittest
 from unittest.mock import patch
 import zipfile
 import duckdb
+import requests
 
 from pipeline.evidence import admit, INAT
 from pipeline.identity import convert, FIELDS
 from pipeline.normalize import normalize
-from pipeline.publisher import companion
+from pipeline.publisher import companion, DownloadPacing, GIB, MAX_RATE, MIN_RATE, retry_after
 from pipeline.review import candidates
 from pipeline.sources import observations
 
 
 class Ingestion(unittest.TestCase):
+    def test_publisher_cooldown_survives_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "retry.json"
+            response = requests.Response()
+            response.status_code = 403
+            response.headers["Retry-After"] = "3600"
+            with patch("pipeline.publisher.time.time", return_value=100), \
+                 patch("pipeline.publisher.uniform", return_value=0):
+                DownloadPacing(state).failure(requests.HTTPError(response=response))
+            recovered = DownloadPacing(state)
+            self.assertEqual(recovered.state["retryAt"], 3700)
+            self.assertEqual(recovered.state["bytesPerSecond"], MIN_RATE)
+            with patch("pipeline.publisher.time.time", side_effect=[3690, 3701]), \
+                 patch("pipeline.publisher.time.sleep") as sleep:
+                recovered.wait()
+            sleep.assert_called_once_with(10)
+            recovered.received(GIB)
+            self.assertEqual(recovered.state["retryAt"], 0)
+            self.assertGreater(recovered.state["bytesPerSecond"], MIN_RATE)
+            self.assertLess(recovered.state["bytesPerSecond"], MAX_RATE)
+        self.assertEqual(retry_after({"Retry-After": "Thu, 01 Jan 1970 00:03:20 GMT"}, 100), 100)
+
     def test_publisher_archive_filters_withheld_and_captive_records(self):
         with tempfile.TemporaryDirectory() as directory, duckdb.connect() as db:
             root = Path(directory)
