@@ -14,6 +14,21 @@ from pipeline.route_pilot import (
 
 
 class RoutePilotTest(unittest.TestCase):
+    def test_signed_route_keeps_its_link_when_shared_mileage_moves_to_another_record(self):
+        relation = "osm-r-1"
+        rows = [
+            dict(id=relation, name="Signed Trail", members={"osm-w-1": 50}),
+            dict(id="usgs-2", name="Another Trail", members={"usgs-2": 100}),
+        ]
+        prior = {"active": {
+            relation: dict(source=relation, members={"osm-w-1": 50, "usgs-2": 100}, name="Signed Trail"),
+            "osm-w-1": dict(source="osm-w-1", members={"osm-w-1": 50}, name="Unnumbered track"),
+        }}
+        versions = reconcile(rows, prior)
+        self.assertEqual(rows[0]["id"], relation)
+        self.assertEqual(rows[1]["id"], "usgs-2")
+        self.assertEqual(versions["redirects"]["osm-w-1"], relation)
+
     def test_shared_coordinates_do_not_join_separate_osm_nodes_or_different_titles(self):
         a = LineString([(0, 0), (30, 0)])
         b = LineString([(30, 0), (60, 0)])

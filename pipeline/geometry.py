@@ -141,7 +141,9 @@ def catalog(ways, routes, usgs, boundary, *, nodes=None, connectors=None, source
 
 def reconcile(rows, prior):
     owners = defaultdict(list)
+    sources = {}
     for i, row in enumerate(rows):
+        sources[row["id"]] = i
         for key in set(row["members"]) | {row["id"]}:
             owners[key].append(i)
     claims = defaultdict(list)
@@ -149,6 +151,7 @@ def reconcile(rows, prior):
     redirects = dict(prior.get("redirects", {}))
     reserved = set(prior.get("active", {})) | set(retired) | set(redirects)
     for old_id, old in prior.get("active", {}).items():
+        official = old["source"].startswith("osm-r-") and old["source"] in sources
         shared = defaultdict(float)
         for key, length in old["members"].items():
             for i in owners[key]:
@@ -156,7 +159,9 @@ def reconcile(rows, prior):
         for i in owners[old["source"]]:
             shared[i] += 0
         if shared:
-            winner = min(shared, key=lambda i: (-shared[i], rows[i]["id"]))
+            # A signed route can share all its ways with another named trail.
+            # Keep its public link with the relation while that relation exists.
+            winner = sources[old["source"]] if official else min(shared, key=lambda i: (-shared[i], rows[i]["id"]))
             claims[winner].append((-shared[winner], old_id))
         else:
             retired[old_id] = old["name"]
@@ -164,8 +169,9 @@ def reconcile(rows, prior):
     for i, row in enumerate(rows):
         source = identity = row["id"]
         if claims[i]:
+            preferred = source if row.get("fragments") or source.startswith("osm-r-") else None
             (_, identity), *merged = sorted(claims[i], key=lambda claim: (
-                claim[1] != source if row.get("fragments") else False, claim))
+                claim[1] != preferred, claim))
             for _, alias in merged:
                 redirects[alias] = identity
         else:
