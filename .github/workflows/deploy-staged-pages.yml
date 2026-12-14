@@ -64,6 +64,25 @@ jobs:
           python tools/pages_asset_transfer.py restore --archives "$RUNNER_TEMP/pages-transfer" --site "$RUNNER_TEMP/pages-snapshot" --manifest-sha "$hash"
           test "$(jq -er '.release' "$RUNNER_TEMP/pages-snapshot/data/current.json")" = "$REVIEWED_RELEASE"
           find "$RUNNER_TEMP/pages-transfer" -maxdepth 1 -type f -delete
+      - name: Restore the verified species posting archives
+        run: |
+          set -euo pipefail
+          snapshot="$RUNNER_TEMP/pages-snapshot"
+          if [[ ! -f "$snapshot/posting-transfer.bin" ]]; then exit 0; fi
+          if [[ "$(python -c 'import zlib; print(zlib.ZLIB_RUNTIME_VERSION)')" != 1.3.2 ]]; then
+            cd "$RUNNER_TEMP"
+            curl --fail --silent --show-error --location --retry 3 --max-time 90 \
+              https://zlib.net/fossils/zlib-1.3.2.tar.gz --output posting-zlib.tar.gz
+            echo 'bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16  posting-zlib.tar.gz' | sha256sum --check
+            tar -xzf posting-zlib.tar.gz
+            cd zlib-1.3.2
+            ./configure --prefix="$RUNNER_TEMP/posting-zlib"
+            make -j2
+            make install
+            export LD_PRELOAD="$RUNNER_TEMP/posting-zlib/lib/libz.so.1"
+            cd "$GITHUB_WORKSPACE"
+          fi
+          python -u tools/pages_posting_transfer.py hydrate "$snapshot"
       - name: Build the frontend from the checked-in source
         run: |
           set -euo pipefail
