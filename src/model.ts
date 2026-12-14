@@ -81,6 +81,8 @@ export type Meta = {
   tiles: { path: string; min: number; max: number; bounds: Box }[]
   manifest: string
   searchLookup?: string
+  trailGuides?: string
+  featuredReports?: { trailId: string; speciesId: string }
   reliefBounds: Point[]
   database: string[]
   statewideRankings?: string

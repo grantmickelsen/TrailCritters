@@ -3,6 +3,24 @@ import { expect, test } from '@playwright/test'
 
 test.use({ serviceWorkers: 'block' })
 
+test('city and ZIP searches return nearby trails in distance order', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.route('https://**', (route) => route.abort())
+  await page.goto('/')
+  const search = page.getByRole('textbox', { name: 'Search trails, species, cities or ZIPs' })
+  await search.fill('San José, CA')
+  const city = page.getByRole('group', { name: 'Trails near San Jose' })
+  await expect(city.getByRole('button')).toHaveText([/Ridge Trail.*~[\d.]+ mi/, /Valley Oak Trail.*~[\d.]+ mi/])
+
+  await search.fill('00000')
+  await expect(page.locator('.results')).toHaveText('No matches')
+  await search.fill('96150-1234')
+  const zip = page.getByRole('group', { name: 'Trails near ZIP 96150' })
+  await expect(zip.getByRole('button', { name: /Rubicon Trail at Emerald Bay/ })).toBeVisible()
+  await search.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Rubicon Trail at Emerald Bay', level: 1 })).toBeVisible()
+})
+
 test('keyboard users can open the mobile guide and use search without reaching covered map controls', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -15,7 +33,7 @@ test('keyboard users can open the mobile guide and use search without reaching c
   await expect(page.getByRole('button', { name: 'Half height' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('heading', { name: 'Featured trails' })).toBeVisible()
 
-  const search = page.getByRole('textbox', { name: 'Search trails or species' })
+  const search = page.getByRole('textbox', { name: 'Search trails, species, cities or ZIPs' })
   const map = page.locator('.cartography')
   await search.fill('Mist Trail')
   const result = page.getByRole('group', { name: 'Trails' }).getByRole('button', { name: /Mist Trail/ })
@@ -55,7 +73,7 @@ test('third-party content preference survives reload and preserves the local gui
   external.length = 0
   await page.reload()
 
-  await page.getByRole('textbox', { name: 'Search trails or species' }).fill('Mist Trail')
+  await page.getByRole('textbox', { name: 'Search trails, species, cities or ZIPs' }).fill('Mist Trail')
   await page.locator('.results button').first().click()
   await expect(page.getByText('Live weather turned off')).toBeVisible()
   await expect(page.locator('.legend')).toContainText('ft contours')
@@ -75,7 +93,7 @@ test('mobile search results fit above the on-screen keyboard', async ({ page }) 
   await page.setViewportSize({ width: 390, height: 844 })
   await page.route('https://**', (route) => route.abort())
   await page.goto('/')
-  await page.getByRole('textbox', { name: 'Search trails or species' }).fill('a')
+  await page.getByRole('textbox', { name: 'Search trails, species, cities or ZIPs' }).fill('a')
   const results = page.locator('.results')
   await expect(results.getByRole('button')).toHaveCount(10)
 
@@ -111,7 +129,7 @@ test('production content policy allows the app, search worker, and map', async (
   })
   await page.goto('/')
   await expect(page.getByRole('region', { name: 'Interactive California trail map' })).toBeVisible()
-  await page.getByRole('textbox', { name: 'Search trails or species' }).fill('Mist Trail')
+  await page.getByRole('textbox', { name: 'Search trails, species, cities or ZIPs' }).fill('Mist Trail')
   await page.locator('.results button').first().click()
   await expect(page.locator('.legend')).toContainText('ft contours')
   expect(violations).toEqual([])

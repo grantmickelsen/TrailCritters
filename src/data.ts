@@ -1,4 +1,5 @@
 import type { Aliases, Box, Credit, Guide, Meta, Point, Report, ReportSection, Species, Trail } from './model'
+import { searchBucket } from './search-bucket'
 export type Manifest = {
   trail: Record<string, string>
   species: Record<string, string>
@@ -35,10 +36,12 @@ export function catalogUrl() {
 export async function bootstrap() {
   const url = catalogUrl()
   memo.delete(url)
-  const { release, searchLookup } = await json<{ release: string; searchLookup?: string }>(url)
+  const { release, searchLookup, trailGuides, featuredReports } = await json<
+    Pick<Meta, 'release' | 'searchLookup' | 'trailGuides' | 'featuredReports'>
+  >(url)
   const meta = await json<Meta>('/data/' + release + '/meta.json')
   if (meta.schema !== 1 || meta.release !== release) throw Error('Unsupported release')
-  return { meta: { ...meta, searchLookup }, aliases: await json<Aliases>(root(meta) + meta.aliases) }
+  return { meta: { ...meta, searchLookup, trailGuides, featuredReports }, aliases: await json<Aliases>(root(meta) + meta.aliases) }
 }
 async function lookup<T>(meta: Meta, kind: 'species' | 'trail' | 'credits', id: string) {
   const path = (await manifest(meta))[kind][id]
@@ -56,11 +59,65 @@ export async function sectionReports(m: Meta, guide: Guide, species: string): Pr
     return counts ? [{ label, lines, visits: counts[0], groupVisits: counts[1] }] : []
   })
 }
+export function nearbyArea(anchor: Point) {
+  // The wildlife build centers each 0.1° area on the 0.05° grid.
+  return anchor.map((coordinate) => Math.floor(coordinate * 20 + 0.5)).join(',')
+}
+
+export type TrailGuideBundle = {
+  trails: Record<string, Pick<Guide, 'trail' | 'sectionPath'> & { credits?: Credit[] }>
+  taxa: Record<string, Species>
+  nearby?: Record<string, Report[]>
+}
+
+// These are standalone gzip files so initial transfer size is bounded even on
+// hosts that do not compress JSON or honor byte-range requests.
+const bundleCache = new Map<string, Promise<TrailGuideBundle>>()
+function trailBundle(url: string) {
+  let task = bundleCache.get(url)
+  if (!task) {
+    task = fetch(url).then((response) => {
+      if (!response.ok || !response.body) throw Error('Guide download failed')
+      const stream = response.body.pipeThrough(new DecompressionStream('gzip'))
+      return new Response(stream).json() as Promise<TrailGuideBundle>
+    })
+    bundleCache.set(url, task)
+    if (bundleCache.size > 8) bundleCache.delete(bundleCache.keys().next().value!)
+    void task.catch(() => {
+      if (bundleCache.get(url) === task) bundleCache.delete(url)
+    })
+  }
+  return task
+}
+
+async function bundledGuide(m: Meta, id: string, base: string): Promise<Guide> {
+  const locations = await json<Record<string, number>>(base + '/index-' + searchBucket(id) + '.json')
+  const location = locations[id]
+  if (!Number.isSafeInteger(location) || location < 0) throw Error('Missing guide')
+  const bundle = await trailBundle(base + '/guides-' + location + '.bin')
+  const { trail, credits = [], sectionPath } = bundle.trails[id]
+  if (trail.id !== id || trail.version !== m.release) throw Error('Invalid guide')
+  const nearby = bundle.nearby && (bundle.nearby[nearbyArea(trail.anchor)] ?? [])
+  const taxa: Guide['taxa'] = {}
+  for (const { species_id } of [...trail.rows, ...(nearby ?? [])]) {
+    const species = bundle.taxa[species_id]
+    if (!species) throw Error('Missing guide species')
+    taxa[species_id] = species
+  }
+  return { trail, taxa, credits, sectionPath, nearby, cutoff: m.cutoff }
+}
+
 export async function guide(m: Meta, id: string): Promise<Guide> {
+  if (m.trailGuides === '/trail-guides-v1/' + m.release) {
+    try {
+      return await bundledGuide(m, id, m.trailGuides)
+    } catch {
+      // Keep the original shards readable if a cached build's bundles are missing.
+    }
+  }
   const index = await manifest(m)
   const trail = await lookup<Trail>(m, 'trail', id)
-  // Select the same 0.1° area centered on the 0.05° grid as the wildlife build.
-  const area = trail.anchor.map((coordinate) => Math.floor(coordinate * 20 + 0.5)).join(',')
+  const area = nearbyArea(trail.anchor)
   const nearbyPath = index.nearby?.[area]
   const local = new Set(trail.rows.map((row) => row.species_id))
   const [items, credits, nearbyData] = await Promise.all([

@@ -14,7 +14,8 @@
     type Satellite,
   } from './observations'
   import type { Reading, Trail } from './model'
-  import { flatGrid, readTerrain, sunlight, terrain, type Grid, type Surface } from './terrain'
+  import { flatGrid, sunlight, terrain, type Grid, type Surface } from './terrain'
+  import { readTerrain } from './terrain-data'
   import { draw, initialCamera, type Camera } from './project'
 
   export let trail: Trail
@@ -25,6 +26,7 @@
   export let offline: boolean
   export let externalContent: boolean
   export let covered: boolean
+  export let pendingGrid: Promise<Grid> | undefined = undefined
   let flora: Flora | undefined
   let imagery: Satellite | undefined
   let request: AbortController | undefined
@@ -173,9 +175,10 @@
   }
   onMount(() => {
     const abort = new AbortController()
-    readTerrain(trail, abort.signal)
-      .then((data) => (grid = data))
-      .catch(() => (unavailable = true))
+    const terrainData = pendingGrid ?? readTerrain(trail, abort.signal)
+    terrainData
+      .then((data) => { if (!abort.signal.aborted) grid = data })
+      .catch(() => { if (!abort.signal.aborted) unavailable = true })
     const refresh = () => schedule(surface, camera, dragging, paused, covered)
     const observer = new ResizeObserver(refresh)
     canvas.addEventListener('wheel', zoomWheel, { passive: false, signal: abort.signal })

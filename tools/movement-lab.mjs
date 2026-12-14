@@ -33,7 +33,7 @@ try {
     })
     await page.goto(base + '/?lab=1', { waitUntil: 'domcontentloaded' })
     await page.locator('.maplibregl-canvas').waitFor()
-    await page.getByPlaceholder('Search trails or species').fill('California Quail')
+    await page.getByPlaceholder('Trails, species, cities or ZIPs').fill('California Quail')
     await page.locator('.results button').first().click()
     await page.locator('.ranked').first().waitFor()
     await page.waitForTimeout(1000)

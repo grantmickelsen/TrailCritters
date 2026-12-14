@@ -3,17 +3,46 @@ import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { gzipSync } from 'node:zlib'
 import { createHash } from 'node:crypto'
 import { writeSearchIndex } from './tools/search-index'
-import { cpSync, existsSync, readdirSync, writeFileSync, readFileSync } from 'node:fs'
+import { buildPlaceIndex, placeKeys } from './tools/place-index'
+import { placeSearchPath } from './src/place-search'
+import { writeTrailGuides } from './tools/trail-guides'
+import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const dataDir = process.env.TRAILCRITTERS_DATA_DIR ?? 'public/data'
 const terrainDir = process.env.TRAILCRITTERS_TERRAIN_DIR ?? 'public/terrain'
+const catalogs = ['current.json', 'baseline.json']
+if (process.env.TRAILCRITTERS_OVERTURE_PREVIEW === '1') catalogs.push('overture.json')
 
 export default defineConfig({
   plugins: [
     svelte(),
     {
       name: 'offline-shell',
+      configureServer(server) {
+        const indexes = new Map<string, Buffer>()
+        server.middlewares.use(placeSearchPath.slice(0, -1), (request, response, next) => {
+          const release = /^\/([a-z0-9-]+)\.bin$/.exec(request.url ?? '')?.[1]
+          if (request.method !== 'GET' || !release) return next()
+          if (release === 'places') {
+            response.setHeader('Content-Type', 'application/octet-stream')
+            response.end(placeKeys)
+            return
+          }
+          const listed = catalogs.some((name) => {
+            const pointer = join(dataDir, name)
+            return existsSync(pointer) && JSON.parse(readFileSync(pointer, 'utf8')).release === release
+          })
+          if (!listed) return next()
+          let index = indexes.get(release)
+          if (!index) {
+            index = buildPlaceIndex(release, dataDir)
+            indexes.set(release, index)
+          }
+          response.setHeader('Content-Type', 'application/octet-stream')
+          response.end(index)
+        })
+      },
       transformIndexHtml(html) {
         const pointer = JSON.parse(readFileSync(join(dataDir, 'current.json'), 'utf8'))
         const base = '/data/' + pointer.release + '/'
@@ -32,8 +61,9 @@ export default defineConfig({
         if (process.env.VITE_TRAILCRITTERS_THUMBNAIL_PILOT === '1') {
           cpSync('src/thumbnail-pilot', join(target, 'art', 'thumbnail-pilot'), { recursive: true })
         }
-        const catalogs = ['current.json', 'baseline.json']
-        if (process.env.TRAILCRITTERS_OVERTURE_PREVIEW === '1') catalogs.push('overture.json')
+        const placeDir = join(target, placeSearchPath.slice(1))
+        mkdirSync(placeDir, { recursive: true })
+        writeFileSync(join(placeDir, 'places.bin'), placeKeys)
         for (const name of catalogs) {
           const pointer = join(dataDir, name)
           if (!existsSync(pointer)) continue
@@ -44,7 +74,11 @@ export default defineConfig({
           const terrain = join(terrainDir, release)
           if (existsSync(terrain)) cpSync(terrain, join(target, 'terrain', release), { recursive: true })
           const searchLookup = writeSearchIndex(release, dataDir, target)
-          writeFileSync(join(target, 'data', name), JSON.stringify({ ...JSON.parse(contents), searchLookup }))
+          writeFileSync(join(placeDir, release + '.bin'), buildPlaceIndex(release, dataDir))
+          const files = readdirSync(target, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).length
+          // Leave space for the pointer and service worker written below.
+          const guides = writeTrailGuides(release, dataDir, target, 18000 - files - 2)
+          writeFileSync(join(target, 'data', name), JSON.stringify({ ...JSON.parse(contents), searchLookup, ...guides }))
         }
         const assets = Object.keys(bundle).filter((p) => p.startsWith('assets/')).map((p) => '/' + p)
         const art = ['valley', 'guide', 'parks', 'day', 'night', 'day-overview', 'night-overview']

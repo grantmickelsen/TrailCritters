@@ -51,6 +51,27 @@ def check(root,preview=None):
         parts=root/"search-v1"/release
         if {p.name for p in parts.iterdir()} != {f"{i}.json" for i in range(64)}:
             raise ValueError("Incomplete search index")
+    guides=pointer.get("trailGuides")
+    if guides:
+        if guides != "/trail-guides-v1/" + release:
+            raise ValueError("Invalid trail guide location")
+        guide_dir=root/"trail-guides-v1"/release
+        indexes=[guide_dir/f"index-{i}.json" for i in range(64)]
+        locations={tid: number for part in indexes for tid,number in json.loads(part.read_bytes()).items()}
+        if locations.keys() != manifest["trail"].keys() or not all(type(n) is int and n >= 0 for n in locations.values()):
+            raise ValueError("Incomplete trail guide lookup")
+        if {p.name for p in guide_dir.iterdir()} != ({p.name for p in indexes}
+                | {f"guides-{n}.bin" for n in locations.values()}):
+            raise ValueError("Incomplete trail guide bundles")
+    featured=pointer.get("featuredReports")
+    if featured:
+        trail,species=featured["trailId"],featured["speciesId"]
+        shard=manifest.get("sections", {}).get(trail)
+        if not shard or species not in manifest["species"]:
+            raise ValueError("Missing featured trail or species")
+        sections=json.loads((folder/shard).read_bytes())[trail]
+        if sum(species in section["reports"] for section in sections)<2:
+            raise ValueError("Featured sighting needs two qualifying sections")
     if not preview:
         return
     def get(path,headers=None):
@@ -64,6 +85,10 @@ def check(root,preview=None):
             raise ValueError("Preview place search index mismatch")
     if lookup and get(lookup+"/0.json").content!=(parts/"0.json").read_bytes():
         raise ValueError("Preview search index mismatch")
+    if guides:
+        for name in ("index-0.json", "guides-0.bin"):
+            if get(guides+"/"+name).content!=(guide_dir/name).read_bytes():
+                raise ValueError("Preview trail guide mismatch")
     if get("/").content!=(root/"index.html").read_bytes():
         raise ValueError("Preview shell mismatch")
     thumbnail = next((name for name in meta["hashes"] if PHOTO_NAME.fullmatch(name)), None)

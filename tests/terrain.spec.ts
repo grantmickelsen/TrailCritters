@@ -10,7 +10,7 @@ test.beforeEach(async ({ page }) => {
 test('search flies to ranked trails and opens a rotatable, isolated model', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-06-21T17:00Z'))
   await page.goto('/')
-  const input = page.getByPlaceholder('Search trails or species')
+  const input = page.getByPlaceholder('Trails, species, cities or ZIPs')
   await input.fill('Callipepla')
   await page.locator('.results button').first().click()
   await expect(page.locator('.critter')).toHaveAttribute('data-kind', 'quail')
@@ -88,6 +88,8 @@ test('search flies to ranked trails and opens a rotatable, isolated model', asyn
 
 test('currents and open water animate independently and respect reduced motion', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-06-21T17:00Z'))
+  // Weather and satellite updates can repaint the canvas during a pixel comparison.
+  await page.route('https://**', (route) => route.abort())
   await page.goto('/')
   const canvas = page.locator('.diorama canvas')
   const changes = () =>
@@ -98,7 +100,7 @@ test('currents and open water animate independently and respect reduced motion',
     })
   // Congress has stream lines only. Torrey Pines has coastal water only.
   for (const trail of ['Congress Trail', 'Torrey Pines Beach Trail', 'Hidden Valley Nature Trail']) {
-    await page.getByPlaceholder('Search trails or species').fill(trail)
+    await page.getByPlaceholder('Trails, species, cities or ZIPs').fill(trail)
     await page.locator('.results button').first().click()
     await expect(page.getByRole('heading', { name: trail }).first()).toBeVisible()
     await expect(page.locator('.legend')).toContainText('ft contours')
@@ -152,7 +154,7 @@ test('fresh wind animates dry-land vegetation, then calms when conditions refres
     })
   })
   await page.goto('/')
-  await page.getByPlaceholder('Search trails or species').fill('Hidden Valley Nature Trail')
+  await page.getByPlaceholder('Trails, species, cities or ZIPs').fill('Hidden Valley Nature Trail')
   await page.locator('.results button').first().click()
   await expect(page.locator('.legend')).toContainText('contours')
   await expect(page.locator('.critter')).toHaveCount(0)
@@ -182,7 +184,7 @@ test('reduced motion, phone sheet, and a missing terrain pack', async ({ page })
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.route('**/terrain/**', (r) => r.abort())
   await page.goto('/')
-  await page.getByPlaceholder('Search trails or species').fill('Mist Trail')
+  await page.getByPlaceholder('Trails, species, cities or ZIPs').fill('Mist Trail')
   await expect(page.locator('.results button')).toHaveCount(1)
   await page.keyboard.press('Enter')
   await expect(page.locator('.critter')).toHaveCount(0)

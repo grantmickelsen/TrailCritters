@@ -132,3 +132,32 @@ test('the route follows the height grid across sparse segments and keeps disconn
   expect(contourStep(0)).toBe(1)
   expect(terrain(flatGrid([-120, 36, -120, 37]), [], true, sun).range).toBe(0)
 })
+
+test('the terrain flag skips the gaps between the mapped pieces of Park Trail', () => {
+  const southEnd: Point = [-122.47336, 37.7873253]
+  const lines: Point[][] = [
+    [[-122.4692999, 37.7950029], southEnd],
+    [[-122.4690116, 37.7955843], [-122.4692936, 37.7950098]],
+    [[-122.4672023, 37.8010158], [-122.4690172, 37.7955963]],
+    [[-122.467098, 37.8009594], [-122.4669398, 37.8025127]],
+  ]
+  const grid = flatGrid([-122.47336, 37.7873253, -122.4669389, 37.8025127])
+  const sun = sunlight(Date.parse('2026-06-21T20:00Z'), southEnd)
+  const model = terrain(grid, lines, false, sun)
+  expect(model.routes).toHaveLength(4)
+  expect(model.flag).toEqual(model.routes[0].at(-1))
+  const reordered = terrain(grid, [...lines].reverse(), false, sun)
+  expect(reordered.flag).toEqual(model.flag)
+})
+
+test('connected loops have no flag and junctions are skipped in favor of an open end', () => {
+  const a: Point = [-120, 36], b: Point = [-120, 36.01], c: Point = [-119.99, 36.01]
+  const grid = flatGrid([-120, 36, -119.99, 36.01])
+  const sun = sunlight(Date.parse('2026-06-21T20:00Z'), a)
+  expect(terrain(grid, [[a, b, c, a]], false, sun).flag).toBeUndefined()
+  expect(terrain(grid, [[a, b], [b, c], [c, a]], false, sun).flag).toBeUndefined()
+
+  const junction: Point = [-120, 36.005]
+  const model = terrain(grid, [[junction, c], [a, [-120, 36.006]]], false, sun)
+  expect(model.flag).toEqual(model.routes[0].at(-1)?.map((value) => expect.closeTo(value)))
+})

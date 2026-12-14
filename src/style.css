@@ -201,6 +201,22 @@ header {
   margin: 0 20px 19px;
   position: relative;
 }
+.featured-reports {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+  margin: -7px 20px 14px;
+  padding: 8px 12px;
+  min-height: 44px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--forest);
+  font-weight: 800;
+  text-align: left;
+}
+.featured-reports span { flex: 1; }
 .field {
   display: flex;
   align-items: center;
@@ -917,6 +933,11 @@ svg.outline {
     margin: 14px 14px 0;
     pointer-events: auto;
   }
+  .featured-reports {
+    margin: 9px 72px 0 14px;
+    pointer-events: auto;
+    font-size: 13px;
+  }
   .field {
     box-shadow: 0 2px 9px #2527213b;
     height: 52px;
@@ -1042,5 +1063,23 @@ svg.outline {
 }
 .section-reports { margin-block: 1rem; }
 .section-reports ul { list-style: none; padding: 0; }
-.section-reports li { display: flex; justify-content: space-between; gap: 1rem; padding-block: .35rem; }
+.section-reports li { display: flex; align-items: center; gap: .55rem; padding-block: .35rem; }
 .section-reports strong { white-space: nowrap; }
+.section-number {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 23px;
+  height: 23px;
+  border: 1px solid #152b31;
+  border-radius: 50%;
+  background: var(--section-color);
+  color: #152b31;
+  font: 800 13px/1 'Nunito Variable', sans-serif;
+}
+.map-section-number {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  border-width: 2px;
+}

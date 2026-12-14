@@ -48,7 +48,9 @@
     tabs,
   } from './model'
   import type { Aliases, Box, Guide, Hit, Meta, Posting, Report, ReportSection, Species, Weather } from './model'
+  import type { NearbyGroup } from './place-search'
   import { bootstrap, guide, root, sectionReports, taxon } from './data'
+  import { reportColor } from './report-sections'
   import { cancelForecasts, forecast } from './weather'
   import { clearSavedGuides, download, life, merge, remember, remove, saved, validate } from './storage'
   import type { Entry, Saved } from './storage'
@@ -81,7 +83,7 @@
     animal: Species | undefined,
     nearbyDetail = false,
     tab = -1
-  let sections: ReportSection[] = [], sectionRequest = 0, showSections = false
+  let sections: ReportSection[] = [], sectionRequest = 0, showSections = false, revealOnLoad = false
   let map: Map, scroll: HTMLElement, input: HTMLInputElement, panel: HTMLElement, file: HTMLInputElement
   let searchBox: HTMLElement
   let width = window.innerWidth,
@@ -104,6 +106,7 @@
   let query = '',
     suggesting = false,
     hits: Hit[] = [],
+    nearbyTrails: NearbyGroup[] | undefined = [],
     busy = false,
     searchError = false
   let loading = false,
@@ -255,14 +258,16 @@
   $: mobile = width < 768
   $: sheet = mobile ? (snap === 0 ? 54 : snap === 1 ? Math.round(height * 0.48) : height - 87) : 0
   $: trail = book?.trail
-  $: loadSections(meta, book, page === 'species' && !nearbyDetail ? animal?.id : undefined)
-  async function loadSections(release: Meta | undefined, selected: Guide | undefined, species: string | undefined) {
+  $: loadSections(meta, book, page === 'species' && !nearbyDetail ? animal?.id : undefined, revealOnLoad)
+  async function loadSections(release: Meta | undefined, selected: Guide | undefined, species: string | undefined, reveal: boolean) {
     const request = ++sectionRequest
     sections = []
     showSections = false
     if (!release?.sources['Overture Maps'] || selected?.trail.version !== release.release || !species) return
     const result = await sectionReports(release, selected, species).catch(() => [])
-    if (request === sectionRequest) sections = result
+    if (request !== sectionRequest) return
+    sections = result
+    if (reveal && sections.length) await revealSections()
   }
   async function revealSections() {
     showSections = true
@@ -338,11 +343,14 @@
     : []
   $: needsCatalog = !meta && page !== 'life' && page !== 'privacy' &&
     !(offline && (page === 'home' || page === 'browse' || book))
+  $: searchCount = hits.length + (nearbyTrails?.reduce((count, group) => count + group.trails.length, 0) ?? 0)
   $: searchStatus = !suggesting ? ''
     : offline ? (savedHits.length ? `${savedHits.length} saved trails found.` : 'No matching saved trails.')
     : searchError || bootstrapError ? 'Couldn’t load search.'
-    : (busy && !hits.length) || !started ? 'Loading search…'
-    : hits.length ? `${hits.length} search results.` : 'No matches'
+    : (busy && !searchCount) || !started ? 'Loading search…'
+    : searchCount ? `${searchCount} search results.`
+    : !nearbyTrails ? 'Couldn’t load city and ZIP search.'
+    : nearbyTrails.length ? 'No trails within 25 mi.' : 'No matches'
   $: if (started && suggesting && query.trim() && view && !offline) find(query)
   $: if (started && page === 'species' && animal && !trail && view && now && weather && !offline)
     rankTrails(animal)
@@ -364,7 +372,7 @@
       if (data.token !== lookupToken || !suggesting || q !== query) return
       busy = false
       if (data.error) searchError = true
-      else hits = data.result
+      else ({ hits, nearby: nearbyTrails } = data.result)
     })
   }
   let returnRow: { id: string; scroll: number } | undefined
@@ -425,6 +433,7 @@
     dismissSearch()
     query = ''
     hits = []
+    nearbyTrails = []
   }
   function dismissSearch() {
     suggesting = false
@@ -463,6 +472,7 @@
     rank = undefined
     animal = undefined
     nearbyDetail = false
+    revealOnLoad = false
     if (next !== 'species') book = undefined
     snap = next === 'home' ? 0 : next === 'browse' || next === 'trail' ? 1 : 2
     scroll.scrollTop = 0
@@ -499,6 +509,7 @@
     book = old.book
     animal = old.animal
     nearbyDetail = old.nearbyDetail
+    revealOnLoad = false
     tab = old.tab
     snap = old.height
     loading = false
@@ -536,6 +547,7 @@
     navigation++
     book = undefined
     animal = undefined
+    revealOnLoad = false
     rank = undefined
     clearSearch()
     snap = 0
@@ -596,7 +608,7 @@
       return get(meta)
     }
   }
-  async function openTrail(id: string, retry = false) {
+  async function openTrail(id: string, retry = false, featuredSpecies?: string) {
     if (!retry) push('trail')
     const token = ++navigation
     loading = true
@@ -605,10 +617,17 @@
     const cached = recent.find((r) => r.id === id)
     try {
       let opened: Guide
-      if (cached && (offline || (cached.trail.version === meta.release && !cached.nearbyFailed))) opened = cached
-      else if (offline) throw Error()
+      if (cached && (offline || (cached.trail.version === meta.release && !cached.nearbyFailed))) {
+        opened = cached
+        map?.prepareRelief(cached.trail.id, cached.trail.version)
+      } else if (offline) throw Error()
       else
-        opened = await current((m) => guide(m, aliases.trail[id] ?? id)).catch((error) => {
+        opened = await current((m) => {
+          const trailId = aliases.trail[id] ?? id
+          const data = guide(m, trailId)
+          map?.prepareRelief(trailId, m.release)
+          return data
+        }).catch((error) => {
           if (cached) return cached
           throw error
         })
@@ -616,7 +635,8 @@
       book = opened
       loading = false
       if (!retry) tab = -1
-      heading()
+      if (featuredSpecies) await openSpecies(featuredSpecies, true, false, true)
+      else heading()
       await tick()
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
@@ -631,11 +651,11 @@
       if (token === navigation) {
         failed = true
         loading = false
-        failedAction = () => openTrail(id, true)
+        failedAction = () => openTrail(id, true, featuredSpecies)
       }
     }
   }
-  async function openSpecies(id: string, context: boolean | 'nearby' = false, retry = false) {
+  async function openSpecies(id: string, context: boolean | 'nearby' = false, retry = false, reveal = false) {
     if (!retry) push('species')
     nearbyDetail = context === 'nearby'
     if (!context) {
@@ -649,13 +669,14 @@
       const item = book?.taxa[id] ?? (await current((m) => taxon(m, aliases.species[id] ?? id)))
       if (token !== navigation) return
       animal = item
+      revealOnLoad = reveal
       loading = false
       heading()
     } catch {
       if (token === navigation) {
         loading = false
         failed = true
-        failedAction = () => openSpecies(id, context, true)
+        failedAction = () => openSpecies(id, context, true, reveal)
       }
     }
   }
@@ -725,10 +746,11 @@
     journey = undefined
     restoreFocus = false
     hits = []
+    nearbyTrails = []
     suggesting = !!query.trim()
     busy = suggesting
   }
-  $: if (restoreFocus && !busy && hits.length) {
+  $: if (restoreFocus && !busy && searchCount) {
     restoreFocus = false
     tick().then(() =>
       panel
@@ -836,7 +858,7 @@
     <search
       class="search"
       bind:this={searchBox}
-      aria-label="Trail and species search"
+      aria-label="Trail, species and place search"
       onfocusout={(event) => {
         const target = event.relatedTarget
         if (target instanceof Node && !event.currentTarget.contains(target)) dismissSearch()
@@ -845,8 +867,8 @@
       <div class="field">
         <Search size={21} /><input
           bind:this={input}
-          placeholder="Search trails or species"
-          aria-label="Search trails or species"
+          placeholder="Trails, species, cities or ZIPs"
+          aria-label="Search trails, species, cities or ZIPs"
           bind:value={query}
           oninput={handleInput}
           onfocus={() => (suggesting = !!query.trim())}
@@ -877,9 +899,25 @@
             {:else}<p>Open this trail online to save it here.</p>{/each}
           {:else if searchError || bootstrapError}<p>Couldn’t load search.</p>
             <button onclick={() => (meta ? find(query) : initialize())}>Retry</button>
-          {:else if (busy && !hits.length) || !started}<p>Loading search…</p>
-          {:else if !hits.length}<p>No matches</p>
+          {:else if (busy && !searchCount) || !started}<p>Loading search…</p>
+          {:else if nearbyTrails && !nearbyTrails.length && !hits.length}<p>No matches</p>
           {:else}
+            {#each nearbyTrails ?? [] as group (group.label)}
+              {@const label = 'Trails near ' + group.label}
+              <div role="group" aria-label={label}>
+                <p class="result-group" aria-hidden="true">{label}</p>
+                {#each group.trails as hit (hit.id)}
+                  <button data-key={hit.id} onclick={(event) =>
+                    openResult(event.currentTarget, () => openTrail(hit.id), { id: hit.id })}>
+                    <Mountain size={19} />
+                    <span>
+                      <strong>{hit.name}</strong>
+                      <small>{hit.miles < 0.1 ? '<0.1 mi' : `~${hit.miles} mi`}{hit.area ? ' · ' + hit.area : ''}</small>
+                    </span><ChevronRight size={17} />
+                  </button>
+                {:else}<p>No trails within 25 mi.</p>{/each}
+              </div>
+            {/each}
             {#each ['trail', 'species'] as kind}
               {@const items = hits.filter((h) => h.kind === kind)}
               {#if items.length}
@@ -909,11 +947,21 @@
                 </div>
               {/if}
             {/each}
+            {#if !nearbyTrails}
+              <p>Couldn’t load city and ZIP search.</p>
+              <button onclick={() => find(query)}>Retry city and ZIP search</button>
+            {/if}
           {/if}
         </div>
       {/if}
       <span class="visually-hidden" role="status">{searchStatus}</span>
     </search>
+    {#if page === 'home' && !offline && !suggesting && meta?.featuredReports}
+      {@const featured = meta.featuredReports}
+      <button class="featured-reports" onclick={() => openTrail(featured.trailId, false, featured.speciesId)}>
+        <MapPin size={19} /> <span>See squirrel reports on Mist Trail</span> <ArrowRight size={16} />
+      </button>
+    {/if}
     <div class="sheet">
       <div
         class="handle"
@@ -1176,8 +1224,9 @@
                 <div class="section-reports" aria-label="Reports by trail section">
                   <h2>Reports by trail section</h2>
                   <ul>
-                    {#each sections as section}
-                      <li>{section.label} <strong>{section.visits} visits</strong></li>
+                    {#each sections as section, i}
+                      <li><span class="section-number" style:--section-color={reportColor(i)} aria-hidden="true">{i + 1}</span>
+                        <span class="grow">{section.label}</span><strong>{section.visits} visits</strong></li>
                     {/each}
                   </ul>
                   <p>Counts reflect reporting effort.</p>
@@ -1310,6 +1359,7 @@
               or remove sightings in Life list. Downloaded map and terrain files may also stay in
               the browser cache for offline use.
             </p>
+            <p>City and ZIP searches are matched in your browser using a downloaded index.</p>
             <button class="text-action" disabled={clearingGuides} onclick={forgetGuides}>
               Clear saved trail guides
             </button>
@@ -1355,6 +1405,9 @@
                 {meta.sources['iNaturalist Taxonomy']}.</p>
             {/if}
             <h3>Map and conditions</h3>
+            <p>City and ZIP search uses California places and ZIP Code Tabulation Areas from the
+              <a href="https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.2026.html">2026 U.S. Census Gazetteer</a>.
+              Distances are approximate straight-line distances from the area’s representative point to each trail’s mapped reference point.</p>
             <p>
               Where available, <a href="https://landfire.gov/vegetation">LANDFIRE 2025</a> guides
               plant type, cover and height. NASA EOSDIS <a href="https://www.earthdata.nasa.gov/gibs">GIBS</a>

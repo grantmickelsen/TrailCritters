@@ -1,58 +1,9 @@
-import type { Box, Point, Trail } from './model'
+import type { Box, Point } from './model'
+import { distance } from './model'
 import { habitat, type Conditions } from './ecology'
 import SunCalc from 'suncalc'
-
-export type Grid = {
-  bounds: Box
-  size: number
-  z: number[] // decimetres, west to east, starting at the north edge
-  cover: number[]
-  flora?: string // LANDFIRE type, cover, height planes
-  shore?: { size: number; bits: string } // packed WorldCover water mask, north-west first
-  channels?: { river: boolean; points: Point[] }[] // downstream, 0..4096 from NW
-  partial?: boolean
-}
-
-export function packPath(trail: Trail) {
-  let shard = 0
-  if (!trail.version.startsWith('sample-'))
-    for (const byte of new TextEncoder().encode(trail.id)) shard = (shard * 31 + byte) % 4096
-  return `/terrain/${trail.version}/${shard}.bin`
-}
-
-export async function readTerrain(trail: Trail, signal: AbortSignal) {
-  const response = await fetch(packPath(trail), { signal })
-  if (!response.ok || !response.body) throw Error('Missing terrain')
-  const stream = response.body.pipeThrough(new DecompressionStream('gzip'))
-  const grid: Grid = (await new Response(stream).json())[trail.id]
-  if (
-    !grid ||
-    !Number.isInteger(grid.size) ||
-    grid.size < 2 ||
-    grid.size > 97 ||
-    !grid.bounds.every(Number.isFinite) ||
-    !(grid.bounds[2] > grid.bounds[0] && grid.bounds[3] > grid.bounds[1]) ||
-    grid.z.length !== grid.size ** 2 ||
-    grid.cover.length !== grid.z.length ||
-    !grid.z.every(Number.isFinite) ||
-    (grid.channels !== undefined &&
-      (!Array.isArray(grid.channels) ||
-        !grid.channels.every(
-          ({ river, points }) =>
-            typeof river === 'boolean' &&
-            Array.isArray(points) &&
-            points.length >= 2 &&
-            points.every(
-              (p) =>
-                Array.isArray(p) &&
-                p.length === 2 &&
-                p.every((n) => Number.isInteger(n) && n >= 0 && n <= 4096),
-            ),
-        )))
-  )
-    throw Error('Invalid grid')
-  return grid
-}
+import type { Grid } from './terrain-data'
+export type { Grid } from './terrain-data'
 
 // Keep the route visible as a flat cutout for older guides without terrain packs.
 export function flatGrid([w, s, e, n]: Box): Grid {
@@ -94,6 +45,27 @@ export type Sun = ReturnType<typeof sunlight>
 
 // Screen height contributed by one unit of horizontal depth.
 export const tilt = 0.56
+
+function trailEndpoint(lines: Point[][]) {
+  const paths = lines.filter((line) => line.length >= 2)
+  const length = (line: Point[]) => {
+    const cos = Math.cos((line[0][1] * Math.PI) / 180)
+    return line.reduce((sum, [x, y], i) => {
+      if (!i) return sum
+      const [a, b] = line[i - 1]
+      return sum + Math.hypot((x - a) * cos, y - b)
+    }, 0)
+  }
+  const ranked = paths.map((line) => ({ line, length: length(line) })).sort((a, b) => b.length - a.length)
+  for (const { line } of ranked) {
+    const first = line[0], last = line[line.length - 1]
+    if (first[0] === last[0] && first[1] === last[1]) continue
+    const others = paths.filter((path) => path !== line)
+    // Catalog pieces can meet at junctions or have small gaps where sources disagree.
+    const endpoint = [first, last].find((point) => distance(point, others) > 15)
+    if (endpoint) return endpoint
+  }
+}
 
 export function shoreline(shore: Grid['shore']) {
   if (!shore || !Number.isInteger(shore.size) || shore.size < 2 || shore.size > 1025) return
@@ -223,6 +195,12 @@ export function terrain(
     for (let i = 0; i < z.length; i++) z[i] *= scale
     for (const route of routes) for (const p of route) p[2] = height(p[0], p[1])
   }
+  const endpoint = trailEndpoint(lines)
+  let flag: [number, number, number] | undefined
+  if (endpoint) {
+    const u = (endpoint[0] - west) / (east - west), v = (north - endpoint[1]) / (north - south)
+    flag = [u, v, height(u, v)]
+  }
 
   const base = environment.cells.map((cell) => cell.rgb)
   const rock = dark ? [130, 142, 148] : [205, 198, 188]
@@ -268,6 +246,7 @@ export function terrain(
     vertices,
     environment,
     routes,
+    flag,
     size,
     step,
     range,

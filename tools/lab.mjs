@@ -39,7 +39,7 @@ async function measure(width, height) {
       await page.waitForFunction(() => performance.getEntriesByName('california-map').length > 0, null, {
         timeout: 18000,
       })
-      const search = page.getByPlaceholder('Search trails or species')
+      const search = page.getByPlaceholder('Trails, species, cities or ZIPs')
       const coldStart = await page.evaluate(() => performance.now())
       await search.fill('mist')
       await page.locator('.results button').first().waitFor()

@@ -15,6 +15,8 @@
   import { state, overlaps } from './model'
   import type { Box, Point, Meta, Line, ReportSection, Trail, Reading } from './model'
   import { root } from './data'
+  import { reportAnchor, reportColor } from './report-sections'
+  import { readTerrain } from './terrain-data'
   export let meta: Meta | undefined
   export let now: number
   export let reading: Reading | undefined
@@ -38,6 +40,17 @@
       throw error
     })
   }
+  let relief: { id: string; version: string; abort: AbortController; grid: ReturnType<typeof readTerrain>; failed: boolean } | undefined
+  export function prepareRelief(id: string, version: string) {
+    if (relief?.id === id && relief.version === version && !relief.failed) return
+    relief?.abort.abort()
+    const abort = new AbortController()
+    const grid = readTerrain({ id, version }, abort.signal)
+    const request = { id, version, abort, grid, failed: false }
+    relief = request
+    void grid.catch(() => { request.failed = true })
+    void loadTerrain().catch(() => {})
+  }
   let flatTrail: Trail | undefined
   $: if (flatTrail && flatTrail !== selected) flatTrail = undefined
   $: inRelief = selected && flatTrail !== selected
@@ -53,6 +66,7 @@
     return bounds
   }
   $: reportBounds = boundsForReports(reports)
+  $: reportAnchors = reports.map(reportAnchor)
   export function showReportMap() {
     if (!selected || !reportBounds) return
     flatTrail = selected
@@ -380,18 +394,17 @@
         })
     } else source.setData(data)
     for (const id of ['glow', 'active']) {
-      map.setPaintProperty(id, 'line-opacity', sections.length ? 0.45 : 1)
+      map.setPaintProperty(id, 'line-opacity', sections.length ? 0.28 : 1)
       map.moveLayer(id)
     }
     const reportsSource = map.getSource('wildlife-sections') as import('maplibre-gl').GeoJSONSource | undefined
     if (sections.length || reportsSource) {
-      const max = Math.max(1, ...sections.map((s) => s.visits))
       const observations = {
         type: 'FeatureCollection' as const,
-        features: sections.map((section) => ({
+        features: sections.map((section, index) => ({
           type: 'Feature' as const,
           geometry: { type: 'MultiLineString' as const, coordinates: section.lines },
-          properties: { strength: section.visits / max },
+          properties: { color: reportColor(index) },
         })),
       }
       if (reportsSource) reportsSource.setData(observations)
@@ -401,9 +414,8 @@
           id: 'wildlife-sections', source: 'wildlife-sections', type: 'line',
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
-            'line-color': ['interpolate', ['linear'], ['get', 'strength'], 0,
-              dark ? '#368b82' : '#59afa3', 1, dark ? '#a2f5d9' : '#075154'],
-            'line-width': ['interpolate', ['linear'], ['get', 'strength'], 0, 5, 1, 9],
+            'line-color': ['get', 'color'],
+            'line-width': 6,
           },
         })
       }
@@ -491,10 +503,13 @@
     })
   }
   $: if (ready && !inRelief) refreshHighlight(selected, matching, reports)
-  function outlinePoints(line: Point[], b: Box) {
+  function outlinePoint([x, y]: Point, b: Box): Point {
     const extent = Math.max(b[2] - b[0], b[3] - b[1], 0.00001)
-    return line.map(([x, y]) => [200 + ((x - (b[0] + b[2]) / 2) * 310) / extent,
-      200 - ((y - (b[1] + b[3]) / 2) * 310) / extent].join(',')).join(' ')
+    return [200 + ((x - (b[0] + b[2]) / 2) * 310) / extent,
+      200 - ((y - (b[1] + b[3]) / 2) * 310) / extent]
+  }
+  function outlinePoints(line: Point[], b: Box) {
+    return line.map(point => outlinePoint(point, b).join(',')).join(' ')
   }
   $: if (ready && sheet >= 0 && !inRelief) requestAnimationFrame(moved)
   $: matchingIds = matching ? new Set(matching) : undefined
@@ -578,12 +593,13 @@
             overviewLoaded()
           }
         })
-        fit(selected?.bounds ?? state, true)
+        fit(reportBounds ?? selected?.bounds ?? state, true)
         frame++
       })
       .catch(() => (failed = true))
     return () => {
       disposed = true
+      relief?.abort.abort()
       cancelAnimationFrame(highlightFrame)
       map?.remove()
       map = undefined
@@ -615,7 +631,9 @@
   {#if selected && inRelief}
     {#await loadTerrain() then terrain}
       {#key selected}
-        <svelte:component this={terrain.default} bind:this={model} trail={selected} {dark} {sheet} {now} {reading} {offline} {externalContent} {covered} />
+        <svelte:component this={terrain.default} bind:this={model} trail={selected}
+          pendingGrid={relief?.id === selected.id && relief.version === selected.version ? relief.grid : undefined}
+          {dark} {sheet} {now} {reading} {offline} {externalContent} {covered} />
       {/key}
     {:catch}
       <p class="map-error">Terrain unavailable. Choose Map to see the route.</p>
@@ -632,15 +650,29 @@
             points={outlinePoints(line, b)}
           />
         {/each}
-        {#each reports as section}
+        {#each reports as section, i}
           {#each section.lines as line}
-            <polyline fill="none" stroke={dark ? '#a2f5d9' : '#075154'} stroke-width="6"
+            <polyline fill="none" stroke={reportColor(i)} stroke-width="6"
               stroke-linecap="round" stroke-linejoin="round" points={outlinePoints(line, b)} />
           {/each}
+        {/each}
+        {#each reportAnchors as anchor, i}
+          {@const [x, y] = outlinePoint(anchor, b)}
+          <circle cx={x} cy={y} r="11" fill={reportColor(i)} stroke="#152b31" stroke-width="2" />
+          <text x={x} y={y} dy=".34em" text-anchor="middle" font-size="13" font-weight="800" fill="#152b31">{i + 1}</text>
         {/each}
       </svg>
     {:else}<p class="map-error">Map unavailable. Search or browse the field guide.</p>{/if}
   {:else}
+    {#if painted}
+      {#each reportAnchors as anchor, i}
+        {@const label = position(anchor, frame)}
+        {#if pinInView(label, frame, sheet)}
+          <span class="section-number map-section-number" aria-hidden="true" style:left={label.x + 'px'}
+            style:top={label.y + 'px'} style:--section-color={reportColor(i)}>{i + 1}</span>
+        {/if}
+      {/each}
+    {/if}
     {#if zoom < 7.5 || !externalContent}
       {#each labels as label}
         <span

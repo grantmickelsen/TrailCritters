@@ -1,156 +1,20 @@
-# Trailcritters
+# TrailCritters
 
-A California trail map and wildlife field guide. The Svelte app reads immutable static files. Search and viewport ranking run in a worker. Sightings and recently opened guides stay in this browser.
+TrailCritters helps California hikers choose a trail, see what wildlife people have reported along it, and keep a personal life list.
 
-## Open the local preview
+[Open the live field guide](https://trailcritters.pages.dev/), then choose **See squirrel reports on Mist Trail**. The numbered map sections match the shared approach and the Mist Trail branch in the guide. You can also search for a trail, species, city, or ZIP code.
 
-On this Windows checkout, double-click **Start Trailcritters.cmd** when the preview is stopped. It prefers the bundled Node runtime because the older system installation cannot build Vite. The server listens only on localhost. A running preview is available at [localhost:4173](http://localhost:4173/).
+## Why I built it
 
-- [Sample field guide](http://localhost:4173/) uses mapped California trails and simulated wildlife reports. Try **Ridge Trail**, **Callipepla**, **Bobcat** and **Golden Canyon Trail**. Choose a trail from the species results to record a sighting. Try **Life list** to remove, undo, import or export sightings.
-- [California map](http://localhost:4173/?catalog=california) uses the earlier geometry-only trail catalog. The [statewide field guide](http://127.0.0.1:4174/) runs separately after staging the December production build and uses real wildlife records. Search for **Mist Trail** in Yosemite National Park. Open **About the data** for coverage, release metadata, credits and downloadable geometry. The statewide data is generated locally and excluded from Git.
+A park checklist tells me what lives in Yosemite. I wanted to know where to look on the hike I was actually taking. The Mist Trail and John Muir Trail share an approach, so grouping observations by named trail alone can hide where the reports came from.
 
-The field guide opens with all species reported on the trail. A star marks species that meet the guide's reporting threshold. **Reported nearby** below the trail list applies the same threshold to eligible off-trail observations from an area about six miles across around the trail midpoint. Visit counts describe reporting effort. A sighting you save also appears on that trail with your date.
+## How it uses Overture
 
-A release build registers the offline service worker. After opening a trail online, reload offline to see saved guides and the life list. Browser storage is specific to the origin, including port. Export the list before clearing site data.
+TrailCritters extracts Overture transportation segments and uses their source way IDs and geometry to check which stretches of a named trail can support section-level wildlife reports. The app publishes aggregate GBIF and iNaturalist visit counts on qualifying stretches. [Extraction and export scripts](tools/overture/) · [Methods and reproduction](reports/2026-12/overture/findings.md)
 
-Choose an animal in search to see its cutout head to a matching trail. Trail searches pick a random animal. Reduced motion skips the transition. Selecting a trail opens a rotatable relief model. Drag horizontally or use the arrow buttons, press the compass to reset, and choose **Map** to return to the surrounding area. On phones, collapse the guide for a larger model.
+## Trade-offs
 
-The model uses a sampled USGS 3DEP surface and ESA WorldCover 2021 land cover. Contour intervals are in feet. Vertical scale varies by trail for readability. The cutaway layers are illustrative, and the flag marks the first point of the stored geometry. The display limits vertical exaggeration where a high rim would hide the route. Missing terrain shows a flat route outline.
+- Section highlights qualify on **688 of 69,723 trails**. The whole-trail guide is the default. Historical visit counts reflect reporting effort.
+- The site ships static map and guide files, including compact trail bundles. Sightings stay in the browser, and opened guides can be used offline. The initial scope is California.
 
-LANDFIRE 2025 vegetation type, cover, and height guide the planted areas. Try Fern Canyon for redwoods or Hidden Valley for desert scrub. The sample terrain pack includes all three layers. After regenerating its terrain with `tools/dioramas.py`, run `python tools/vegetation.py` before building the site. Statewide trails load vegetation tiles from the site at approximately 85–110 m spacing. Rebuild those tiles with `python tools/vegetation.py --california` using the existing California boundary input. The browser caches recently used tiles locally.
-
-Open **Scene data** to see which inputs are available. NOAA-20 VIIRS imagery from NASA GIBS supplies eight-day greenness and a daily snow index where pixels are usable. Open-Meteo supplies modeled wind, gusts, precipitation, soil moisture, snow depth and cloud cover near the selected trail. Plants and water respond to the geographic wind direction as the camera rotates. Reduced motion freezes the scene. Seasonal colors and mapped cover keep the view available offline. Plant placement, rock material and snow distribution are artistic estimates.
-
-The sun follows the current time at the trail, updating each minute. The gold dot on the compass shows its bearing. Hover over the model for bearing and elevation. Slopes and ridge shadows use measured elevations within the cutout. The sky is compressed to fit the view, and direct light disappears below the horizon. The day and campfire themes change the palette independently of the sun.
-
-Try **Mist Trail** for the Merced River, **Rubicon Trail at Emerald Bay** for lake reflections and **Torrey Pines Beach Trail** for the ocean. Currents follow OpenStreetMap river and stream directions. The model skips channels tagged as intermittent, seasonal or underground. Shorelines use a finer WorldCover water mask where the elevation grid would blur the land-water boundary. Water motion is illustrative and does not report current discharge, tides or trail safety. Reduced motion keeps the water still.
-
-The 16 sample routes come from the California OpenStreetMap and USGS trail snapshot in `pipeline/sample_routes.json`. Search for **Emerald Bay Trail** to see the [Rubicon Trail](https://www.parks.ca.gov/?page_id=506) section from Eagle Point around the bay to the north shore. Lost Coast shows the Punta Gorda section. The 2D highlight, 3D model and distances use the same source lines, preserving branches and gaps. Ascent and difficulty may be unavailable for branched paths. Maps and terrain are approximate.
-
-## Development
-
-Use Node 22.13 or later (tested with Node 24), npm and Python 3.12. From the project root, run the following in PowerShell. The first line selects the bundled Node runtime on this machine.
-
-```powershell
-$env:Path = "$env:USERPROFILE\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin;$env:Path"
-npm.cmd ci
-npm.cmd run dev
-```
-
-The sample files ship with the code. To rebuild the sample and run the checks, use the following commands. The local Playwright configuration uses installed Chrome. CI uses Playwright Chromium.
-
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.lock
-.\.venv\Scripts\python.exe -m pipeline.build
-.\.venv\Scripts\python.exe -m unittest discover -s tests
-npm.cmd test
-npm.cmd run build
-npm.cmd run test:e2e
-npm.cmd run preview -- --port 4173
-```
-
-On other platforms, use the virtual environment's Python and the same npm scripts. The browser tests start a preview if needed. Run `node tools/lab.mjs` against a running preview for the 20-run Chrome lab. To test a fresh build, close older tabs on that origin so a waiting service worker can activate.
-
-## Data contract
-
-- [Release schema](public/schemas/release.json), [life list schema](public/schemas/life-list.json), [scoring rules](scoring.json) and [source audit](sources.md).
-- The December fixture produces 16 trails, 15 with records, 12 species, 540 distinct visits and 15 sparse pairs. Both Ridge Trails have 30 quail detections in 36 bird visits. Repeated photos do not change that count. One protected record and one ineligible checklist are excluded. Golden Canyon has 27 nearby visits.
-- Each immutable release contains metadata, alias and lookup indexes, search shards, trail cards, species profiles, ranked-list inputs, credits, downloadable geometry, relief and bounded PMTiles. Small species posting lists can share a file of up to 16 KiB. When the staged file count would exceed the site budget, the build groups the posting files into static archives of up to 8 MiB. Browsers fetch the compressed byte ranges they need. Builds verify hashes, versions, required references, asset limits and count consistency before switching the pointer. The sample test builds twice and compares release hashes.
-- Keep observation rows, individual observation links, observer identities, private joins, downloads, registries and credentials outside the public tree. About credits the source datasets and the GBIF download. See the [GBIF citation guidelines](https://www.gbif.org/citation-guidelines).
-
-## Local California build
-
-See [source audit](sources.md) for provenance and licensing. The private `.inputs` directory here contains one December 10 Geofabrik California PBF, 2024 Census 1:500,000 state and county archives as `state.zip` and `county.zip`, EPA Level III as `epa.zip`, and the USGS California transportation trail shapefile and sidecars as `usgs.zip`. The USGS archive should contain just the Trans_TrailSegment layer. Use a fresh directory for a different snapshot.
-
-```text
-python -m pipeline.baseline --cutoff 2026-12-01T00:00:00Z
-python -m pipeline.parks
-python -m pipeline.attributes --fetch
-python tools/dioramas.py --california
-```
-
-The first command creates a separate map preview. The next two extract named park boundaries and sample 3DEP and ESA WorldCover at 30 m spacing. The raster job uses several GB. It resumes partial downloads and records SHA-256 digests in `.inputs/rasters/checksums.json`. Run only one fetch at a time. If interrupted, repeat the attributes command. Use `--partial` without `--fetch` to sample only verified tiles and leave missing profiles unavailable. Add `--preview` to refresh an existing local `dist/data/baseline.json` after validation. The previous dataset stays readable.
-
-To refresh the sample geometry from the verified California preview, run `python -m tools.sample_routes`, then `python -m pipeline.build`, `python tools/dioramas.py` and `npm run build`. The extractor selects explicit trail IDs and endpoints. Review them when updating the source snapshot.
-
-The last command in the California build above builds compressed grids and downstream channel paths under `public/terrain/<release>` for the active California preview. Run it again after changing the release, then run `npm run build`. Without `--california`, the tool builds the current sample from the same verified tiles and the pinned December 10 California OSM extract, or the monthly release from its pinned DEM, cover mosaics and OSM extract. The sample pack is checked in. The larger statewide packs stay local. The browser fetches one pack on trail selection and caches recent packs for offline use.
-
-## Monthly production inputs
-
-The public repository is [grantmickelsen/TrailCritters](https://github.com/grantmickelsen/TrailCritters). The monthly workflow can register a DOI even while companion inputs are pending. A manual dispatch accepts an existing GBIF key and verifies its complete predicate and format. The December 2026 cutoff uses [GBIF download 10.15468/dl.3tj2zd](https://doi.org/10.15468/dl.3tj2zd).
-
-### Prepare the privacy companion
-
-The production pipeline uses iNaturalist's public Darwin Core archive, the feed iNaturalist supplies to GBIF. The December download is about 30 GB, with the compressed observation table read directly from the ZIP. The ingestion joins on the observation URL and uses the publisher's account login as the observer within that snapshot. It requires a clear withholding field and an explicit wild status in the publisher archive. The GBIF and publisher records must agree on location, licensing and taxon. The archive and joined observation records stay in `.inputs/`. [iNaturalist download options](https://www.inaturalist.org/pages/developers) · [Publisher's field definitions](https://github.com/inaturalist/inaturalist/blob/main/lib/darwin_core/occurrence.rb)
-
-Run `python -m pipeline.local --month 2026-12-01` for the local build. The command reuses the DOI-pinned GBIF archive, resumes the publisher download, and writes the private snapshot manifest. If you already have verified files from the iNaturalist export page, `--csv-companion` uses them instead. See `pipeline/identity.py` for its required fields.
-
-The publisher download uses one paced connection capped at 2 MiB/s. An HTTP 403 starts a cooldown of at least 30 minutes. HTTP 429 starts at five minutes. Both reduce the transfer rate, which gradually recovers after successful ranges. The downloader honors longer `Retry-After` values, persists the next retry time across restarts, and keeps partial archives keyed by the publisher's version. These pacing settings belong to TrailCritters.
-
-To reproduce a December ranking and calibration report with the verified California geometry, run:
-
-```text
-python -m pipeline.gbif --month 2026-12-01 --key 0015631-261203113834103
-python -m pipeline.review --job .inputs/gbif-2026-12-01.json --geometry public/data/terrain-f0884f0f76c2 --lists .inputs/nps-2026-12-11 --out reports/2026-12
-```
-
-The statewide frequency table counts distinct GBIF occurrences within each taxonomic group. The separate calibration checks current public iNaturalist evidence for every candidate assigned to the twelve selected trails, identifies visits by observer and local day, and uses a deterministic statewide comparison sample for the scoring prior. The NPS inventories describe the enclosing parks. An unmatched name can reflect checklist coverage or nomenclature. Production releases with the bulk companion also provide statewide observer-visit rankings in **About the data**.
-
-The scheduled workflow pins the public December trail geometry by SHA-256, refreshes the GBIF snapshot and NPS inventories, and publishes the aggregate reports to [GitHub Releases](https://github.com/grantmickelsen/TrailCritters/releases). Raw observations and observer identities stay in the private working directory. A production field-guide deployment additionally uses the private snapshot manifest and Cloudflare credentials.
-
-On this checkout, `python -m pipeline.local --month 2026-12-01 --spatial-only` verifies the existing spatial snapshot and builds two virtual mosaics over the original 79 raster tiles. After the full command writes the manifest, build with `python -m pipeline.build --source .inputs/2026-12/snapshot.json` and `python tools/dioramas.py --input .inputs/2026-12`.
-
-### Common animal names
-
-The statewide field guide indexes scientific names, English common names and alternate names together. Place the [iNaturalist taxonomy archive](https://www.inaturalist.org/pages/developers#datasets) at `.inputs/inaturalist-taxonomy.dwca.zip` before preparing a local snapshot, or checksum-pin that filename in the monthly manifest. Common names are added to exact species matches in the same animal class. Curated display names take precedence. An animal with no matched English name is searchable by its scientific name.
-
-The statewide guide uses 192-pixel WebP thumbnails in search results, species profiles, and trail cards. Each photo matches the accepted species in the pinned GBIF multimedia export and has a CC BY 4.0 or CC0 1.0 photo license. The species profile links to its creator credit, source image, and license. A group icon or existing species illustration covers records without a qualifying photo. Transitions use black-and-white tiles chosen from the species taxonomy, with a trail tile for direct trail searches.
-
-Run `python -m tools.wildlife_media --help` to acquire a refresh from a compiled statewide release and its pinned occurrence, identity, and GBIF archive inputs. `python -m tools.release_thumbnails --help` packages the photos as `wildlife-media.zip` and prepares a new data and terrain release for staging. To carry the photos into a monthly build, add that ZIP and its checksum to the private snapshot manifest. The builder rechecks the bundle and attaches only photos whose species ID and scientific name still match. Source photos and acquisition data stay outside the deployed site.
-
-To add names to an existing local release without rerunning the wildlife build, run `python -m tools.enrich_names PATH_TO_RELEASE --taxonomy .inputs/inaturalist-taxonomy.dwca.zip --out .work/production-data`. Stage the enriched release with its matching terrain directory and regenerate the browser search index with `npm run build`.
-
-### Overture wildlife sections
-
-The build uses Overture’s transportation provenance to check named trail geometry and group eligible wildlife reports into coarse sections. A species detail on a trail offers **Show reports on map** where the section has enough independent evidence. The map shades qualifying stretches by recorded visits. The section files contain trail geometry and aggregate counts. The whole-trail guide remains available for every trail.
-
-The private `.inputs/overture-trail-spans.parquet` produced by `python -m tools.overture.export` is reusable across wildlife updates. The local snapshot command pins it if present. If the manifest was prepared without it, append `--overture .inputs/overture-trail-spans.parquet` to the release build command. A monthly manifest may instead pin the same filename under `inputs` and supply its location under `downloads`. To refresh the Overture pin, extract the new regional sources, export a fresh span file, and check length coverage and the Yosemite fork using the [investigation commands](reports/2026-12/overture/findings.md#reproduce-locally).
-
-The local review preview uses the December comparison’s verified records. Run from PowerShell with the project Python and Node runtimes.
-
-```powershell
-.\.venv\Scripts\python.exe -m tools.overture.export
-.\.venv\Scripts\python.exe -m tools.overture.evidence
-.\.venv\Scripts\python.exe -m tools.overture.preview_release
-$env:TRAILCRITTERS_OVERTURE_PREVIEW = '1'
-npm.cmd run build
-Remove-Item Env:TRAILCRITTERS_OVERTURE_PREVIEW
-```
-
-Open the [local Overture preview](http://localhost:4173/?catalog=overture), select **Mist Trail**, then choose **California ground squirrel** and **Show reports on map**. The preview build uses an opt-in switch and the staging validator rejects the review-only release. Production loads section shards on demand from the same static Pages release. The existing staging check caps the complete site at 18,000 files and 24 MiB per file, below the Cloudflare Pages Free limits. [Pages limits](https://developers.cloudflare.com/pages/platform/limits/)
-
-On this Windows checkout, `python -m pipeline.gbif` can read the Trailcritters entry in Windows Credential Manager through Git for Windows. The download command uses `GBIF_USER` and `GBIF_PASSWORD` when both are set, which is how GitHub Actions supplies credentials. An existing download can resume from its saved job key without the password.
-
-The scheduled workflow runs at 06:17 UTC on day one or by manual dispatch. It requires a public GitHub repository and uses only static Cloudflare Pages hosting. No accounts, billing changes or deployment are created by the local build.
-
-1. Set the CI secret `SNAPSHOT_MANIFEST` to an HTTPS JSON URL, optionally containing `{month}` for YYYY-MM. Provide `cutoff` at month start in UTC, `sources` with dated citations, `inputs` mapping filenames to SHA-256, and `downloads` mapping filenames to HTTPS locations. Supply `firstRelease: true` only on the first run. Later builds pin the previously promoted `registry.json` and can restore it from cache or a durable snapshot URL. Preserve `next-registry.json` with the approved build. Optional `taxonRedirects` maps older species IDs to accepted IDs.
-2. Include the spatial files above, `parks.gpkg` with a name field, and geographic or projected statewide elevation and cover mosaics. Pin any raster sidecars. The workflow builds the identity companion from the public archive. If using an existing audited `identity.parquet`, pin it in the manifest and keep it private.
-3. The pipeline derives a taxonomy from the accepted GBIF species IDs. The optional iNaturalist taxonomy archive supplies English animal names and aliases. An optional `taxa.json` can supply curated display names, descriptions and independently licensed media. Profiles and habitat counts are calculated during the build. The sample species shard illustrates the browser fields. The audited eBird archive is excluded for missing point uncertainty.
-4. Configure `GBIF_USER` and `GBIF_PASSWORD` as secrets. Run `python -m pipeline.monthly` with the same environment in a clean workspace. A saved monthly job key enables polling across attempts. For an already pinned snapshot, repeat `python -m pipeline.build --source .inputs/snapshot.json`. Confirm identical hashes and inspect coverage and exclusions before accepting a build. Production staging must contain just the complete release and current pointer.
-5. Run `python tools/stage.py` on the staged build. Sample, incomplete, extra and over-budget releases fail closed. Verify runner time, disk and artifact storage, current provider quotas and free-only account settings. Review five leading species on each of 12 trails across the specified regions, record discrepancies and verify field usability on real phones. Leave the last successful deploy in place on any failure.
-6. The workflow requires `FREE_ONLY_CONFIRMED=yes`, `REVIEWED_RELEASE` equal to the validated release ID, and `PAGES_PROJECT`. Keep the scoped `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in CI secrets. It tests a preview shell, release and actual byte ranges before sending the same files to the production branch. Retain the last known-good Pages deployment and rehearse rollback before launch.
-
-## Verification scope
-
-The December [statewide occurrence rankings](reports/2026-12/statewide-species.csv) use 4,383,210 qualifying occurrences from the 8,475,996-record GBIF download. In the [twelve-trail comparison](reports/2026-12/summary.md), 14,441 of 14,447 candidates across the focal trails and statewide comparison sample passed independent iNaturalist checks. Four failed the privacy check, one failed the research-grade or wild-status check, and one had a different taxon. The [park inventory review](reports/2026-12/inventory-review.md) documents the matches and gaps.
-
-The earlier local California catalog has 69,708 named trail entries and nine map archives. The December production catalog has 69,723 entries and 35,307 whole-trail wildlife guides. The [Overture findings](reports/2026-12/overture/findings.md) give the separately measured geometry and wildlife section coverage, hosting asset checks and local reproduction commands.
-
-The [December browser and performance checks](reports/2026-12/performance.md) cover mobile touch, cold statewide search and movement timing. The measurements below describe earlier preview builds.
-
-An initial 20-run lab on sample build `sample-2026-12-b7cfba10adb8` used Chrome 158.0.8127.108 on Windows, an empty context settled for 1.6 seconds before each navigation, disabled service workers, 4× CPU slowdown, 9/1.5 Mbps and 150 ms latency. The first visible locally rendered California map and trail overview took 1,033 ms p75 at 1280 × 800 and 1,028 ms at 390 × 844. Warm suggestions took 30 and 33 ms. Warm trail cards took 49 and 52 ms. These measurements exclude browser startup. The overview precedes detailed vector tiles. The phone-size run is desktop emulation. A full-scale performance signoff still needs cold shard measurements, dense urban pan and frame traces, weather latency, mobile Chrome and Safari.
-
-On the final sample release `sample-2026-12-d2259fd157ba`, the application and worker together measured about 59 KB gzip. MapLibre added about 285 KB separately. The local dual-catalog preview contained 945 files totalling 456,616,599 bytes, with a largest file of 3,912,768 bytes. The local server returned HTTP 206 with exactly 127 bytes for a 0–126 request. The [California preview report](reports/california-preview.json) records source checksums and partial terrain coverage at validation time. The background job writes progress to `.work/terrain.log` and errors to `.work/terrain.err`.
-
-Run `node tools/movement-lab.mjs` with the preview running. The test uses the same throttling, a warm statewide California Quail query, reduced motion, 20 short pans and a five-second pan with simultaneous list scroll. The [desktop trace](reports/movement-1280.json) and [phone-width trace](reports/movement-390.json) show move-end to the next ranked list at 44 and 56 ms p75 respectively, with zero forecast requests. The frame-rate target remains open. Chrome with software WebGL delivered 158 and 159 frames in five seconds. Respectively 100% and 99.4% of the sampled intervals exceeded 16.7 ms. Even an empty page in this environment averaged under 50 fps. Repeat on real 60 Hz hardware before release.
+Run `npm ci` and `npm run dev` with Node 22.13+ to open the included sample locally. [Development and production builds](DEVELOPMENT.md) · [Data sources and licenses](sources.md)

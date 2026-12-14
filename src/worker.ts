@@ -1,5 +1,8 @@
 import { json, manifest } from './data'
+import type { Manifest } from './data'
 import { postingBytes } from './posting-bytes'
+import { nearbyGroups, placeQuery, placeSearchPath } from './place-search'
+import type { PlaceIndex } from './place-search'
 import { searchBucket } from './search-bucket'
 import { center, distance, fold, fresh, intersects, overlaps, score } from './model'
 import type { Box, Hit, Meta, Posting, Species, Weather } from './model'
@@ -16,7 +19,41 @@ type Job = {
 }
 let latestSearch = 0
 type PostingShard = Posting[] | Record<string, Posting[]>
+type PostingRef = Manifest['postings'][string][number]
 const postingCache = new Map<string, Promise<PostingShard>>()
+const placeIndexes = new Map<string, Promise<PlaceIndex>>()
+let placeKeys: Promise<Set<string>> | undefined
+
+async function placeAsset<T>(name: string): Promise<T> {
+  const response = await fetch(placeSearchPath + name + '.bin')
+  if (!response.ok || !response.body) throw Error('Place index unavailable')
+  return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json()
+}
+
+function loadPlaceKeys() {
+  return placeKeys ??= placeAsset<string[]>('places').then(keys => new Set(keys)).catch((error) => {
+    placeKeys = undefined
+    throw error
+  })
+}
+
+function loadPlaceIndex(release: string) {
+  let index = placeIndexes.get(release)
+  if (!index) {
+    index = placeAsset<PlaceIndex>(release).catch((error) => {
+      placeIndexes.delete(release)
+      throw error
+    })
+    placeIndexes.set(release, index)
+  }
+  return index
+}
+
+async function searchPlaces(query: string, release: string) {
+  const place = placeQuery(query)
+  if (!place || !(await loadPlaceKeys()).has(place)) return []
+  return nearbyGroups(await loadPlaceIndex(release), place)
+}
 
 function packedPosting(url: string, [offset, length]: [number, number]) {
   const key = `${url}:${offset}:${length}`
@@ -32,24 +69,43 @@ function packedPosting(url: string, [offset, length]: [number, number]) {
   return postingCache.get(key)!
 }
 
+const contains = (view: Box, bounds: Box) =>
+  view[0] <= bounds[0] && view[1] <= bounds[1] && view[2] >= bounds[2] && view[3] >= bounds[3]
+
 async function run(job: Job) {
   const { meta, view, query, species, now, weather } = job
   const base = new URL('/data/' + meta.release + '/', self.location.origin)
   const get = <T>(name: string) => json<T>(new URL(name, base).href)
   const origin = center(view)
+  async function postingRows(id: string, shard: PostingRef) {
+    const file = await (shard.range
+      ? packedPosting(new URL(shard.path, base).href, shard.range)
+      : get<PostingShard>(shard.path))
+    return Array.isArray(file) ? file : (file[id] ?? [])
+  }
   async function postings(id: string, all = false) {
     const index = await manifest(meta)
     const shards = (index.postings[id] ?? []).filter((s) => all || overlaps(view, s.bounds))
-    const files = await Promise.all(shards.map((s) => s.range
-      ? packedPosting(new URL(s.path, base).href, s.range)
-      : get<PostingShard>(s.path)))
-    const rows = files.flatMap((file) => Array.isArray(file) ? file : (file[id] ?? []))
+    const rows = (await Promise.all(shards.map(s => postingRows(id, s)))).flat()
     return [...new Map(rows.map((t) => [t.id, t])).values()].filter((t) => all || intersects(t, view))
   }
-  if (query !== undefined) {
-    const q = fold(query)
+  async function hasVisibleTrail(item: Hit) {
+    // Each area encloses at least one complete trail. A partial overlap still
+    // needs a geometry check, since those areas are rounded to whole degrees.
+    if (item.areas.some(area => contains(view, area))) return true
+    if (!item.areas.some(area => overlaps(view, area))) return false
+    const index = await manifest(meta)
+    if (latestSearch !== job.token) return false
+    const shards = (index.postings[item.id] ?? []).filter(shard => overlaps(view, shard.bounds))
+    if (shards.some(shard => contains(view, shard.bounds))) return true
+    const matches = await Promise.all(shards.map(async shard => {
+      const rows = await postingRows(item.id, shard)
+      return latestSearch === job.token && rows.some(row => intersects(row, view))
+    }))
+    return matches.some(Boolean)
+  }
+  async function textSearch(q: string): Promise<Hit[]> {
     if (!q) return []
-    latestSearch = job.token
     if (meta.searchLookup && q.length < 3) {
       await new Promise(resolve => setTimeout(resolve, 150))
       if (latestSearch !== job.token) return []
@@ -108,17 +164,22 @@ async function run(job: Job) {
     for (const candidate of wildlife) {
       if (latestSearch !== job.token) return []
       if (top.length >= 5 && candidate.tier > top[4].tier) break
-      if (
-        candidate.item.areas.some((b) => overlaps(view, b)) &&
-        (await postings(candidate.item.id).catch(() => [])).length
-      )
-        candidate.priority = 0
+      if (await hasVisibleTrail(candidate.item).catch(() => false)) candidate.priority = 0
       top.push(candidate)
       top.sort(sort)
       if (top.length > 5) top.pop()
       if (top.length === 5 && top[4].priority === 0) break
     }
     return [...trails, ...top].map((x) => x.item)
+  }
+  if (query !== undefined) {
+    latestSearch = job.token
+    const [hits, nearby] = await Promise.all([
+      textSearch(fold(query)),
+      searchPlaces(query, meta.release).catch(() => undefined),
+    ])
+    const nearbyIds = new Set(nearby?.flatMap(group => group.trails.map(trail => trail.id)))
+    return { hits: hits.filter(hit => hit.kind !== 'trail' || !nearbyIds.has(hit.id)), nearby }
   }
   if (!species) return []
   const index = await manifest(meta)

@@ -1,5 +1,32 @@
 import { test, expect } from '@playwright/test'
 
+for (const unavailable of [false, true]) {
+  test('cold trail guide ' + (unavailable ? 'recovers from a missing bundle' : 'uses its compact bundle'), async ({ page }) => {
+    const shards: string[] = []
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname
+      if (/\/data\/[^/]+\/(?:trail|species)-\d+\.json$/.test(path)) shards.push(path)
+    })
+    await page.route('https://**', (route) => route.abort())
+    await page.route('**/trail-guides-v1/**/guides-*.bin', route =>
+      unavailable ? route.fulfill({ status: 404 }) : route.continue())
+    await page.goto('/')
+    await page.getByPlaceholder('Trails, species, cities or ZIPs').fill('Golden Canyon')
+    const bundle = page.waitForResponse(response => response.url().includes('/trail-guides-v1/')
+      && response.url().endsWith('.bin'))
+    await page.locator('.results button').first().click()
+    expect((await bundle).status()).toBe(unavailable ? 404 : 200)
+    await expect(page.getByRole('heading', { name: 'Golden Canyon Trail', level: 1 })).toBeVisible()
+    await expect(page.getByText('No eligible wildlife records yet.')).toBeVisible()
+    const nearby = page.getByRole('region', { name: 'Reported nearby' })
+    await nearby.getByRole('button', { name: /Bobcat/ }).click()
+    await expect(page.getByText('Reported near Golden Canyon Trail')).toBeVisible()
+    await expect(page.locator('.bars div')).toHaveCount(12)
+    if (unavailable) expect(shards.length).toBeGreaterThan(0)
+    else expect(shards).toEqual([])
+  })
+}
+
 for (const width of [1280, 390])
   test('field guide and sightings at ' + width, async ({ page, context }) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 800 })
@@ -11,7 +38,7 @@ for (const width of [1280, 390])
       return r.fulfill({ status: 429 })
     })
     await page.goto('/')
-    const search = page.getByPlaceholder('Search trails or species')
+    const search = page.getByPlaceholder('Trails, species, cities or ZIPs')
     await search.fill('   ríDGE ')
     await expect(page.locator('.results button')).toHaveCount(2)
     await search.fill('Callipepla')
@@ -86,7 +113,7 @@ test('a saved trail opens offline even when the cached catalog pointer is missin
     if (!navigator.serviceWorker.controller)
       await new Promise<void>((resolve) => navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), { once: true }))
   })
-  const search = page.getByRole('textbox', { name: 'Search trails or species' })
+  const search = page.getByRole('textbox', { name: 'Search trails, species, cities or ZIPs' })
   await search.fill('Mist Trail')
   await page.locator('.results button').first().click()
   await expect(page.locator('.legend')).toContainText('ft contours')
@@ -116,7 +143,7 @@ test('out-of-view recovery with no forecast calls', async ({ page }) => {
     if (req.url().includes('open-meteo')) requests++
   })
   await page.goto('/')
-  await page.getByPlaceholder('Search trails or species').fill('bobcat')
+  await page.getByPlaceholder('Trails, species, cities or ZIPs').fill('bobcat')
   await page.locator('.results button').first().click()
   await expect(page.locator('.ranked')).toHaveCount(1)
   await page.mouse.move(760, 400)
@@ -147,7 +174,7 @@ test('cards remain usable with images, basemap, and device storage blocked', asy
       : route.continue()
   })
   await page.goto('/')
-  await page.getByPlaceholder('Search trails or species').fill('Mist Trail')
+  await page.getByPlaceholder('Trails, species, cities or ZIPs').fill('Mist Trail')
   await page.keyboard.press('ArrowDown')
   await page.locator('.results button').first().click()
   await page.locator('.animal').first().click()
