@@ -1,4 +1,5 @@
 import { json, manifest } from './data'
+import { postingBytes } from './posting-bytes'
 import { searchBucket } from './search-bucket'
 import { center, distance, fold, fresh, intersects, overlaps, score } from './model'
 import type { Box, Hit, Meta, Posting, Species, Weather } from './model'
@@ -21,11 +22,7 @@ function packedPosting(url: string, [offset, length]: [number, number]) {
   const key = `${url}:${offset}:${length}`
   if (!postingCache.has(key)) {
     const task = (async () => {
-      const response = await fetch(url, { headers: { Range: `bytes=${offset}-${offset + length - 1}` } })
-      if (!response.ok) throw Error('Posting download failed')
-      const data = await response.arrayBuffer()
-      const bytes = response.status === 206 ? data : data.slice(offset, offset + length)
-      if (bytes.byteLength !== length) throw Error('Incomplete posting range')
+      const bytes = await postingBytes(url, offset, length)
       const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
       return (await new Response(stream).json()) as PostingShard
     })().catch((error) => { postingCache.delete(key); throw error })
@@ -105,6 +102,7 @@ async function run(job: Job) {
         if (trails.length > 5) trails.pop()
       }
     }
+    if (wildlife.length < 2) return [...trails, ...wildlife].map(({ item }) => item)
     wildlife.sort(sort)
     const top: Match[] = []
     for (const candidate of wildlife) {

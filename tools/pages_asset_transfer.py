@@ -95,6 +95,28 @@ def restore(archive_dir, site, expected_hash):
         raise ValueError("Restored site differs from the reviewed release")
 
 
+def ui_path(name):
+    return name in {"index.html", "sw.js"} or re.fullmatch(r"assets/[A-Za-z0-9][A-Za-z0-9_.-]*", name)
+
+
+def patch(site, archive, expected_hash):
+    if sha(archive) != expected_hash:
+        raise ValueError("Frontend patch checksum mismatch")
+    with ZipFile(archive) as update:
+        removals = json.loads(update.read("remove.json"))
+        files = [entry for entry in update.infolist() if entry.filename != "remove.json"]
+        if (not isinstance(removals, list) or any(not ui_path(name) for name in removals)
+                or not files or any(not ui_path(entry.filename) or entry.file_size > MAX_FILE for entry in files)
+                or len(set(update.namelist())) != len(update.namelist())):
+            raise ValueError("Unexpected content in frontend patch")
+        for name in removals:
+            (site / name).unlink()
+        for entry in files:
+            with update.open(entry) as reader, (site / entry.filename).open("wb") as writer:
+                copyfileobj(reader, writer, length=1024**2)
+        print(f"Verified and applied {len(files)} new frontend files", flush=True)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
@@ -104,8 +126,14 @@ if __name__ == "__main__":
         command.add_argument("--archives", type=Path, required=True)
         if action == "restore":
             command.add_argument("--manifest-sha", required=True)
+    patch_command = commands.add_parser("patch")
+    patch_command.add_argument("--site", type=Path, required=True)
+    patch_command.add_argument("--archive", type=Path, required=True)
+    patch_command.add_argument("--patch-sha", required=True)
     args = parser.parse_args()
     if args.action == "pack":
         pack(args.site, args.archives)
-    else:
+    elif args.action == "restore":
         restore(args.archives, args.site, args.manifest_sha)
+    else:
+        patch(args.site, args.archive, args.patch_sha)

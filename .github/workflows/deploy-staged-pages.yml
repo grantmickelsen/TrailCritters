@@ -49,6 +49,8 @@ jobs:
           tag=$(jq -er '.draft' .github/staged-pages.json)
           hash=$(jq -er '.manifestSha' .github/staged-pages.json)
           expected=$(jq -er '.archiveCount + 1' .github/staged-pages.json)
+          patch=$(jq -r '.patchSha // empty' .github/staged-pages.json)
+          if [[ -n "$patch" ]]; then expected=$((expected + 1)); fi
           test "$(gh release view "$tag" --json isDraft --jq '.isDraft')" = true
           for attempt in {1..120}; do
             complete=$(gh release view "$tag" --json assets --jq '[.assets[] | select(.state=="uploaded")] | length')
@@ -62,6 +64,10 @@ jobs:
           mkdir "$RUNNER_TEMP/pages-transfer"
           gh release download "$tag" --pattern 'site-*.zip' --pattern site-transfer.json --dir "$RUNNER_TEMP/pages-transfer"
           python tools/pages_asset_transfer.py restore --archives "$RUNNER_TEMP/pages-transfer" --site "$RUNNER_TEMP/pages-site" --manifest-sha "$hash"
+          if [[ -n "$patch" ]]; then
+            gh release download "$tag" --pattern search-speed.zip --dir "$RUNNER_TEMP/pages-transfer"
+            python tools/pages_asset_transfer.py patch --site "$RUNNER_TEMP/pages-site" --archive "$RUNNER_TEMP/pages-transfer/search-speed.zip" --patch-sha "$patch"
+          fi
           test "$(jq -er '.release' "$RUNNER_TEMP/pages-site/data/current.json")" = "$REVIEWED_RELEASE"
       - name: Check the deployment file and release budgets
         run: |
