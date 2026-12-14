@@ -142,8 +142,10 @@ def catalog(ways, routes, usgs, boundary, *, nodes=None, connectors=None, source
 def reconcile(rows, prior):
     owners = defaultdict(list)
     sources = {}
+    names = []
     for i, row in enumerate(rows):
         sources[row["id"]] = i
+        names.append({fold(name) for name in [row["name"], *row.get("aliases", ())]})
         for key in set(row["members"]) | {row["id"]}:
             owners[key].append(i)
     claims = defaultdict(list)
@@ -161,7 +163,9 @@ def reconcile(rows, prior):
         if shared:
             # A signed route can share all its ways with another named trail.
             # Keep its public link with the relation while that relation exists.
-            winner = sources[old["source"]] if official else min(shared, key=lambda i: (-shared[i], rows[i]["id"]))
+            old_name = fold(old["name"])
+            winner = sources[old["source"]] if official else min(
+                shared, key=lambda i: (old_name not in names[i], -shared[i], rows[i]["id"]))
             claims[winner].append((-shared[winner], old_id))
         else:
             retired[old_id] = old["name"]

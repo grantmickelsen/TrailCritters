@@ -29,6 +29,17 @@ class RoutePilotTest(unittest.TestCase):
         self.assertEqual(rows[1]["id"], "usgs-2")
         self.assertEqual(versions["redirects"]["osm-w-1"], relation)
 
+    def test_a_named_trail_keeps_its_link_when_a_shared_route_has_more_matching_mileage(self):
+        rows = [
+            dict(id="osm-w-1", name="Lands End Trail", members={"osm-w-1": 40}),
+            dict(id="osm-r-2", name="Crosstown Trail", members={"osm-w-1": 40, "usgs-1": 100}),
+        ]
+        prior = {"active": {"osm-w-1": dict(source="osm-w-1", name="Lands End Trail",
+                                            members={"osm-w-1": 40, "usgs-1": 100})}}
+        reconcile(rows, prior)
+        self.assertEqual(rows[0]["id"], "osm-w-1")
+        self.assertEqual(rows[1]["id"], "osm-r-2")
+
     def test_shared_coordinates_do_not_join_separate_osm_nodes_or_different_titles(self):
         a = LineString([(0, 0), (30, 0)])
         b = LineString([(30, 0), (60, 0)])
