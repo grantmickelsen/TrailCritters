@@ -65,14 +65,16 @@ jobs:
           test "$(jq -er '.release' "$RUNNER_TEMP/pages-snapshot/data/current.json")" = "$REVIEWED_RELEASE"
           find "$RUNNER_TEMP/pages-transfer" -maxdepth 1 -type f -delete
       - name: Restore the verified species posting archives
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           snapshot="$RUNNER_TEMP/pages-snapshot"
           if [[ ! -f "$snapshot/posting-transfer.bin" ]]; then exit 0; fi
           if [[ "$(python -c 'import zlib; print(zlib.ZLIB_RUNTIME_VERSION)')" != 1.3.2 ]]; then
+            tag=$(jq -er '.draft' .github/staged-pages.json)
+            gh release download "$tag" --pattern posting-zlib.tar.gz --dir "$RUNNER_TEMP"
             cd "$RUNNER_TEMP"
-            curl --fail --silent --show-error --location --retry 3 --max-time 90 \
-              https://zlib.net/fossils/zlib-1.3.2.tar.gz --output posting-zlib.tar.gz
             echo 'bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16  posting-zlib.tar.gz' | sha256sum --check
             tar -xzf posting-zlib.tar.gz
             cd zlib-1.3.2
