@@ -58,11 +58,26 @@ def admit(row, cutoff, taxa):
 
 @lru_cache(maxsize=50000)
 def sun(day, anchor):
-    from suncalc import get_times
+    # Use SunCalc's same horizon calculation without constructing pandas
+    # timestamps for four solar events on each cache miss.
+    from suncalc import suncalc
     noon = datetime.combine(day, datetime.min.time(), tzinfo=LA) + timedelta(hours=12)
-    times = get_times(noon.astimezone(timezone.utc).replace(tzinfo=None), *anchor,
-                      times=((-0.833, "sunrise", "sunset"),))
-    return [times[k].to_pydatetime(warn=False).replace(tzinfo=timezone.utc) for k in ("sunrise", "sunset")]
+    west, latitude = -anchor[0] * suncalc.rad, anchor[1] * suncalc.rad
+    days = suncalc.to_days(noon.astimezone(timezone.utc).replace(tzinfo=None))
+    cycle = suncalc.julian_cycle(days, west)
+    transit = suncalc.approx_transit(0, west, cycle)
+    anomaly = suncalc.solar_mean_anomaly(transit)
+    longitude = suncalc.ecliptic_longitude(anomaly)
+    midday = suncalc.solar_transit_j(transit, anomaly, longitude)
+    setting = suncalc.get_set_j(-0.833 * suncalc.rad, west, latitude, suncalc.declination(longitude, 0),
+                              cycle, anomaly, longitude)
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    times = []
+    for event in (midday - (setting - midday), setting):
+        milliseconds = (event + 0.5 - suncalc.J1970) * suncalc.dayMs
+        whole = int(milliseconds)
+        times.append(epoch + timedelta(microseconds=whole * 1000 + int((milliseconds - whole) * 1000)))
+    return times
 
 
 def band(when, anchor):
@@ -134,13 +149,22 @@ class NearbyEvidence:
 
 
 def aggregate(trails, taxa, records, cutoff, habitat=lambda point: None, statewide=None, sections=None,
-              nearby=None):
+              nearby=None, habitat_batch=None):
     index = TrailIndex(trails)
     nearby_evidence = NearbyEvidence(trails) if nearby is not None else None
     seen, counts, excluded, coverage = set(), Counter(), Counter(), Counter()
     by_trail, latest = defaultdict(set), {}
     bins = defaultdict(Counter)
     stats = defaultdict(set)
+    habitat_points, habitat_species = [], []
+
+    def flush_habitats():
+        for sid, cover in zip(habitat_species, habitat_batch(habitat_points), strict=True):
+            if cover:
+                taxa[sid]["habitats"][cover] += 1
+        habitat_points.clear()
+        habitat_species.clear()
+
     for t in taxa.values():
         t.update(profiles={}, habitats=Counter())
     for processed, obs in enumerate(records, start=1):
@@ -175,8 +199,12 @@ def aggregate(trails, taxa, records, cutoff, habitat=lambda point: None, statewi
         if sections is not None and source == "iNaturalist":
             sections.record(tid, sid, group, visit[2], point, float(obs.get("section_accuracy", obs["accuracy"])))
         by_trail[tid].add(sid)
-        cover = habitat(point)
-        if cover:
+        if habitat_batch:
+            habitat_points.append((point.x, point.y))
+            habitat_species.append(sid)
+            if len(habitat_points) == 32768:
+                flush_habitats()
+        elif cover := habitat(point):
             taxa[sid]["habitats"][cover] += 1
         if (source == "iNaturalist" and cutoff.date()-timedelta(days=RULES["recentDays"]) <= day < cutoff.date()
                 and ((tid,sid) not in latest or day > latest[tid,sid])):
@@ -197,6 +225,8 @@ def aggregate(trails, taxa, records, cutoff, habitat=lambda point: None, statewi
                         seen.add((visit,label,kind,slot))
                         for area in (region, "*"):
                             bins[area,label,kind][slot] += 1
+    if habitat_points:
+        flush_habitats()
     ranked = defaultdict(list)
     for trail in trails:
         tid, region = trail["id"], trail["region"]

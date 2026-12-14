@@ -325,7 +325,9 @@ def build(output=Path("public/data"), source=None, overture=None):
         if source:
             from .sources import inputs, mosaic_path
             from .trail_sections import INPUT, SectionEvidence, load
-            trails,taxa,records,habitat,meta,aliases = inputs(source)
+            trails,taxa,records,cover,meta,aliases = inputs(source)
+            habitat = cover.cover
+            habitat_batch = cover.covers
             if overture is None and INPUT in meta["inputs"]:
                 overture = source.parent / INPUT
             if overture is not None:
@@ -339,6 +341,7 @@ def build(output=Path("public/data"), source=None, overture=None):
                 raise ValueError("Overture sections require a real wildlife source")
             trails,taxa,records = sample()
             habitat = lambda point:"Tree cover"
+            habitat_batch = None
             meta = dict(sample=True,cutoff="2026-12-01T00:00:00Z",
                         sources={"Wildlife":"Simulated sightings", "Trails":"OpenStreetMap and USGS National Digital Trails",
                                  "California snapshot":json.loads(ROUTES.read_bytes())["release"]},
@@ -353,7 +356,7 @@ def build(output=Path("public/data"), source=None, overture=None):
         statewide = [] if source else None
         nearby = {}
         coverage, exclusions = aggregate(trails,taxa,records,datetime.fromisoformat(meta["cutoff"]),
-                                                   habitat,statewide,section_evidence,nearby)
+                                         habitat,statewide,section_evidence,nearby,habitat_batch)
         coverage["nearbyAreas"] = len(nearby)
         if statewide is not None:
             meta["statewideRankings"] = "statewide-rankings.json"

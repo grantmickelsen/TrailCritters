@@ -2,7 +2,7 @@ import gzip
 import json
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -10,7 +10,7 @@ from shapely.geometry import LineString, Point, box
 
 from pipeline.build import build, encode, posting_index, prepare, species_terms
 from pipeline.common_names import add_common_names
-from pipeline.evidence import aggregate, admit, EBIRD, profile, richness, RULES
+from pipeline.evidence import aggregate, admit, EBIRD, LA, profile, richness, RULES, sun
 from pipeline.geometry import ascent, catalog, project, reconcile, TrailIndex, walkable
 from pipeline.posting_packs import pack_postings
 from pipeline.sample import sample
@@ -18,6 +18,18 @@ from tools.bundle_postings import bundle
 
 
 class Contract(unittest.TestCase):
+    def test_sunrise_and_sunset_match_suncalc(self):
+        from suncalc import get_times
+
+        for day in (date(2026, 3, 8), date(2026, 6, 21), date(2026, 11, 1), date(2026, 12, 21)):
+            noon = datetime.combine(day, time.min, tzinfo=LA) + timedelta(hours=12)
+            for anchor in ((-124.0, 41.4), (-119.7, 36.7), (-114.8, 33.3)):
+                events = get_times(noon.astimezone(timezone.utc).replace(tzinfo=None), *anchor,
+                                   times=((-0.833, "sunrise", "sunset"),))
+                expected = [events[key].to_pydatetime(warn=False).replace(tzinfo=timezone.utc)
+                            for key in ("sunrise", "sunset")]
+                self.assertEqual(sun(day, anchor), expected)
+
     def test_common_animal_names_keep_scientific_search_and_curated_preferences(self):
         squirrel = dict(group='Mammals', name='Otospermophilus beecheyi', scientific='Otospermophilus beecheyi', aliases=[])
         jay = dict(group='Birds', name='My curated jay', scientific='Cyanocitta stelleri', aliases=['Mountain jay'])

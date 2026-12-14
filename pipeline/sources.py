@@ -46,6 +46,9 @@ class Raster:
     def cover(self,point):
         return COVER.get(next(self.read([point])))
 
+    def covers(self, points):
+        return [COVER.get(value) for value in self.read_many(np.asarray(points))]
+
     def read_many(self, points):
         from .terrain import read_blocks
         coords = np.column_stack(self.convert(*points.T))
@@ -218,4 +221,4 @@ def inputs(manifest):
     meta = {key:config[key] for key in ("inputs","cutoff","dois","query","sources")}
     if NAME_INPUT in config["inputs"]:
         meta["sources"][NAME_SOURCE] = add_common_names(taxa, root/NAME_INPUT)
-    return rows,taxa,observations(root),cover.cover,dict(meta,sample=False),aliases
+    return rows,taxa,observations(root),cover,dict(meta,sample=False),aliases
