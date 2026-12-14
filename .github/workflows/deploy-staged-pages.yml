@@ -110,6 +110,7 @@ jobs:
           }
           wait_for_live_asset /data/current.json data/current.json
           wait_for_live_asset / index.html
+          wait_for_live_asset /sw.js sw.js
           wait_for_live_asset /place-trails-v1/places.bin place-trails-v1/places.bin
           wait_for_live_asset "/place-trails-v1/$REVIEWED_RELEASE.bin" "place-trails-v1/$REVIEWED_RELEASE.bin"
           guides=$(jq -r '.trailGuides // empty' "$RUNNER_TEMP/pages-site/data/current.json")

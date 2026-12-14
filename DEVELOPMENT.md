@@ -50,7 +50,7 @@ npm.cmd run test:e2e
 npm.cmd run preview -- --port 4173
 ```
 
-On other platforms, use the virtual environment's Python and the same npm scripts. The browser tests start a preview if needed. Run `node tools/lab.mjs` against a running preview for the 20-run Chrome lab. To test a fresh build, close older tabs on that origin so a waiting service worker can activate.
+On other platforms, use the virtual environment's Python and the same npm scripts. The browser tests start a preview if needed. Run `node tools/lab.mjs` against a running preview for the 20-run Chrome lab. Reload an online tab to test the latest build.
 
 ## Data contract
 

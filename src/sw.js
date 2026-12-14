@@ -17,10 +17,17 @@ async function releaseJSON(cache,path,valid){
 }
 
 self.addEventListener('install',event=>{
- event.waitUntil(caches.open(version).then(cache=>cache.addAll(shell)))
+ event.waitUntil((async()=>{
+  const cache=await caches.open(version)
+  await cache.addAll(shell.map(path=>new Request(path,{cache:'reload'})))
+  await self.skipWaiting()
+ })())
 })
 self.addEventListener('activate',event=>event.waitUntil((async()=>{
- for(const name of await caches.keys())if(name.startsWith('tc-')&&name!==version&&name!=='tc-thumbnails-v1')await caches.delete(name)
+ const previous=(await caches.keys()).filter(name=>/^tc-[a-f0-9]{16}$/.test(name)&&name!==version)
+ // Keep the last shell's hashed chunks available to tabs that are still open.
+ previous.pop()
+ await Promise.all(previous.map(name=>caches.delete(name)))
  await self.clients.claim()
  // The first navigation may have fetched metadata before this worker took control.
  for(const client of await self.clients.matchAll())client.postMessage('warm')
@@ -90,7 +97,15 @@ self.addEventListener('fetch',event=>{
     await cache.put(event.request,response.clone()).catch(()=>{})
    return response
   })())
- }else if(path.endsWith('/meta.json')||path.endsWith('/aliases.json')||shell.includes(path)||event.request.mode==='navigate'){
-  event.respondWith(caches.match(event.request.mode==='navigate'?'/':event.request,{ignoreVary:true}).then(hit=>hit||fetch(event.request)))
+ }else if(event.request.mode==='navigate'){
+  event.respondWith((async()=>{
+   try{
+    const response=await fetch(event.request,{cache:'no-cache'})
+    if(response.ok)return response
+   }catch{/* Serve the installed shell when the connection is unavailable. */}
+   return await caches.match('/',{cacheName:version,ignoreVary:true})||Response.error()
+  })())
+ }else if(path.startsWith('/assets/')||path.endsWith('/meta.json')||path.endsWith('/aliases.json')||shell.includes(path)){
+  event.respondWith(caches.match(event.request,{ignoreVary:true}).then(hit=>hit||fetch(event.request)))
  }
 })
