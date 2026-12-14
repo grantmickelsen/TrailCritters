@@ -3,5 +3,9 @@
   "draft": "pages-candidate-mbd29841b7507",
   "manifestSha": "1de05529f0bbdb547a8bc671bd3d01d446012fa2ecb7a382595a64d47caf8491",
   "archiveCount": 9,
-  "patchSha": "bdd66717774f60082789774ff2e5d732c0bd41d8987b7b6d2aafa51f7296d832"
+  "patchSha": "bdd66717774f60082789774ff2e5d732c0bd41d8987b7b6d2aafa51f7296d832",
+  "frontendOverlay": {
+    "draft": "pages-terrain-controls-20261213",
+    "sha256": "1759b983294ea373af92b7b8ebd430d3231b7a41ab58d6d6ca49661f07b4d776"
+  }
 }

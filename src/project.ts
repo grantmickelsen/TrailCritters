@@ -5,6 +5,13 @@ import { waterBuffers, waterLayer } from './water'
 
 type Vertex = Surface['vertices'][number] & { x: number; y: number }
 type XY = { x: number; y: number }
+export type Camera = { azimuth: number; elevation: number; zoom: number }
+
+export const initialCamera: Camera = { azimuth: -Math.PI / 5, elevation: Math.asin(tilt), zoom: 1 }
+const initialVertical = Math.cos(initialCamera.elevation)
+const initialCos = Math.cos(initialCamera.azimuth)
+const initialSin = Math.sin(initialCamera.azimuth)
+const initialAcross = initialCos - initialSin
 
 // Interpolate colour and elevation on the same projected triangles. The elevation
 // gradient converts distance to a contour into screen pixels, even on steep slopes.
@@ -120,7 +127,7 @@ function sunDisc(ctx: CanvasRenderingContext2D, x: number, y: number, radius: nu
   ctx.restore()
 }
 
-export function draw(canvas: HTMLCanvasElement, model: Surface, angle: number, dragging: boolean) {
+export function draw(canvas: HTMLCanvasElement, model: Surface, camera: Camera, dragging: boolean) {
   const screen = canvas.getContext('2d')!
   const { vertices, size, routes, dark, sun } = model
   const width = canvas.clientWidth,
@@ -129,22 +136,29 @@ export function draw(canvas: HTMLCanvasElement, model: Surface, angle: number, d
   const ratio = Math.min(dragging ? 1 : 2, 1800 / width, 1500 / height)
   canvas.width = Math.round(width * ratio)
   canvas.height = Math.round(height * ratio)
-  const cos = Math.cos(angle),
-    sin = Math.sin(angle)
+  const cos = Math.cos(camera.azimuth),
+    sin = Math.sin(camera.azimuth)
+  const ground = Math.sin(camera.elevation)
+  const vertical = Math.cos(camera.elevation) / initialVertical
   const sunRight = sun.east * cos - sun.south * sin
   const sunNear = sun.east * sin + sun.south * cos
   const depth = (u: number, v: number) => (u - 0.5) * sin + (v - 0.5) * cos
   const base = -0.109
-  const across = Math.abs(cos) + Math.abs(sin)
-  const bottom = (across * tilt) / 2 - base
+  // Fit to the starting view so the orbit keeps a stable pivot and scale.
+  const bottom = (initialAcross * tilt) / 2 - base
   let top = 0
-  for (const p of vertices) top = Math.min(top, depth(p.u, p.v) * tilt - p.h)
-  const side = Math.min((canvas.width * 0.91) / across, (canvas.height * 0.78) / (bottom - top))
+  for (const p of vertices) {
+    const initialDepth = (p.u - 0.5) * initialSin + (p.v - 0.5) * initialCos
+    top = Math.min(top, initialDepth * tilt - p.h)
+  }
+  const pivot = -(bottom + top) / 2
+  const fit = Math.min((canvas.width * 0.91) / initialAcross, (canvas.height * 0.78) / (bottom - top))
+  const side = fit * camera.zoom
   const unit = Math.max(0.62, Math.min(1.25, side / (ratio * 540))) * ratio
   function project(u: number, v: number, h: number): XY {
     return {
       x: canvas.width / 2 + side * ((u - 0.5) * cos - (v - 0.5) * sin),
-      y: canvas.height * 0.525 + side * (depth(u, v) * tilt - h - (bottom + top) / 2),
+      y: canvas.height * 0.525 + side * (depth(u, v) * ground - (h - pivot) * vertical),
     }
   }
   const points = vertices.map((p) => ({ ...p, ...project(p.u, p.v, p.h) }))
@@ -173,7 +187,7 @@ export function draw(canvas: HTMLCanvasElement, model: Surface, angle: number, d
   // On phones the Map and theme buttons share the top of the sky.
   const skyWidth =
     width < 550 ? Math.max(0, canvas.width / 2 - ratio * (sunRight < 0 ? 122 : 79)) : canvas.width * 0.39
-  const sunX = canvas.width / 2 + sunRight * Math.min(skyWidth, side * 0.85)
+  const sunX = canvas.width / 2 + sunRight * Math.min(skyWidth, fit * 0.85)
   if (sun.up > 0) {
     // Compress the sky into the headroom above the cutout. Near-side
     // sunlight sits lower than a matching bearing behind the terrain.
@@ -196,7 +210,7 @@ export function draw(canvas: HTMLCanvasElement, model: Surface, angle: number, d
   screen.fillStyle = dark ? '#142332' : '#826046'
   screen.fill()
   screen.restore()
-  const water = waterLayer(screen, model, project, buffers, side, unit, sunX, windRight, windNear)
+  const water = waterLayer(screen, model, project, buffers, side, unit, sunX, windRight, windNear, ground)
   function layer() {
     const copy = document.createElement('canvas')
     copy.width = canvas.width

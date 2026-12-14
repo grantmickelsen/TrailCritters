@@ -26,12 +26,13 @@ export function waterLayer(
   sunX: number,
   right: number,
   near: number,
+  ground: number,
 ) {
   const { width, height } = ctx.canvas
   const { sun, dark } = model
   const { wind } = model.environment
   // Wave crests span the wind direction, foreshortened by the camera tilt.
-  const angle = Math.atan2(-right * (near < 0 ? -1 : 1) * 0.56, Math.abs(near)) * wind.peak
+  const angle = Math.atan2(-right * (near < 0 ? -1 : 1) * ground, Math.abs(near)) * wind.peak
   const axisX = Math.cos(angle),
     axisY = Math.sin(angle)
   const currents = [new Path2D(), new Path2D()]
@@ -49,8 +50,9 @@ export function waterLayer(
             v = (b + ((y - b) * j) / steps) / 4096
           const h = model.height(u, v)
           const p = project(u, v, h)
-          const pixel = Math.round(p.y) * width + Math.round(p.x)
-          if (elevation[pixel] > h + 2 / side) {
+          const px = Math.round(p.x),
+            py = Math.round(p.y)
+          if (px < 0 || px >= width || py < 0 || py >= height || elevation[py * width + px] > h + 2 / side) {
             visible = false
             continue
           }

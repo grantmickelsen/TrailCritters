@@ -39,7 +39,7 @@ test('search flies to ranked trails and opens a rotatable, isolated model', asyn
   const initial = await pixels()
   const difference = async () => (await pixels()).reduce((sum, v, i) =>
     sum + Math.abs(v - initial[i]), 0) / initial.length
-  const compass = page.getByLabel('Reset terrain rotation')
+  const compass = page.getByLabel('Reset terrain view')
   const rotation = () => compass.locator('svg').evaluate(el => getComputedStyle(el).transform)
   const north = await rotation()
   await page.getByLabel('Rotate terrain left').click()
@@ -47,6 +47,30 @@ test('search flies to ranked trails and opens a rotatable, isolated model', asyn
   await compass.click()
   await expect.poll(rotation).toBe(north)
   await expect.poll(difference).toBeLessThan(0.5)
+
+  const box = (await canvas.boundingBox())!
+  const x = box.x + box.width / 2, y = box.y + box.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x, y + box.height / 5, { steps: 4 })
+  await page.mouse.up()
+  await expect.poll(difference).toBeGreaterThan(2)
+  expect(await rotation()).toBe(north)
+  await page.mouse.down()
+  await page.mouse.move(x + box.width / 8, y + box.height / 5, { steps: 4 })
+  await page.mouse.up()
+  await expect.poll(rotation).not.toBe(north)
+  await compass.click()
+  await expect.poll(difference).toBeLessThan(0.5)
+
+  const coverage = async () => (await pixels()).filter((v, i) => i % 4 === 3 && v > 127).length
+  const initialCoverage = await coverage()
+  await page.mouse.move(x, y)
+  await page.mouse.wheel(0, -120)
+  await expect.poll(coverage).toBeGreaterThan(initialCoverage)
+  await page.mouse.wheel(0, 120)
+  await expect.poll(difference).toBeLessThan(0.5)
+
   await page.getByLabel('Show map', { exact: true }).click()
   await expect(canvas).toHaveCount(0)
   await expect(page.getByLabel('Zoom in')).toBeVisible()

@@ -2,6 +2,8 @@
   import { onMount } from 'svelte'
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw'
   import RotateCw from '@lucide/svelte/icons/rotate-cw'
+  import Plus from '@lucide/svelte/icons/plus'
+  import Minus from '@lucide/svelte/icons/minus'
   import Mountain from '@lucide/svelte/icons/mountain'
   import {
     landfire,
@@ -13,7 +15,7 @@
   } from './observations'
   import type { Reading, Trail } from './model'
   import { flatGrid, readTerrain, sunlight, terrain, type Grid, type Surface } from './terrain'
-  import { draw } from './project'
+  import { draw, initialCamera, type Camera } from './project'
 
   export let trail: Trail
   export let dark: boolean
@@ -70,9 +72,14 @@
   let grid: Grid | undefined
   let unavailable = false
   let origin: { x: number; y: number } | undefined
-  const initial = -Math.PI / 5
-  let angle = initial
-  let drag: { id: number; x: number; angle: number } | undefined
+  const minElevation = Math.PI / 15
+  const maxElevation = Math.PI / 2
+  const minZoom = 0.5
+  const maxZoom = 3
+  const zoomStep = 1.25
+  let camera = initialCamera
+  const pointers = new Map<number, PointerEvent>()
+  let dragging = false
   let frame: number
   let paused = false
   const motion = matchMedia('(prefers-reduced-motion: reduce)')
@@ -87,12 +94,18 @@
     flora,
     satellite: imagery,
   })
-  $: if (canvas) schedule(surface, angle, !!drag, paused, covered)
-  function schedule(model: Surface, rotation: number, dragging: boolean, frozen: boolean, obscured: boolean) {
+  $: if (canvas) schedule(surface, camera, dragging, paused, covered)
+  function schedule(
+    model: Surface,
+    view: Camera,
+    dragging: boolean,
+    frozen: boolean,
+    obscured: boolean,
+  ) {
     cancelAnimationFrame(frame)
     if (document.hidden || obscured) return
     frame = requestAnimationFrame((time) => {
-      const scene = draw(canvas, model, rotation, dragging)
+      const scene = draw(canvas, model, view, dragging)
       origin = scene?.origin
       const animate = scene?.animate
       if (!animate) return
@@ -112,15 +125,60 @@
     if (origin && rect) return { x: rect.left + origin.x, y: rect.top + origin.y }
   }
   function turn(by: number) {
-    angle += (by * Math.PI) / 6
+    camera = { ...camera, azimuth: camera.azimuth + (by * Math.PI) / 6 }
+  }
+  function zoomBy(factor: number) {
+    const zoom = Math.max(minZoom, Math.min(maxZoom, camera.zoom * factor))
+    if (zoom !== camera.zoom) camera = { ...camera, zoom }
+  }
+  function zoomWheel(event: WheelEvent) {
+    event.preventDefault()
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1
+    zoomBy(Math.exp((-event.deltaY * unit) / 450))
+  }
+  function startDrag(event: PointerEvent) {
+    if (event.button !== 0 || pointers.size >= 2) return
+    const [active] = pointers.values()
+    if (active && (active.pointerType !== 'touch' || event.pointerType !== 'touch')) return
+    canvas.setPointerCapture(event.pointerId)
+    pointers.set(event.pointerId, event)
+    dragging = true
+  }
+  function moveDrag(event: PointerEvent) {
+    const previous = pointers.get(event.pointerId)
+    if (!previous) return
+    pointers.set(event.pointerId, event)
+    if (pointers.size === 2) {
+      const [first, second] = pointers.values()
+      const other = first.pointerId === event.pointerId ? second : first
+      const distance = (p: PointerEvent) =>
+        Math.max(1, Math.hypot(p.clientX - other.clientX, p.clientY - other.clientY))
+      zoomBy(distance(event) / distance(previous))
+      return
+    }
+    const azimuth =
+      camera.azimuth +
+      ((event.clientX - previous.clientX) * 2 * Math.PI) / Math.max(1, canvas.clientWidth)
+    const elevation =
+      camera.elevation +
+      ((event.clientY - previous.clientY) * Math.PI) / Math.max(300, canvas.clientHeight)
+    camera = {
+      ...camera,
+      azimuth,
+      elevation: Math.max(minElevation, Math.min(maxElevation, elevation)),
+    }
+  }
+  function endDrag(event: PointerEvent) {
+    if (pointers.delete(event.pointerId)) dragging = pointers.size > 0
   }
   onMount(() => {
     const abort = new AbortController()
     readTerrain(trail, abort.signal)
       .then((data) => (grid = data))
       .catch(() => (unavailable = true))
-    const refresh = () => schedule(surface, angle, !!drag, paused, covered)
+    const refresh = () => schedule(surface, camera, dragging, paused, covered)
     const observer = new ResizeObserver(refresh)
+    canvas.addEventListener('wheel', zoomWheel, { passive: false, signal: abort.signal })
     motion.addEventListener('change', refresh, { signal: abort.signal })
     document.addEventListener('visibilitychange', refresh, { signal: abort.signal })
     observer.observe(canvas)
@@ -145,47 +203,66 @@
     aria-label={trail.name +
       ' in 3D. ' +
       sunLabel +
-      '. Drag or use the rotation buttons to turn the terrain.'}
-    onpointerdown={(event) => {
-      if (event.button !== 0 || drag) return
-      canvas.setPointerCapture(event.pointerId)
-      drag = { id: event.pointerId, x: event.clientX, angle }
-    }}
-    onpointermove={(event) => {
-      if (drag?.id === event.pointerId)
-        angle = drag.angle + ((event.clientX - drag.x) * Math.PI * 2) / canvas.clientWidth
-    }}
-    onlostpointercapture={() => (drag = undefined)}
+      '. Drag to orbit. Pinch, scroll, or use the zoom buttons to zoom.'}
+    onpointerdown={startDrag}
+    onpointermove={moveDrag}
+    onpointerup={endDrag}
+    onpointercancel={endDrag}
+    onlostpointercapture={endDrag}
   ></canvas>
   <div class="controls">
-    <button aria-label="Rotate terrain left" onclick={() => turn(-1)}><RotateCcw size={18} /></button>
-    <button
-      aria-label="Reset terrain rotation"
-      title="Reset terrain rotation"
-      onclick={() => (angle = initial)}
-    >
-      <svg
-        viewBox="0 0 40 40"
-        width="38"
-        height="38"
-        aria-hidden="true"
-        style:transform={'rotate(' + angle + 'rad)'}
+    <div class="control-group rotation">
+      <button aria-label="Rotate terrain left" onclick={() => turn(-1)}>
+        <RotateCcw size={18} />
+      </button>
+      <button
+        aria-label="Reset terrain view"
+        title="Reset terrain view"
+        onclick={() => (camera = initialCamera)}
       >
-        <text x="20" y="11" text-anchor="middle" fill="currentColor" font-size="11">N</text>
-        <path d="M20 13L28 34L20 29L12 34Z" fill="var(--rust)" />
-        <path d="M20 13L20 29L12 34Z" fill="currentColor" />
-        {#if sun.up > 0}
-          <circle
-            cx={20 + 17 * Math.sin(sun.bearing)}
-            cy={20 - 17 * Math.cos(sun.bearing)}
-            r="2.6"
-            fill="#ffca46"
-            stroke="#aa571c"
-          />
-        {/if}
-      </svg>
-    </button>
-    <button aria-label="Rotate terrain right" onclick={() => turn(1)}><RotateCw size={18} /></button>
+        <svg
+          viewBox="0 0 40 40"
+          width="38"
+          height="38"
+          aria-hidden="true"
+          style:transform={'rotate(' + camera.azimuth + 'rad)'}
+        >
+          <text x="20" y="11" text-anchor="middle" fill="currentColor" font-size="11">N</text>
+          <path d="M20 13L28 34L20 29L12 34Z" fill="var(--rust)" />
+          <path d="M20 13L20 29L12 34Z" fill="currentColor" />
+          {#if sun.up > 0}
+            <circle
+              cx={20 + 17 * Math.sin(sun.bearing)}
+              cy={20 - 17 * Math.cos(sun.bearing)}
+              r="2.6"
+              fill="#ffca46"
+              stroke="#aa571c"
+            />
+          {/if}
+        </svg>
+      </button>
+      <button aria-label="Rotate terrain right" onclick={() => turn(1)}>
+        <RotateCw size={18} />
+      </button>
+    </div>
+    <div class="control-group zoom">
+      <button
+        aria-label="Zoom terrain in"
+        title="Zoom terrain in"
+        disabled={camera.zoom >= maxZoom}
+        onclick={() => zoomBy(zoomStep)}
+      >
+        <Plus size={18} />
+      </button>
+      <button
+        aria-label="Zoom terrain out"
+        title="Zoom terrain out"
+        disabled={camera.zoom <= minZoom}
+        onclick={() => zoomBy(1 / zoomStep)}
+      >
+        <Minus size={18} />
+      </button>
+    </div>
   </div>
   <div class="legend">
     {#if grid}
@@ -309,6 +386,10 @@
   }
   .controls {
     display: flex;
+    gap: 8px;
+  }
+  .control-group {
+    display: flex;
     align-items: center;
     border: 1px solid var(--edge);
     border-radius: 28px;
@@ -317,6 +398,7 @@
   }
   .controls button {
     width: 50px;
+    touch-action: manipulation;
   }
   .legend {
     display: flex;
@@ -372,10 +454,19 @@
       padding-top: 8px;
     }
     .controls {
+      display: contents;
+    }
+    .control-group {
       position: absolute;
+      flex-direction: column;
+    }
+    .rotation {
       left: 12px;
       bottom: 42px;
-      flex-direction: column;
+    }
+    .zoom {
+      right: 12px;
+      bottom: 78px;
     }
     .diorama canvas {
       width: calc(100% - 94px);

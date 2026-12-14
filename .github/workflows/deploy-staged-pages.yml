@@ -68,6 +68,13 @@ jobs:
             gh release download "$tag" --pattern search-speed.zip --dir "$RUNNER_TEMP/pages-transfer"
             python tools/pages_asset_transfer.py patch --site "$RUNNER_TEMP/pages-site" --archive "$RUNNER_TEMP/pages-transfer/search-speed.zip" --patch-sha "$patch"
           fi
+          overlay=$(jq -r '.frontendOverlay.draft // empty' .github/staged-pages.json)
+          if [[ -n "$overlay" ]]; then
+            overlay_hash=$(jq -er '.frontendOverlay.sha256' .github/staged-pages.json)
+            test "$(gh release view "$overlay" --json isDraft --jq '.isDraft')" = true
+            gh release download "$overlay" --pattern frontend.zip --dir "$RUNNER_TEMP/pages-transfer"
+            python tools/pages_asset_transfer.py patch --site "$RUNNER_TEMP/pages-site" --archive "$RUNNER_TEMP/pages-transfer/frontend.zip" --patch-sha "$overlay_hash"
+          fi
           test "$(jq -er '.release' "$RUNNER_TEMP/pages-site/data/current.json")" = "$REVIEWED_RELEASE"
       - name: Check the deployment file and release budgets
         run: |
