@@ -41,7 +41,7 @@ test('open a trail and recover a saved sighting on a touch screen', async ({ pag
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
-test('one finger tilts the terrain and two fingers pinch to zoom', async ({ page, browserName }) => {
+test('one finger orbits the terrain and two fingers pinch to zoom', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Multi-touch input uses the Chromium DevTools Protocol')
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.route('https://**', route => route.abort())
@@ -57,11 +57,22 @@ test('one finger tilts the terrain and two fingers pinch to zoom', async ({ page
   const x = box.x + box.width / 2, y = box.y + box.height / 2
   const session = await page.context().newCDPSession(page)
   const compass = page.getByRole('button', { name: 'Reset terrain view' })
+  const rotation = () => compass.locator('svg').evaluate(el => {
+    const matrix = new DOMMatrixReadOnly(getComputedStyle(el).transform)
+    return Math.atan2(matrix.b, matrix.a)
+  })
+  const initialRotation = await rotation()
 
   await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
   await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + 40 }] })
   await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await expect.poll(async () => Math.abs((await coverage()) - original)).toBeGreaterThan(0.02)
+  expect(await rotation()).toBe(initialRotation)
+
+  await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+  await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 40, y }] })
+  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await expect.poll(rotation).toBeLessThan(initialRotation)
   await compass.press('Enter')
   await expect.poll(coverage).toBeCloseTo(original, 2)
 

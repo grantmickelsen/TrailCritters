@@ -40,7 +40,10 @@ test('search flies to ranked trails and opens a rotatable, isolated model', asyn
   const difference = async () => (await pixels()).reduce((sum, v, i) =>
     sum + Math.abs(v - initial[i]), 0) / initial.length
   const compass = page.getByLabel('Reset terrain view')
-  const rotation = () => compass.locator('svg').evaluate(el => getComputedStyle(el).transform)
+  const rotation = () => compass.locator('svg').evaluate(el => {
+    const matrix = new DOMMatrixReadOnly(getComputedStyle(el).transform)
+    return Math.atan2(matrix.b, matrix.a)
+  })
   const north = await rotation()
   await page.getByLabel('Rotate terrain left').click()
   await expect.poll(difference).toBeGreaterThan(2)
@@ -59,7 +62,7 @@ test('search flies to ranked trails and opens a rotatable, isolated model', asyn
   await page.mouse.down()
   await page.mouse.move(x + box.width / 8, y + box.height / 5, { steps: 4 })
   await page.mouse.up()
-  await expect.poll(rotation).not.toBe(north)
+  await expect.poll(rotation).toBeLessThan(north)
   await compass.click()
   await expect.poll(difference).toBeLessThan(0.5)
 

@@ -157,7 +157,7 @@
       return
     }
     const azimuth =
-      camera.azimuth +
+      camera.azimuth -
       ((event.clientX - previous.clientX) * 2 * Math.PI) / Math.max(1, canvas.clientWidth)
     const elevation =
       camera.elevation +
