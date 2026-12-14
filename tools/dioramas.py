@@ -134,11 +134,13 @@ def build(data, rasters, catalog, output):
     water = waterways(rasters.parent, meta)
     target = output / release
     target.mkdir(exist_ok=True, parents=True)
-    rows = []
+    rows = {}
     for file in sorted(folder.glob("trail-*.json")):
         for trail in json.loads(file.read_bytes()).values():
-            rows.append((trail["id"], grid(trail["bounds"])))
-    rows.sort(key=lambda row: tuple(round(a, 1) for a in row[1]["bounds"][:2]))
+            rows[trail["id"]] = grid(trail["bounds"])
+            if hike := trail.get("hike"):
+                rows[hike["id"]] = grid(hike["bounds"])
+    rows = sorted(rows.items(), key=lambda row: tuple(round(a, 1) for a in row[1]["bounds"][:2]))
     packs = defaultdict(dict)
     with ExitStack() as stack:
         tiles = {}

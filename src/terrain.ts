@@ -98,6 +98,7 @@ export function terrain(
   dark: boolean,
   sun: Sun,
   conditions: Conditions = { now: Date.now() },
+  frameLines: Point[][] = lines,
 ) {
   const environment = habitat(grid, conditions, dark)
   sun = { ...sun, direct: sun.direct * (1 - environment.cloud ** 2 * 0.85) }
@@ -176,6 +177,7 @@ export function terrain(
     })
   }
   const routes = drape(lines)
+  const frameRoutes = frameLines === lines ? routes : drape(frameLines)
 
   // A low trail behind a high rim can otherwise be drawn across the exposed
   // rock face. Limit the display scale once for all camera bearings. When a
@@ -187,7 +189,7 @@ export function terrain(
     if (x && y && x !== top && y !== top) continue
     const u = x / top,
       v = y / top
-    for (const route of routes) {
+    for (const route of frameRoutes) {
       for (const p of route) {
         const rise = z[i] - p[2]
         if (rise <= 0) continue
@@ -202,7 +204,7 @@ export function terrain(
     for (const route of routes) for (const p of route) p[2] = height(p[0], p[1])
   }
   const endpoint = trailEndpoint(lines)
-  const flag = endpoint && place(endpoint)
+  const landing = endpoint && place(endpoint)
 
   const base = environment.cells.map((cell) => cell.rgb)
   const rock = dark ? [130, 142, 148] : [205, 198, 188]
@@ -250,7 +252,7 @@ export function terrain(
     routes,
     drape,
     place,
-    flag,
+    landing,
     size,
     step,
     range,

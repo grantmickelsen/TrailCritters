@@ -41,6 +41,8 @@ class Dioramas(unittest.TestCase):
             (root / "current.json").write_text(json.dumps({"release": folder.name}))
             (folder / "meta.json").write_text(json.dumps({"sample": False, "inputs": pins}))
             trail = {"id": "test", "bounds": [-120.6, 36.4, -120.4, 36.6]}
+            hike = {"id": "hike-test", "bounds": [-120.65, 36.35, -120.35, 36.65]}
+            trail["hike"] = hike
             (folder / "trail-0.json").write_text(json.dumps({"test": trail}))
             build(root, root / "rasters", "current.json", root / "terrain")
             pack = root / "terrain" / folder.name / f"{shard('test')}.bin"
@@ -49,3 +51,7 @@ class Dioramas(unittest.TestCase):
             self.assertLess(model["z"][0], 0)
             self.assertGreater(model["z"][-1], 0)
             self.assertEqual(set(model["cover"]), {10})
+            hike_pack = root / "terrain" / folder.name / f"{shard(hike['id'])}.bin"
+            route_grid = json.loads(gzip.decompress(hike_pack.read_bytes()))[hike["id"]]
+            self.assertLess(route_grid["bounds"][0], model["bounds"][0])
+            self.assertGreater(route_grid["bounds"][2], model["bounds"][2])

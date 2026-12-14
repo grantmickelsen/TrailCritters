@@ -30,7 +30,26 @@ export type Trail = Line & {
   habitats: string[]
   rows: Pair[]
   version: string
+  hike?: Hike
+  mapped_network?: boolean
 }
+export type Hike = {
+  id: string
+  title: string
+  source: string
+  bounds: Box
+  segments: Record<string, { line: Point[]; feature: string; report?: ReportArea }>
+  options: HikeOption[]
+}
+export type HikeOption = {
+  id: string
+  title: string
+  steps: string[]
+  length_m: number
+  gain_m: number | null
+  profile: number[]
+}
+export const sharedRouteColor = (dark: boolean) => dark ? '#8bd6d2' : '#236c72'
 export type Profile = { factors: number[]; support: boolean[]; best: number }
 export type Species = {
   id: string
@@ -53,6 +72,7 @@ export type Species = {
 }
 export type Credit = { creator: string; url: string; license: string }
 export type ReportSection = { label: string; lines: Point[][]; visits: number; groupVisits: number }
+export type ReportArea = { label: string; lines: Point[][]; reports: Record<string, [number, number]> }
 export type Guide = {
   trail: Trail
   taxa: Record<string, Species>

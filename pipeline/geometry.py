@@ -23,10 +23,10 @@ def walkable(tags):
             and not any(tags.get(k) not in (None, "no") for k in ("construction", "proposed")))
 
 
-def components(ways):
+def components(ways, nodes=None):
     ends = defaultdict(list)
     for key, (_, line) in ways.items():
-        for endpoint in (line.coords[0], line.coords[-1]):
+        for endpoint in nodes[key] if nodes is not None else (line.coords[0], line.coords[-1]):
             ends[endpoint].append(key)
     unused = set(ways)
     for seed in ways:
@@ -39,7 +39,7 @@ def components(ways):
                 unused.remove(key)
                 line = ways[key][1]
                 members[key] = line
-                for endpoint in (line.coords[0], line.coords[-1]):
+                for endpoint in nodes[key] if nodes is not None else (line.coords[0], line.coords[-1]):
                     stack.extend(ends.pop(endpoint, []))
         yield members
 
@@ -48,9 +48,10 @@ def lines(geom):
     return [part for part in get_parts(geom) if part.geom_type == "LineString" and part.length]
 
 
-def catalog(ways, routes, usgs, boundary):
+def catalog(ways, routes, usgs, boundary, *, nodes=None, connectors=None, source_routes=(), numbered_routes=()):
     rows = []
     covered = set()
+    connectors = connectors or {}
 
     def add(identity, name, members, aliases=()):
         clipped = {k: (g if boundary.covers(g) else g.intersection(boundary)) for k, g in members.items() if g.intersects(boundary)}
@@ -70,12 +71,25 @@ def catalog(ways, routes, usgs, boundary):
         if name and (k, fold(name)) not in covered:
             groups[fold(name)][k] = name, geom
     for group in groups.values():
-        for members in components(group):
+        for members in components(group, nodes):
             first = min(members, key=lambda k: int(k.split("-")[-1]))
-            add(first, group[first][0], members, [alias for k in members for alias in ways[k][2]])
+            aliases = [alias for k in members for alias in ways[k][2]]
+            for key in tuple(members):
+                for connector, span in connectors.get(key, {}).items():
+                    members.setdefault(connector, span)
+            add(first, group[first][0], members, aliases)
+    source_members = set()
+    for identity, name, members in source_routes:
+        count = len(rows)
+        add(identity, name, members)
+        if len(rows) > count:
+            rows[-1]["fragments"] = set(rows[-1]["members"])
+            source_members.update(rows[-1]["fragments"])
     tree = STRtree([r["geom"] for r in rows])
     indexed = len(rows)
     for key, name, geom in sorted(usgs, key=lambda item: item[0]):
+        if key in source_members:
+            continue
         if not boundary.covers(geom):
             geom = geom.intersection(boundary)
         if not geom.length or not fold(name):
@@ -83,28 +97,45 @@ def catalog(ways, routes, usgs, boundary):
         if len(rows) - indexed >= 500:
             tree = STRtree([r["geom"] for r in rows])
             indexed = len(rows)
-        near = list(tree.query(geom, predicate="dwithin", distance=30))
+        near = list(tree.query(geom, predicate="dwithin", distance=8))
         if indexed < len(rows):
             from shapely import dwithin
-            near.extend(i for i, close in enumerate(dwithin([r['geom'] for r in rows[indexed:]], geom, 30), indexed) if close)
+            near.extend(i for i, close in enumerate(dwithin([r['geom'] for r in rows[indexed:]], geom, 8), indexed) if close)
         for i in sorted(near, key=lambda i: rows[i]["id"]):
             other = rows[i]
-            same = fold(other["name"]) == fold(name)
-            if geom.distance(other["geom"]) > 30:
+            if other.get("fragments"):
+                continue
+            same = fold(name) in {fold(n) for n in [other["name"], *other["aliases"]]}
+            if not same:
                 continue
             # Trans-state routes can have hundreds of thousands of vertices.
             # Clip the buffer input outside the influence of this candidate.
             from shapely import clip_by_rect
             x, y, u, v = geom.bounds
-            local = clip_by_rect(other["geom"], x-31, y-31, u+31, v+31)
-            ratio = geom.intersection(local.buffer(30)).length / geom.length
-            if ratio >= (0.8 if same else 0.95):
+            local = clip_by_rect(other["geom"], x-9, y-9, u+9, v+9)
+            covered = (local.covers(geom) if other["id"].startswith("usgs-") else
+                       geom.difference(local.buffer(8, cap_style="flat")).length <= min(3, 0.02 * geom.length))
+            if covered:
                 other["members"][key] = geom.length
-                if not same:
-                    other["aliases"] = sorted(set(other["aliases"] + [name]))
                 break
         else:
             add(key, name, {key: geom})
+    owners = {key: i for i, row in enumerate(rows) for key in row["members"] if key.startswith("usgs-")}
+    combined = set()
+    for identity, name, members in numbered_routes:
+        indices = {owners[key] for key in members if key in owners}
+        if len(indices) < 2 or any(
+            not rows[i]["id"].startswith("usgs-") or rows[i].get("fragments")
+            or not rows[i]["members"].keys() <= members.keys() for i in indices
+        ):
+            continue
+        count = len(rows)
+        add(identity, name, members)
+        if len(rows) > count:
+            rows[-1]["fragments"] = set(rows[-1]["members"])
+            combined.update(indices)
+    if combined:
+        rows = [row for i, row in enumerate(rows) if i not in combined]
     return rows
 
 
@@ -133,7 +164,8 @@ def reconcile(rows, prior):
     for i, row in enumerate(rows):
         source = identity = row["id"]
         if claims[i]:
-            (_, identity), *merged = sorted(claims[i])
+            (_, identity), *merged = sorted(claims[i], key=lambda claim: (
+                claim[1] != source if row.get("fragments") else False, claim))
             for _, alias in merged:
                 redirects[alias] = identity
         else:
@@ -144,6 +176,11 @@ def reconcile(rows, prior):
         row["id"] = identity
         reserved.add(identity)
         active[identity] = dict(source=source, members=row["members"], name=row["name"])
+    for row in rows:
+        for fragment in sorted(row.get("fragments", ())):
+            if fragment not in active and len(owners[fragment]) == 1:
+                redirects[fragment] = row["id"]
+                retired.pop(fragment, None)
     for key in redirects:
         while redirects[key] in redirects:
             redirects[key] = redirects[redirects[key]]
@@ -152,7 +189,7 @@ def reconcile(rows, prior):
 
 def osm(path):
     import osmium
-    routes, ways, required = [], {}, set()
+    routes, ways, nodes, required = [], {}, {}, set()
 
     def aliases(tags):
         return [s.strip() for key in ("alt_name", "loc_name", "old_name", "name:en")
@@ -169,13 +206,15 @@ def osm(path):
     for way in processor:
         tags = way.tags
         key = f"osm-w-{way.id}"
-        eligible = tags.get("highway") in {"path", "track", "footway", "bridleway"}
+        eligible = (tags.get("highway") in {"path", "footway", "bridleway"}
+                    or (tags.get("highway") == "track" and tags.get("foot") == "designated"))
         name = tags.get("name", "") if eligible else ""
         if (name or key in required) and walkable(tags) and len(way.nodes) >= 2:
             if all(n.location.valid() for n in way.nodes):
                 geom = LineString([project(n.lon, n.lat) for n in way.nodes])
                 ways[key] = name, geom, aliases(tags)
-    return ways, routes
+                nodes[key] = way.nodes[0].ref, way.nodes[-1].ref
+    return ways, routes, nodes
 
 
 def longest_overlap(geom, index, fallback=None):

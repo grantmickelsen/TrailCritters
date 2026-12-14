@@ -9,6 +9,7 @@ from shapely.ops import substring
 
 from .evidence import RULES
 from .geometry import lines, unproject
+from .route_pilot import JMT, MIST
 
 
 INPUT = 'overture-trail-spans.parquet'
@@ -17,7 +18,6 @@ TARGET_LENGTH = 1000
 MIN_COVERAGE = .90
 MIN_OBSERVERS = 5
 CORRIDOR = 100
-MIST, JMT = 'osm-r-6451906', 'osm-r-1244828'
 
 
 def merge(parts):
@@ -94,6 +94,14 @@ class SectionEvidence:
         remainder = merge(g for g in (substring(other, 0, start), substring(other, end, other.length))
                           if g.geom_type == 'LineString')
         mist_mask, jmt_mask = self.footprint(mist), self.footprint(jmt)
+        if reviewed := mist.get("hike_geometry"):
+            # The bypass competes for observations near the split but does
+            # not contribute detections to the selected Mist itinerary.
+            bypass = branch.difference(reviewed["mist"].buffer(0.05))
+            return (Section('Shared approach', reviewed["shared"]).match(mist_mask.intersection(jmt_mask)),
+                    Section('Mist Trail branch', reviewed["mist"]).match(mist_mask),
+                    Section('John Muir Trail branch', reviewed["muir"]).match(jmt_mask),
+                    Section('', remainder), Section('', bypass))
         return (Section('Shared approach', shared).match(mist_mask.intersection(jmt_mask)),
                 Section('Mist Trail branch', branch).match(mist_mask),
                 Section('John Muir Trail branch', alternative).match(jmt_mask),
@@ -105,7 +113,7 @@ class SectionEvidence:
         trail = self.trails[tid]
         geom = trail['geom']
         if self.fork and tid in (MIST, JMT):
-            shared, mist, jmt, _ = self.fork
+            shared, mist, jmt = self.fork[:3]
             geom = geom.difference(merge([shared.line, mist.line if tid == MIST else jmt.line]))
         mask = self.footprint(trail)
         areas = []
@@ -147,7 +155,15 @@ class SectionEvidence:
         for tid, (areas, _) in self.routes.items():
             results[tid].extend(item for area in areas if (item := area.result()))
         if self.fork:
-            shared, mist, jmt, _ = self.fork
+            shared, mist, jmt = self.fork[:3]
             for tid, branch in ((MIST, mist), (JMT, jmt)):
                 results[tid][0:0] = [item for area in (shared, branch) if (item := area.result())]
         return {tid: areas for tid, areas in sorted(results.items()) if areas}
+
+    def attach_hike_reports(self):
+        trail = self.trails.get(MIST)
+        if not self.fork or not trail or "hike" not in trail:
+            return
+        for key, area in zip(("shared", "mist", "muir"), self.fork):
+            if report := area.result():
+                trail["hike"]["segments"][key]["report"] = report

@@ -1,4 +1,4 @@
-import type { Aliases, Box, Credit, Guide, Meta, Point, Report, ReportSection, Species, Trail } from './model'
+import type { Aliases, Box, Credit, Guide, Meta, Point, Report, ReportArea, ReportSection, Species, Trail } from './model'
 import { searchBucket } from './search-bucket'
 export type Manifest = {
   trail: Record<string, string>
@@ -52,8 +52,10 @@ export const taxon = (m: Meta, id: string) => lookup<Species>(m, 'species', id)
 export async function sectionReports(m: Meta, guide: Guide, species: string): Promise<ReportSection[]> {
   const path = guide.sectionPath
   if (!path || !/^sections-\d+\.json$/.test(path)) return []
-  type Section = { label: string; lines: Point[][]; reports: Record<string, [number, number]> }
-  const areas = (await json<Record<string, Section[]>>(root(m) + path))[guide.trail.id] ?? []
+  const areas = (await json<Record<string, ReportArea[]>>(root(m) + path))[guide.trail.id] ?? []
+  return reportsForSpecies(areas, species)
+}
+export function reportsForSpecies(areas: ReportArea[], species: string): ReportSection[] {
   return areas.flatMap(({ label, lines, reports }) => {
     const counts = reports[species]
     return counts ? [{ label, lines, visits: counts[0], groupVisits: counts[1] }] : []

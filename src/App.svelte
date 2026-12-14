@@ -30,6 +30,7 @@
   import { pilotPhotos } from './wildlife-thumbnails'
   import Badge from './Badge.svelte'
   import Identification from './Identification.svelte'
+  import HikeOptions from './HikeOptions.svelte'
   import {
     art,
     bands,
@@ -49,7 +50,7 @@
   } from './model'
   import type { Aliases, Box, Guide, Hit, Meta, Posting, Report, ReportSection, Species, Weather } from './model'
   import type { NearbyGroup } from './place-search'
-  import { bootstrap, guide, root, sectionReports, taxon } from './data'
+  import { bootstrap, guide, reportsForSpecies, root, sectionReports, taxon } from './data'
   import { reportColor } from './report-sections'
   import { cancelForecasts, forecast } from './weather'
   import { clearSavedGuides, download, life, merge, remember, remove, saved, validate } from './storage'
@@ -74,6 +75,7 @@
     height: number
     view: Box
     query: string
+    hikeOptionId: string
   }
   let page: Page = 'home',
     historyStack: Screen[] = []
@@ -83,7 +85,8 @@
     animal: Species | undefined,
     nearbyDetail = false,
     tab = -1
-  let sections: ReportSection[] = [], sectionRequest = 0, showSections = false, revealOnLoad = false
+  let namedSections: ReportSection[] = [], sectionRequest = 0, showSections = false, revealOnLoad = false
+  let hikeOptionId = ''
   let focusedReport: number | undefined, reportHeading: HTMLHeadingElement | undefined
   let map: Map, scroll: HTMLElement, input: HTMLInputElement, panel: HTMLElement, file: HTMLInputElement
   let searchBox: HTMLElement
@@ -259,17 +262,35 @@
   $: mobile = width < 768
   $: sheet = mobile ? (snap === 0 ? 54 : snap === 1 ? Math.round(height * 0.48) : height - 87) : 0
   $: trail = book?.trail
+  $: hike = trail?.hike
+  $: hikeOption = hike?.options.find((option) => option.id === hikeOptionId)
+  $: segmentKeys = [...new Set(hikeOption?.steps.map((step) => step.replace(/^-/, '')))]
+  $: hikeView = hike && hikeOption ? {
+    id: hike.id,
+    name: hike.title + ' · ' + hikeOption.title,
+    bounds: hike.bounds,
+    lines: segmentKeys.map((key) => hike.segments[key].line),
+    shared: hike.segments.shared.line,
+    frameLines: Object.values(hike.segments).map((segment) => segment.line),
+  } : undefined
+  $: sections = hikeView && hike && animal && !nearbyDetail
+    ? reportsForSpecies(segmentKeys.flatMap((key) => {
+        const report = hike.segments[key].report
+        return report ? [report] : []
+      }), animal.id)
+    : namedSections
+  $: reportsOnMap = showSections && sections.length > 0
   $: loadSections(meta, book, page === 'species' && !nearbyDetail ? animal?.id : undefined, revealOnLoad)
   async function loadSections(release: Meta | undefined, selected: Guide | undefined, species: string | undefined, reveal: boolean) {
     const request = ++sectionRequest
-    sections = []
+    namedSections = []
     showSections = false
     focusedReport = undefined
     if (!release?.sources['Overture Maps'] || selected?.trail.version !== release.release || !species) return
     const result = await sectionReports(release, selected, species).catch(() => [])
     if (request !== sectionRequest) return
-    sections = result
-    if (reveal && sections.length) await revealSections()
+    namedSections = result
+    if (reveal && result.length) await revealSections()
   }
   async function revealSections() {
     showSections = true
@@ -281,6 +302,11 @@
   }
   function focusReport(index: number) {
     focusedReport = focusedReport === index ? undefined : index
+  }
+  function chooseHike(id: string) {
+    hikeOptionId = id
+    focusedReport = undefined
+    tick().then(fitTrail)
   }
   $: clock = solar(now, trail?.anchor ?? center(view))
   $: dark = mode ?? (systemDark || clock.dark)
@@ -463,6 +489,7 @@
         height: snap,
         view,
         query,
+        hikeOptionId,
       },
     ]
     navigation++
@@ -480,7 +507,10 @@
     animal = undefined
     nearbyDetail = false
     revealOnLoad = false
-    if (next !== 'species') book = undefined
+    if (next !== 'species') {
+      book = undefined
+      hikeOptionId = ''
+    }
     snap = next === 'home' ? 0 : next === 'browse' || next === 'trail' ? 1 : 2
     scroll.scrollTop = 0
     input.blur()
@@ -514,6 +544,7 @@
         : undefined
     page = old.page
     book = old.book
+    hikeOptionId = old.hikeOptionId
     animal = old.animal
     nearbyDetail = old.nearbyDetail
     revealOnLoad = false
@@ -553,6 +584,7 @@
     page = 'home'
     navigation++
     book = undefined
+    hikeOptionId = ''
     animal = undefined
     revealOnLoad = false
     rank = undefined
@@ -566,7 +598,7 @@
     if (!mobile) heading()
   }
   function fitTrail() {
-    if (trail && (!mobile || snap < 2)) map?.fit(trail.bounds)
+    if (trail && (!mobile || snap < 2)) map?.fit(hikeView?.bounds ?? trail.bounds)
   }
   function setSnap(value: number) {
     snap = value
@@ -667,6 +699,7 @@
     nearbyDetail = context === 'nearby'
     if (!context) {
       book = undefined
+      hikeOptionId = ''
       snap = 1
     }
     const token = ++navigation
@@ -1114,15 +1147,16 @@
             <h1 tabindex="-1">{trail.name}</h1>
             <div class="area"><MapPin size={16} />{trail.area || 'Unavailable'}</div>
             {#if trail.rich}<strong class="badge"><Leaf size={16} /> Lots of life</strong>{/if}
-            <div class="facts">
-              <div>Length<strong>{(trail.length_m / 1609.344).toFixed(1)} mi</strong></div>
+            {#if hike}<HikeOptions {hike} option={hikeOption} select={chooseHike} />{/if}
+            {#if !hikeOption}<div class="facts">
+              <div>{trail.mapped_network ? 'Mapped length' : 'Length'}<strong>{(trail.length_m / 1609.344).toFixed(1)} mi</strong></div>
               <div>
                 Ascent<strong>
                   {trail.gain_m === null ? 'Unavailable' : Math.round(trail.gain_m / 0.3048) + ' ft'}
                 </strong>
               </div>
               <div>Difficulty<strong>{trail.difficulty ?? 'Unavailable'}</strong></div>
-            </div>
+            </div>{/if}
             <div class="context"><Sun size={16} /> {months[clock.month]} · {bands[clock.band]}</div>
             <div class="context">
               <CloudSun size={16} />
@@ -1170,7 +1204,7 @@
               <p class="report-note"><Star size={14} fill="currentColor" aria-hidden="true" /> Meets the guide’s reporting threshold</p>
             {/if}
             <section aria-labelledby="trail-reports-heading" class="report-list">
-              <h3 id="trail-reports-heading">Reported on this trail</h3>
+              <h3 id="trail-reports-heading">{hikeOption ? 'Reported on the full named trail' : 'Reported on this trail'}</h3>
               {#each shownPersonal as entry (entry.speciesId)}
                 <button class="row" data-key={'personal-' + entry.speciesId}
                   onclick={() => openSpecies(entry.speciesId, true)}>
@@ -1217,7 +1251,8 @@
             {@const photo = samplePhotos?.[animal.id] ?? localMedia(animal)}
           <div class="block detail">
             {#if trail}<small>{nearbyDetail ? 'Reported near ' : ''}{trail.name}</small>{/if}
-            {#if showSections && sections.length}
+            {#if hike && !nearbyDetail}<HikeOptions {hike} option={hikeOption} select={chooseHike} details={false} />{/if}
+            {#if reportsOnMap}
               <h1 class="report-map-heading" tabindex="-1" bind:this={reportHeading}>{animal.name}</h1>
               {@render reportSectionList(true)}
             {/if}
@@ -1240,7 +1275,7 @@
                 </figure>
               {:else}{@render speciesArt(animal)}{/if}
               <div>
-                {#if !showSections}<h1 tabindex="-1">{animal.name}</h1>{/if}
+                {#if !reportsOnMap}<h1 tabindex="-1">{animal.name}</h1>{/if}
                 {#if nearbyDetail && pair}
                   <span class="report-name">
                     <small>{pair.k.toLocaleString()} nearby {pair.k === 1 ? 'reporting visit' : 'reporting visits'}</small>
@@ -1257,7 +1292,8 @@
               </div>
             </div>
             {#if trail}
-              {#if sections.length && !showSections}{@render reportSectionList(false)}{/if}
+              {#if sections.length && !reportsOnMap}{@render reportSectionList(false)}{/if}
+              {#if hikeOption && !nearbyDetail && !sections.length}<p>No qualifying section reports on this hike.</p>{/if}
               <button class="primary wide" onclick={() => spot(animal!)}>
                 <PawPrint size={19} />Spotted it!
               </button>
@@ -1486,7 +1522,7 @@
             </button>{/if}
             <button onclick={() => (page === 'privacy' ? back() : push('privacy'))}>Privacy</button>
             {#if meta}<small>
-              {meta.sample ? 'Sample · ' : meta.baseline ? 'Trail preview · ' : ''}{dateLabel(
+              {meta.sample ? 'Sample · ' : meta.baseline ? 'Trail preview · ' : meta.localReview ? 'Local review · ' : ''}{dateLabel(
                 book?.cutoff || meta.cutoff,
               )}{now - Date.parse(meta.cutoff) > 45 * 86400000 ? ' · Over 45 days old' : ''}
             </small>{/if}
@@ -1506,7 +1542,8 @@
         {externalContent}
         covered={mobile && (snap === 2 || suggesting)}
         selected={trail}
-        reports={showSections ? sections : []}
+        {hikeView}
+        reports={reportsOnMap ? sections : []}
         {focusedReport}
         matching={page === 'species' && !trail ? rank?.matching : undefined}
         {sheet}

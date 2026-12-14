@@ -12,7 +12,7 @@
   import MapIcon from '@lucide/svelte/icons/map'
   import BoxIcon from '@lucide/svelte/icons/box'
   import type Diorama from './Diorama.svelte'
-  import { state, overlaps } from './model'
+  import { state, overlaps, sharedRouteColor } from './model'
   import type { Box, Point, Meta, Line, ReportSection, Trail, Reading } from './model'
   import { root } from './data'
   import { reportAnchor, reportColor } from './report-sections'
@@ -22,6 +22,9 @@
   export let reading: Reading | undefined
   export let dark: boolean
   export let selected: Trail | undefined
+  export let hikeView: {
+    id: string; name: string; bounds: Box; lines: Point[][]; shared: Point[]; frameLines: Point[][]
+  } | undefined = undefined
   export let reports: ReportSection[] = []
   export let focusedReport: number | undefined = undefined
   export let matching: string[] | undefined
@@ -55,6 +58,10 @@
   let flatTrail: Trail | undefined
   $: if (flatTrail && flatTrail !== selected) flatTrail = undefined
   $: inRelief = selected && flatTrail !== selected
+  $: displayed = selected && hikeView ? {
+    ...selected, name: hikeView.name, bounds: hikeView.bounds, lines: hikeView.lines, anchor: hikeView.shared[0],
+  } : selected
+  $: terrainId = hikeView?.id ?? selected?.id
   function boundsForReports(sections: ReportSection[]): Box | undefined {
     if (!sections.length) return undefined
     const bounds: Box = [180, 90, -180, -90]
@@ -67,6 +74,7 @@
     return bounds
   }
   $: reportBounds = boundsForReports(reports)
+  $: detailBounds = hikeView?.bounds ?? reportBounds ?? selected?.bounds
   $: reportAnchors = reports.map(reportAnchor)
   export function showReportTerrain() {
     flatTrail = undefined
@@ -362,34 +370,34 @@
     return added
   }
   const protocol = new Protocol()
-  function highlight(line: Line | undefined, ids: string[] | undefined, sections: ReportSection[], focus = focusedReport) {
+  function highlight(line: Line | undefined, ids: string[] | undefined, sections: ReportSection[],
+    shared: Point[] | undefined, focus = focusedReport) {
     if (!map || !meta || !ready || inRelief) return
     const color = dark ? '#e2a73e' : '#b5532f'
     const source = map.getSource('active') as import('maplibre-gl').GeoJSONSource
     const data = {
       type: 'FeatureCollection' as const,
-      features: line
-        ? [
-            {
-              type: 'Feature' as const,
-              geometry: { type: 'MultiLineString' as const, coordinates: line.lines },
-              properties: {},
-            },
-          ]
-        : [],
+      features: line?.lines.map((part) => ({
+        type: 'Feature' as const,
+        geometry: { type: 'LineString' as const, coordinates: part },
+        properties: { color: part === shared ? sharedRouteColor(dark) : color },
+      })) ?? [],
     }
     if (!source) {
       map.addSource('active', { type: 'geojson', data })
-      for (const [id, width, ink] of [
-        ['glow', 12, '#ffe3a5'],
-        ['active', 5, color],
+      for (const [id, width] of [
+        ['glow', 12],
+        ['active', 5],
       ] as const)
         map.addLayer({
           id,
           source: 'active',
           type: 'line',
           layout: { 'line-cap': 'round', 'line-join': 'round' },
-          paint: { 'line-color': ink, 'line-width': width, 'line-blur': id === 'glow' ? 5 : 0 },
+          paint: {
+            'line-color': id === 'glow' ? '#ffe3a5' : ['get', 'color'],
+            'line-width': width, 'line-blur': id === 'glow' ? 5 : 0,
+          },
         })
     } else source.setData(data)
     for (const id of ['glow', 'active']) {
@@ -444,7 +452,7 @@
     zoom = map.getZoom()
     if (ready && !inRelief && !offline) {
       addMapDetail()
-      if (addTrails() || !map.getSource('active')) highlight(selected, matching, reports)
+      if (addTrails() || !map.getSource('active')) highlight(displayed, matching, reports, hikeView?.shared)
     }
     onView(view)
   }
@@ -496,13 +504,14 @@
     map.setStyle(style(meta), { diff: false })
   }
   let highlightFrame = 0
-  function refreshHighlight(line: Line | undefined, ids: string[] | undefined, sections: ReportSection[], focus: number | undefined) {
+  function refreshHighlight(line: Line | undefined, ids: string[] | undefined, sections: ReportSection[],
+    shared: Point[] | undefined, focus: number | undefined) {
     cancelAnimationFrame(highlightFrame)
     highlightFrame = requestAnimationFrame(() => {
-      highlightFrame = requestAnimationFrame(() => highlight(line, ids, sections, focus))
+      highlightFrame = requestAnimationFrame(() => highlight(line, ids, sections, shared, focus))
     })
   }
-  $: if (ready && !inRelief) refreshHighlight(selected, matching, reports, focusedReport)
+  $: if (ready && !inRelief) refreshHighlight(displayed, matching, reports, hikeView?.shared, focusedReport)
   function outlinePoint([x, y]: Point, b: Box): Point {
     const extent = Math.max(b[2] - b[0], b[3] - b[1], 0.00001)
     return [200 + ((x - (b[0] + b[2]) / 2) * 310) / extent,
@@ -593,7 +602,7 @@
             overviewLoaded()
           }
         })
-        fit(reportBounds ?? selected?.bounds ?? state, true)
+        fit(detailBounds ?? state, true)
         frame++
       })
       .catch(() => (failed = true))
@@ -628,24 +637,25 @@
     Use the arrow keys to pan and the plus and minus keys to zoom. Use field guide search to find
     trails and species by name.
   </p>
-  {#if selected && inRelief}
+  {#if displayed && terrainId && inRelief}
     {#await loadTerrain() then terrain}
-      {#key selected}
-        <svelte:component this={terrain.default} bind:this={model} trail={selected}
-          pendingGrid={relief?.id === selected.id && relief.version === selected.version ? relief.grid : undefined}
+      {#key displayed.version + '/' + terrainId}
+        <svelte:component this={terrain.default} bind:this={model} trail={displayed}
+          {terrainId} shared={hikeView?.shared} frameLines={hikeView?.frameLines}
+          pendingGrid={relief?.id === terrainId && relief.version === displayed.version ? relief.grid : undefined}
           {dark} {sheet} {now} {reading} {offline} {externalContent} {covered} {reports} {focusedReport} />
       {/key}
     {:catch}
       <p class="map-error">Terrain unavailable. Choose Map to see the route.</p>
     {/await}
   {:else if failed || (offline && selected)}
-    {#if selected}
-      {@const b = reportBounds ?? selected.bounds}
-      <svg class="outline" role="img" viewBox="0 0 400 400" aria-label={'Trail outline for ' + selected.name}>
-        {#each selected.lines as line}
+    {#if displayed}
+      {@const b = detailBounds ?? displayed.bounds}
+      <svg class="outline" role="img" viewBox="0 0 400 400" aria-label={'Trail outline for ' + displayed.name}>
+        {#each displayed.lines as line}
           <polyline
             fill="none"
-            stroke="var(--rust)"
+            stroke={line === hikeView?.shared ? 'var(--shared-trail)' : 'var(--rust)'}
             opacity={reports.length ? 0.25 : 1}
             stroke-width="4"
             points={outlinePoints(line, b)}
@@ -720,7 +730,7 @@
       onclick={() => {
         if (inRelief) {
           flatTrail = selected
-          requestAnimationFrame(() => selected && fit(reportBounds ?? selected.bounds, true))
+          requestAnimationFrame(() => detailBounds && fit(detailBounds, true))
         } else flatTrail = undefined
       }}
     >

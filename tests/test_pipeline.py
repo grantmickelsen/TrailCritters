@@ -164,7 +164,7 @@ class Contract(unittest.TestCase):
         self.assertTrue(walkable(dict(foot="yes",access="private")))
         self.assertFalse(walkable(dict(foot="no",access="yes")))
         lines=[LineString([(0,0),(10,0)]),LineString([(10,0),(40,0)]),LineString([(80,80),(90,90)])]
-        ways={f"osm-w-{i}":("Ridge Trail",g,[]) for i,g in enumerate(lines)}
+        ways={f"osm-w-{i}":("Ridge Trail",g,["Other"] if i == 0 else []) for i,g in enumerate(lines)}
         rows=catalog(ways,[],[("usgs-1","Other",lines[0])],box(-1,-1,100,100))
         self.assertEqual(len(rows),2)
         self.assertEqual(rows[0]["aliases"],["Other"])

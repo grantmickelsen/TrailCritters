@@ -1,5 +1,5 @@
 """Pinned local inputs. Raw identity and occurrence rows stay in the private build directory."""
-from collections import Counter
+from collections import Counter, defaultdict
 import json
 import math
 from pathlib import Path
@@ -16,7 +16,7 @@ from shapely import STRtree
 from .build import digest
 from .common_names import INPUT as NAME_INPUT, SOURCE as NAME_SOURCE, add_common_names
 from .evidence import INAT, EBIRD, RIGHTS
-from .geometry import ascent, catalog, lines, longest_overlap, osm, reconcile
+from .geometry import ascent, catalog, fold, lines, longest_overlap, osm, reconcile
 
 COVER = {10:"Tree cover",20:"Shrubland",30:"Grassland",40:"Cropland",50:"Built-up",
          60:"Bare ground",70:"Snow and ice",80:"Permanent water",90:"Herbaceous wetland",
@@ -60,14 +60,52 @@ def mosaic_path(root, stem):
     return root/(stem + (".tif" if (root/(stem+".tif")).is_file() else ".vrt"))
 
 
-def assemble(root):
+def numbered_trails(features):
+    groups = defaultdict(dict)
+    for feature in features:
+        number = feature.trailnumbe
+        if isinstance(number, str) and fold(number) not in {"", "0", "none", "na", "n a", "unknown"}:
+            groups[feature.sourceda_1, fold(number), fold(feature.name)]["usgs-"+feature.permanenti] = feature
+    for group in groups.values():
+        if len(group) < 2:
+            continue
+        vertices = {key: set(map(tuple, shapely.get_coordinates(row.geometry))) for key, row in group.items()}
+        owners = defaultdict(list)
+        for key, points in vertices.items():
+            for point in points:
+                owners[point].append(key)
+        unused = set(group)
+        for seed in sorted(group):
+            if seed not in unused:
+                continue
+            parts, pending = {}, [seed]
+            while pending:
+                key = pending.pop()
+                if key in unused:
+                    unused.remove(key)
+                    parts[key] = group[key].geometry
+                    for point in vertices[key]:
+                        pending.extend(owners.pop(point, ()))
+            if len(parts) > 1:
+                yield seed, group[seed].name, parts
+
+
+def assemble(root, *, hikes=False):
+    from .route_pilot import refuge_route, reviewed_connector, yosemite
+
     boundary = gp.read_file(root/"state.zip",where="STATEFP='06'").to_crs(3310).geometry.iloc[0]
     shapely.prepare(boundary)
-    ways,routes = osm(next(root.glob("*.osm.pbf")))
-    frame = gp.read_file(root/"usgs.zip",columns=["name","permanenti","hikerpedes"]).to_crs(3310)
-    usgs = [("usgs-"+r.permanenti,r.name,r.geometry) for r in frame.dropna(
-        subset=["permanenti","name","geometry"]).itertuples() if r.hikerpedes!="N"]
-    return catalog(ways,routes,usgs,boundary)
+    ways,routes,nodes = osm(next(root.glob("*.osm.pbf")))
+    frame = gp.read_file(root/"usgs.zip",columns=["name","permanenti","hikerpedes","sourceda_1","trailnumbe"]).to_crs(3310)
+    features = list(frame.dropna(subset=["permanenti","name","geometry"]).itertuples())
+    usgs = [("usgs-"+r.permanenti,r.name,r.geometry) for r in features if r.hikerpedes!="N"]
+    rows = catalog(ways, routes, usgs, boundary, nodes=nodes, connectors=reviewed_connector(ways),
+                   source_routes=refuge_route(features),
+                   numbered_routes=numbered_trails(row for row in features
+                                                   if row.hikerpedes == "Y" and isinstance(row.sourceda_1, str)))
+    if hikes:
+        yosemite(rows, ways, Raster(mosaic_path(root, "dem")))
+    return rows
 
 
 def enrich(rows,root,full=True):
@@ -152,7 +190,7 @@ def inputs(manifest):
     for name,sha in config["inputs"].items():
         if digest(root/name)!=sha:
             raise ValueError("Checksum mismatch for "+name)
-    rows = assemble(root)
+    rows = assemble(root, hikes=True)
     print(f"Assembled {len(rows):,} catalog trails", flush=True)
     registry = root/"registry.json"
     versions = reconcile(rows,json.loads(registry.read_text()) if registry.exists() else {})

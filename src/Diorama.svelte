@@ -13,13 +13,16 @@
     type Flora,
     type Satellite,
   } from './observations'
-  import type { Reading, ReportSection, Trail } from './model'
+  import type { Point, Reading, ReportSection, Trail } from './model'
   import { reportAnchor, reportColor } from './report-sections'
   import { flatGrid, sunlight, terrain, type Grid, type Surface } from './terrain'
   import { readTerrain } from './terrain-data'
   import { draw, initialCamera, type Camera, type TerrainReport } from './project'
 
   export let trail: Trail
+  export let terrainId: string
+  export let shared: Point[] | undefined = undefined
+  export let frameLines: Point[][] | undefined = undefined
   export let dark: boolean
   export let sheet: number
   export let now: number
@@ -98,13 +101,14 @@
     reading,
     flora,
     satellite: imagery,
-  })
+  }, frameLines)
   $: terrainReports = reports.map((section, index) => ({
     lines: surface.drape(section.lines),
     anchor: surface.place(reportAnchor(section)),
     color: reportColor(index),
   }))
-  $: if (canvas) schedule(surface, camera, dragging, paused, covered, terrainReports, focusedReport)
+  $: sharedPath = shared ? surface.drape([shared])[0] : undefined
+  $: if (canvas) schedule(surface, camera, dragging, paused, covered, terrainReports, focusedReport, sharedPath)
   function schedule(
     model: Surface,
     view: Camera,
@@ -113,11 +117,12 @@
     obscured: boolean,
     reportLines: TerrainReport[],
     focus: number | undefined,
+    approach: typeof sharedPath,
   ) {
     cancelAnimationFrame(frame)
     if (document.hidden || obscured) return
     frame = requestAnimationFrame((time) => {
-      const scene = draw(canvas, model, view, dragging, reportLines, focus)
+      const scene = draw(canvas, model, view, dragging, reportLines, focus, approach)
       origin = scene?.origin
       const animate = scene?.animate
       if (!animate) return
@@ -185,11 +190,11 @@
   }
   onMount(() => {
     const abort = new AbortController()
-    const terrainData = pendingGrid ?? readTerrain(trail, abort.signal)
+    const terrainData = pendingGrid ?? readTerrain({ id: terrainId, version: trail.version }, abort.signal)
     terrainData
       .then((data) => { if (!abort.signal.aborted) grid = data })
       .catch(() => { if (!abort.signal.aborted) unavailable = true })
-    const refresh = () => schedule(surface, camera, dragging, paused, covered, terrainReports, focusedReport)
+    const refresh = () => schedule(surface, camera, dragging, paused, covered, terrainReports, focusedReport, sharedPath)
     const observer = new ResizeObserver(refresh)
     canvas.addEventListener('wheel', zoomWheel, { passive: false, signal: abort.signal })
     motion.addEventListener('change', refresh, { signal: abort.signal })

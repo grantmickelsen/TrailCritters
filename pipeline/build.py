@@ -92,6 +92,35 @@ def posting_index(postings, put, compact):
     return index
 
 
+def validate_hike(hike, species):
+    segments = hike["segments"]
+    w, s, e, n = hike["bounds"]
+    for segment in segments.values():
+        if any(not (w <= x <= e and s <= y <= n) for x, y in segment["line"]):
+            raise ValueError("Hike segment lies outside its terrain bounds")
+        if report := segment.get("report"):
+            for sid, (hits, visits) in report["reports"].items():
+                if (sid not in species or not RULES["profileDetections"] <= hits <= visits
+                        or visits < RULES["profileVisits"]):
+                    raise ValueError("Invalid hike report")
+    options = set()
+    for option in hike["options"]:
+        if option["id"] in options or len(option["profile"]) == 1:
+            raise ValueError("Invalid hike option")
+        options.add(option["id"])
+        last = None
+        for step in option["steps"]:
+            segment = segments.get(step.lstrip("-"))
+            if not segment:
+                raise ValueError("Hike references an unknown segment")
+            first, end = segment["line"][0], segment["line"][-1]
+            if step.startswith("-"):
+                first, end = end, first
+            if last is not None and last != first:
+                raise ValueError("Disconnected hike option")
+            last = end
+
+
 def emit(folder, trails, taxa, meta, aliases, sections=None, nearby=None):
     def put(name,data):
         (folder/name).write_bytes(encode(data))
@@ -112,9 +141,16 @@ def emit(folder, trails, taxa, meta, aliases, sections=None, nearby=None):
         trail = {k:row[k] for k in ("id","name","aliases","region","area","anchor","bounds","lines",
             "length_m","gain_m","difficulty","habitats","rich","visits","rows")}
         trail.update(sources=sorted(row["members"]),version=meta["release"])
+        if row.get("fragments"):
+            trail["mapped_network"] = True
+        if "hike" in row:
+            trail["hike"] = row["hike"]
         trail_data[trail["id"]] = trail
         basic = {k:trail[k] for k in ("id","name","area","anchor","bounds","region","rich")}
-        search.append(dict(**basic,kind="trail",terms=sorted({fold(x) for x in [trail["name"],*trail["aliases"]]})))
+        terms = {fold(x) for x in [trail["name"], *trail["aliases"]]}
+        if "hike" in trail:
+            terms.add(fold(trail["hike"]["title"]))
+        search.append(dict(**basic,kind="trail",terms=sorted(terms)))
         for pair in trail["rows"]:
             postings[pair["species_id"]].append(dict(**basic, **pair, lines=trail["lines"]))
     for taxon in taxa.values():
@@ -134,7 +170,7 @@ def emit(folder, trails, taxa, meta, aliases, sections=None, nearby=None):
     meta["overview"] = [dict(id=r["id"],name=r["name"],area=r["area"],anchor=r["anchor"],
                              rich=r["rich"],count=len(r["rows"])) for r in trails[:24]]
     meta["database"] = []
-    for i,batch in enumerate(chunks([{k:v for k,v in t.items() if k not in ("rows","visits","rich")}
+    for i,batch in enumerate(chunks([{k:v for k,v in t.items() if k not in ("rows","visits","rich","hike")}
                                      for t in trail_data.values()])):
         meta["database"].append(put(f"geometry-{i}.json",batch))
     if not (meta["sample"] or meta.get("baseline") or meta.get("localReview")):
@@ -210,14 +246,18 @@ def validate(folder):
         if set(shard) != species or any(not rows or any(r["species_id"] != sid for r in rows)
                                         for sid, rows in shard.items()):
             raise ValueError("Invalid shared species shard")
-    thumbnails = {}
+    thumbnails, hikes = {}, {}
     for kind in ("trail","species"):
-        validator = jsonschema.Draft202012Validator(schema["$defs"][kind])
+        validator = jsonschema.Draft202012Validator({"$defs": schema["$defs"], "$ref": f"#/$defs/{kind}"})
         for name in set(paths[kind].values()):
             for item in json.loads((folder/name).read_text(encoding="utf8")).values():
                 validator.validate(item)
                 if paths[kind].get(item["id"])!=name or (kind=="trail" and item["version"]!=meta["release"]):
                     raise ValueError("Invalid shard identity or version")
+                if hike := item.get("hike"):
+                    if hike["id"] in paths["trail"] or hikes.setdefault(hike["id"], hike) != hike:
+                        raise ValueError("Conflicting hike data")
+                    validate_hike(hike, paths["species"])
                 if kind == "species" and (item.get("media") or {}).get("url", "").startswith("/"):
                     file = search_thumbnail(item)
                     if (item["media"]["url"] != local_photo(meta["release"], item["id"]) or not file
@@ -320,6 +360,8 @@ def build(output=Path("public/data"), source=None, overture=None):
             (folder/meta["statewideRankings"]).write_bytes(encode(statewide))
         meta.update(coverage=coverage,exclusions=exclusions)
         sections = section_evidence.output() if section_evidence else None
+        if section_evidence:
+            section_evidence.attach_hike_reports()
         if sections:
             coverage["withSections"] = len(sections)
         if source:

@@ -2,6 +2,7 @@ import { tilt, type Surface, type TerrainPoint } from './terrain'
 import { foliage } from './foliage'
 import { atmosphere } from './atmosphere'
 import { waterBuffers, waterLayer } from './water'
+import { sharedRouteColor } from './model'
 
 type Vertex = Surface['vertices'][number] & { x: number; y: number }
 type XY = { x: number; y: number }
@@ -129,9 +130,9 @@ function sunDisc(ctx: CanvasRenderingContext2D, x: number, y: number, radius: nu
 }
 
 export function draw(canvas: HTMLCanvasElement, model: Surface, camera: Camera, dragging: boolean,
-  reports: TerrainReport[], focusedReport: number | undefined) {
+  reports: TerrainReport[], focusedReport: number | undefined, shared: TerrainPoint[] | undefined) {
   const screen = canvas.getContext('2d')!
-  const { vertices, size, routes, flag, dark, sun } = model
+  const { vertices, size, routes, landing, dark, sun } = model
   const width = canvas.clientWidth,
     height = canvas.clientHeight
   if (!width || !height) return
@@ -289,6 +290,11 @@ export function draw(canvas: HTMLCanvasElement, model: Surface, camera: Camera, 
     ctx.strokeStyle = color
     ctx.stroke(trail)
   }
+  if (shared?.length) {
+    path(ctx, shared.map((point) => project(...point)))
+    ctx.strokeStyle = sharedRouteColor(dark)
+    ctx.stroke()
+  }
   ctx.globalAlpha = 1
   const showReport = (index: number) => focusedReport === undefined || focusedReport === index
   reports.forEach(({ lines, color }, index) => {
@@ -310,35 +316,6 @@ export function draw(canvas: HTMLCanvasElement, model: Surface, camera: Camera, 
     ctx.stroke(section)
   })
   ctx.globalAlpha = 1
-  const marker = flag && project(...flag)
-  if (marker) {
-    ctx.save()
-    ctx.translate(marker.x, marker.y)
-    ctx.scale(unit, unit)
-    ctx.fillStyle = '#fff9de'
-    ctx.strokeStyle = '#562d20'
-    ctx.lineWidth = 2
-    ctx.beginPath()
-    ctx.arc(0, 0, 7, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.moveTo(0, 0)
-    ctx.lineTo(0, -36)
-    ctx.lineWidth = 3.5
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.moveTo(0, -36)
-    ctx.lineTo(24, -29)
-    ctx.lineTo(0, -21)
-    ctx.closePath()
-    ctx.fillStyle = '#da5329'
-    ctx.fill()
-    ctx.lineWidth = 2
-    ctx.strokeStyle = '#ffefd0'
-    ctx.stroke()
-    ctx.restore()
-  }
   reports.forEach(({ anchor, color }, index) => {
     const { x, y } = project(...anchor)
     ctx.save()
@@ -367,6 +344,6 @@ export function draw(canvas: HTMLCanvasElement, model: Surface, camera: Camera, 
         screen.drawImage(ctx.canvas, 0, 0)
       }
     : undefined
-  const landing = marker ?? projected[0]?.[0]
-  return { origin: landing && { x: landing.x / ratio, y: landing.y / ratio }, animate }
+  const origin = landing ? project(...landing) : projected[0]?.[0]
+  return { origin: origin && { x: origin.x / ratio, y: origin.y / ratio }, animate }
 }

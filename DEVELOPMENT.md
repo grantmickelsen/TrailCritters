@@ -15,7 +15,7 @@ A release build registers the offline service worker. After opening a trail onli
 
 Choose an animal in search to see its cutout head to a matching trail. Trail searches pick a random animal. Reduced motion skips the transition. Selecting a trail opens a rotatable relief model. Drag horizontally or use the arrow buttons, press the compass to reset, and choose **Map** to return to the surrounding area. On phones, collapse the guide for a larger model.
 
-The model uses a sampled USGS 3DEP surface and ESA WorldCover 2021 land cover. Contour intervals are in feet. Vertical scale varies by trail for readability. The cutaway layers are illustrative, and the flag marks the first point of the stored geometry. The display limits vertical exaggeration where a high rim would hide the route. Missing terrain shows a flat route outline.
+The model uses a sampled USGS 3DEP surface and ESA WorldCover 2021 land cover. Contour intervals are in feet. Vertical scale varies by trail for readability. The cutaway layers are illustrative. The display limits vertical exaggeration where a high rim would hide the route. Missing terrain shows a flat route outline.
 
 LANDFIRE 2025 vegetation type, cover, and height guide the planted areas. Try Fern Canyon for redwoods or Hidden Valley for desert scrub. The sample terrain pack includes all three layers. After regenerating its terrain with `tools/dioramas.py`, run `python tools/vegetation.py` before building the site. Statewide trails load vegetation tiles from the site at approximately 85–110 m spacing. Rebuild those tiles with `python tools/vegetation.py --california` using the existing California boundary input. The browser caches recently used tiles locally.
 
@@ -112,6 +112,10 @@ Run `python -m tools.wildlife_media --help` to acquire a refresh from a compiled
 To add names to an existing local release without rerunning the wildlife build, run `python -m tools.enrich_names PATH_TO_RELEASE --taxonomy .inputs/inaturalist-taxonomy.dwca.zip --out .work/production-data`. Stage the enriched release with its matching terrain directory and regenerate the browser search index with `npm run build`.
 
 ### Overture wildlife sections
+
+Standalone OpenStreetMap trail ways join at shared source nodes. A named access track needs pedestrian designation to appear on its own. A track that belongs to a mapped hiking route can still contribute geometry to that route. Connected USGS features with the same source inventory, official number, and title can form one named entry. The reviewed Llagas connector and Tulare refuge network use their pinned source identifiers. Different trail titles remain searchable where the paths overlap.
+
+The Nevada Fall hike offers Mist Trail, John Muir Trail, and loop options. The options reference one set of shared and branch segments. Each original trail keeps its own guide and title. A common terrain grid covers all three options, so switching branches preserves the view. The loop counts repeated walking distance and displays each qualifying report stretch once.
 
 The build uses Overture’s transportation provenance to check named trail geometry and group eligible wildlife reports into coarse sections. A species detail on a trail offers **Show reports on map** where a section has enough independent evidence. The 3D terrain shows numbered stretches that match the visit counts in the guide. Users can focus one stretch at a time and switch to 2D. The section files contain trail geometry and aggregate counts. The whole-trail guide remains available for every trail.
 

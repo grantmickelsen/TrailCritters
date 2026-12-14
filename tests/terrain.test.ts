@@ -133,7 +133,7 @@ test('the route follows the height grid across sparse segments and keeps disconn
   expect(terrain(flatGrid([-120, 36, -120, 37]), [], true, sun).range).toBe(0)
 })
 
-test('the terrain flag skips the gaps between the mapped pieces of Park Trail', () => {
+test('the animation lands beyond the gaps between the mapped pieces of Park Trail', () => {
   const southEnd: Point = [-122.47336, 37.7873253]
   const lines: Point[][] = [
     [[-122.4692999, 37.7950029], southEnd],
@@ -145,19 +145,19 @@ test('the terrain flag skips the gaps between the mapped pieces of Park Trail', 
   const sun = sunlight(Date.parse('2026-06-21T20:00Z'), southEnd)
   const model = terrain(grid, lines, false, sun)
   expect(model.routes).toHaveLength(4)
-  expect(model.flag).toEqual(model.routes[0].at(-1))
+  expect(model.landing).toEqual(model.routes[0].at(-1))
   const reordered = terrain(grid, [...lines].reverse(), false, sun)
-  expect(reordered.flag).toEqual(model.flag)
+  expect(reordered.landing).toEqual(model.landing)
 })
 
-test('connected loops have no flag and junctions are skipped in favor of an open end', () => {
+test('connected loops have no preferred landing and junctions are skipped in favor of an open end', () => {
   const a: Point = [-120, 36], b: Point = [-120, 36.01], c: Point = [-119.99, 36.01]
   const grid = flatGrid([-120, 36, -119.99, 36.01])
   const sun = sunlight(Date.parse('2026-06-21T20:00Z'), a)
-  expect(terrain(grid, [[a, b, c, a]], false, sun).flag).toBeUndefined()
-  expect(terrain(grid, [[a, b], [b, c], [c, a]], false, sun).flag).toBeUndefined()
+  expect(terrain(grid, [[a, b, c, a]], false, sun).landing).toBeUndefined()
+  expect(terrain(grid, [[a, b], [b, c], [c, a]], false, sun).landing).toBeUndefined()
 
   const junction: Point = [-120, 36.005]
   const model = terrain(grid, [[junction, c], [a, [-120, 36.006]]], false, sun)
-  expect(model.flag).toEqual(model.routes[0].at(-1)?.map((value) => expect.closeTo(value)))
+  expect(model.landing).toEqual(model.routes[0].at(-1)?.map((value) => expect.closeTo(value)))
 })
