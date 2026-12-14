@@ -23,6 +23,7 @@
   export let dark: boolean
   export let selected: Trail | undefined
   export let reports: ReportSection[] = []
+  export let focusedReport: number | undefined = undefined
   export let matching: string[] | undefined
   export let onSelect: (id: string) => void
   export let onView: (view: Box) => void
@@ -67,10 +68,8 @@
   }
   $: reportBounds = boundsForReports(reports)
   $: reportAnchors = reports.map(reportAnchor)
-  export function showReportMap() {
-    if (!selected || !reportBounds) return
-    flatTrail = selected
-    requestAnimationFrame(() => reportBounds && fit(reportBounds, true))
+  export function showReportTerrain() {
+    flatTrail = undefined
   }
   export function trailLanding(id: string) {
     if (selected?.id !== id || covered || !container) return
@@ -363,7 +362,7 @@
     return added
   }
   const protocol = new Protocol()
-  function highlight(line: Line | undefined, ids: string[] | undefined, sections: ReportSection[]) {
+  function highlight(line: Line | undefined, ids: string[] | undefined, sections: ReportSection[], focus = focusedReport) {
     if (!map || !meta || !ready || inRelief) return
     const color = dark ? '#e2a73e' : '#b5532f'
     const source = map.getSource('active') as import('maplibre-gl').GeoJSONSource
@@ -394,7 +393,7 @@
         })
     } else source.setData(data)
     for (const id of ['glow', 'active']) {
-      map.setPaintProperty(id, 'line-opacity', sections.length ? 0.28 : 1)
+      map.setPaintProperty(id, 'line-opacity', sections.length ? 0.18 : 1)
       map.moveLayer(id)
     }
     const reportsSource = map.getSource('wildlife-sections') as import('maplibre-gl').GeoJSONSource | undefined
@@ -404,7 +403,7 @@
         features: sections.map((section, index) => ({
           type: 'Feature' as const,
           geometry: { type: 'MultiLineString' as const, coordinates: section.lines },
-          properties: { color: reportColor(index) },
+          properties: { color: reportColor(index), opacity: focus === undefined || focus === index ? 1 : 0.22 },
         })),
       }
       if (reportsSource) reportsSource.setData(observations)
@@ -415,6 +414,7 @@
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
             'line-color': ['get', 'color'],
+            'line-opacity': ['get', 'opacity'],
             'line-width': 6,
           },
         })
@@ -496,13 +496,13 @@
     map.setStyle(style(meta), { diff: false })
   }
   let highlightFrame = 0
-  function refreshHighlight(line: Line | undefined, ids: string[] | undefined, sections: ReportSection[]) {
+  function refreshHighlight(line: Line | undefined, ids: string[] | undefined, sections: ReportSection[], focus: number | undefined) {
     cancelAnimationFrame(highlightFrame)
     highlightFrame = requestAnimationFrame(() => {
-      highlightFrame = requestAnimationFrame(() => highlight(line, ids, sections))
+      highlightFrame = requestAnimationFrame(() => highlight(line, ids, sections, focus))
     })
   }
-  $: if (ready && !inRelief) refreshHighlight(selected, matching, reports)
+  $: if (ready && !inRelief) refreshHighlight(selected, matching, reports, focusedReport)
   function outlinePoint([x, y]: Point, b: Box): Point {
     const extent = Math.max(b[2] - b[0], b[3] - b[1], 0.00001)
     return [200 + ((x - (b[0] + b[2]) / 2) * 310) / extent,
@@ -633,7 +633,7 @@
       {#key selected}
         <svelte:component this={terrain.default} bind:this={model} trail={selected}
           pendingGrid={relief?.id === selected.id && relief.version === selected.version ? relief.grid : undefined}
-          {dark} {sheet} {now} {reading} {offline} {externalContent} {covered} />
+          {dark} {sheet} {now} {reading} {offline} {externalContent} {covered} {reports} {focusedReport} />
       {/key}
     {:catch}
       <p class="map-error">Terrain unavailable. Choose Map to see the route.</p>
@@ -646,6 +646,7 @@
           <polyline
             fill="none"
             stroke="var(--rust)"
+            opacity={reports.length ? 0.25 : 1}
             stroke-width="4"
             points={outlinePoints(line, b)}
           />
@@ -653,13 +654,16 @@
         {#each reports as section, i}
           {#each section.lines as line}
             <polyline fill="none" stroke={reportColor(i)} stroke-width="6"
+              opacity={focusedReport === undefined || focusedReport === i ? 1 : 0.22}
               stroke-linecap="round" stroke-linejoin="round" points={outlinePoints(line, b)} />
           {/each}
         {/each}
         {#each reportAnchors as anchor, i}
           {@const [x, y] = outlinePoint(anchor, b)}
-          <circle cx={x} cy={y} r="11" fill={reportColor(i)} stroke="#152b31" stroke-width="2" />
-          <text x={x} y={y} dy=".34em" text-anchor="middle" font-size="13" font-weight="800" fill="#152b31">{i + 1}</text>
+          <g opacity={focusedReport === undefined || focusedReport === i ? 1 : 0.35}>
+            <circle cx={x} cy={y} r="11" fill={reportColor(i)} stroke="#152b31" stroke-width="2" />
+            <text x={x} y={y} dy=".34em" text-anchor="middle" font-size="13" font-weight="800" fill="#152b31">{i + 1}</text>
+          </g>
         {/each}
       </svg>
     {:else}<p class="map-error">Map unavailable. Search or browse the field guide.</p>{/if}
@@ -669,7 +673,8 @@
         {@const label = position(anchor, frame)}
         {#if pinInView(label, frame, sheet)}
           <span class="section-number map-section-number" aria-hidden="true" style:left={label.x + 'px'}
-            style:top={label.y + 'px'} style:--section-color={reportColor(i)}>{i + 1}</span>
+            style:top={label.y + 'px'} style:--section-color={reportColor(i)}
+            style:opacity={focusedReport === undefined || focusedReport === i ? 1 : 0.35}>{i + 1}</span>
         {/if}
       {/each}
     {/if}
@@ -715,7 +720,7 @@
       onclick={() => {
         if (inRelief) {
           flatTrail = selected
-          requestAnimationFrame(() => selected && fit(selected.bounds, true))
+          requestAnimationFrame(() => selected && fit(reportBounds ?? selected.bounds, true))
         } else flatTrail = undefined
       }}
     >

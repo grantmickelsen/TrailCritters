@@ -1,4 +1,4 @@
-import { tilt, type Surface } from './terrain'
+import { tilt, type Surface, type TerrainPoint } from './terrain'
 import { foliage } from './foliage'
 import { atmosphere } from './atmosphere'
 import { waterBuffers, waterLayer } from './water'
@@ -6,6 +6,7 @@ import { waterBuffers, waterLayer } from './water'
 type Vertex = Surface['vertices'][number] & { x: number; y: number }
 type XY = { x: number; y: number }
 export type Camera = { azimuth: number; elevation: number; zoom: number }
+export type TerrainReport = { lines: TerrainPoint[][]; anchor: TerrainPoint; color: string }
 
 export const initialCamera: Camera = { azimuth: -Math.PI / 5, elevation: Math.asin(tilt), zoom: 1 }
 const initialVertical = Math.cos(initialCamera.elevation)
@@ -127,7 +128,8 @@ function sunDisc(ctx: CanvasRenderingContext2D, x: number, y: number, radius: nu
   ctx.restore()
 }
 
-export function draw(canvas: HTMLCanvasElement, model: Surface, camera: Camera, dragging: boolean) {
+export function draw(canvas: HTMLCanvasElement, model: Surface, camera: Camera, dragging: boolean,
+  reports: TerrainReport[], focusedReport: number | undefined) {
   const screen = canvas.getContext('2d')!
   const { vertices, size, routes, flag, dark, sun } = model
   const width = canvas.clientWidth,
@@ -282,10 +284,32 @@ export function draw(canvas: HTMLCanvasElement, model: Surface, camera: Camera, 
     [9, '#fff7d6'],
     [5.4, dark ? '#ed8c32' : '#be4323'],
   ] as const) {
+    ctx.globalAlpha = reports.length ? 0.32 : 1
     ctx.lineWidth = thickness * unit
     ctx.strokeStyle = color
     ctx.stroke(trail)
   }
+  ctx.globalAlpha = 1
+  const showReport = (index: number) => focusedReport === undefined || focusedReport === index
+  reports.forEach(({ lines, color }, index) => {
+    const section = new Path2D()
+    for (const line of lines) {
+      const start = project(...line[0])
+      section.moveTo(start.x, start.y)
+      for (const point of line) {
+        const p = project(...point)
+        section.lineTo(p.x, p.y)
+      }
+    }
+    ctx.globalAlpha = showReport(index) ? 1 : 0.23
+    ctx.lineWidth = 8 * unit
+    ctx.strokeStyle = '#152b31'
+    ctx.stroke(section)
+    ctx.lineWidth = 5.5 * unit
+    ctx.strokeStyle = color
+    ctx.stroke(section)
+  })
+  ctx.globalAlpha = 1
   const marker = flag && project(...flag)
   if (marker) {
     ctx.save()
@@ -315,6 +339,26 @@ export function draw(canvas: HTMLCanvasElement, model: Surface, camera: Camera, 
     ctx.stroke()
     ctx.restore()
   }
+  reports.forEach(({ anchor, color }, index) => {
+    const { x, y } = project(...anchor)
+    ctx.save()
+    ctx.globalAlpha = showReport(index) ? 1 : 0.4
+    ctx.translate(x, y)
+    ctx.scale(ratio, ratio)
+    ctx.beginPath()
+    ctx.arc(0, 0, 10, 0, Math.PI * 2)
+    ctx.fillStyle = color
+    ctx.fill()
+    ctx.strokeStyle = '#152b31'
+    ctx.lineWidth = 2
+    ctx.stroke()
+    ctx.fillStyle = '#152b31'
+    ctx.font = '800 13px "Nunito Variable", sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(String(index + 1), 0, 1)
+    ctx.restore()
+  })
   const animate = background
     ? (seconds: number) => {
         screen.clearRect(0, 0, canvas.width, canvas.height)

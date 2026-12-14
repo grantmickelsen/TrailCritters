@@ -84,6 +84,7 @@
     nearbyDetail = false,
     tab = -1
   let sections: ReportSection[] = [], sectionRequest = 0, showSections = false, revealOnLoad = false
+  let focusedReport: number | undefined, reportHeading: HTMLHeadingElement | undefined
   let map: Map, scroll: HTMLElement, input: HTMLInputElement, panel: HTMLElement, file: HTMLInputElement
   let searchBox: HTMLElement
   let width = window.innerWidth,
@@ -263,6 +264,7 @@
     const request = ++sectionRequest
     sections = []
     showSections = false
+    focusedReport = undefined
     if (!release?.sources['Overture Maps'] || selected?.trail.version !== release.release || !species) return
     const result = await sectionReports(release, selected, species).catch(() => [])
     if (request !== sectionRequest) return
@@ -273,7 +275,12 @@
     showSections = true
     if (mobile && snap > 1) snap = 1
     await tick()
-    map?.showReportMap()
+    scroll.scrollTop = 0
+    reportHeading?.focus({ preventScroll: true })
+    map?.showReportTerrain()
+  }
+  function focusReport(index: number) {
+    focusedReport = focusedReport === index ? undefined : index
   }
   $: clock = solar(now, trail?.anchor ?? center(view))
   $: dark = mode ?? (systemDark || clock.dark)
@@ -775,6 +782,32 @@
     width="192" height="192" onerror={(event) => event.currentTarget.setAttribute('hidden', '')} />
 {/snippet}
 
+{#snippet reportSectionList(onMap: boolean)}
+  <div class="section-reports" class:map-report-key={onMap}>
+    <h2>Reports by trail section</h2>
+    {#if onMap}<p>Colors mark stretches with reports. {sections.length > 1 ? 'Choose a row to focus that stretch.' : ''}</p>{/if}
+    <ul>
+      {#each sections as section, i}
+        {#snippet sectionLabel()}
+          <span class="section-number" style:--section-color={reportColor(i)} aria-hidden="true">{i + 1}</span>
+          <span class="grow">{section.label}</span><strong>{section.visits.toLocaleString()} visits</strong>
+        {/snippet}
+        <li>
+          {#if onMap && sections.length > 1}
+            <button class="report-section-row" aria-pressed={focusedReport === i} onclick={() => focusReport(i)}>
+              {@render sectionLabel()}
+            </button>
+          {:else}{@render sectionLabel()}{/if}
+        </li>
+      {/each}
+    </ul>
+    <p>Counts reflect reporting effort.</p>
+    {#if !onMap}
+      <button class="text-action" onclick={revealSections}><MapPin size={17} /> Show reports on map</button>
+    {/if}
+  </div>
+{/snippet}
+
 {#snippet wildlifeIcon(group: string, size: number)}
   <svelte:component this={groupIcons[group] ?? Leaf} {size} aria-hidden="true" />
 {/snippet}
@@ -1184,6 +1217,10 @@
             {@const photo = samplePhotos?.[animal.id] ?? localMedia(animal)}
           <div class="block detail">
             {#if trail}<small>{nearbyDetail ? 'Reported near ' : ''}{trail.name}</small>{/if}
+            {#if showSections && sections.length}
+              <h1 class="report-map-heading" tabindex="-1" bind:this={reportHeading}>{animal.name}</h1>
+              {@render reportSectionList(true)}
+            {/if}
             <div class="profile">
               {#if photo}
                 <figure>
@@ -1203,7 +1240,7 @@
                 </figure>
               {:else}{@render speciesArt(animal)}{/if}
               <div>
-                <h1 tabindex="-1">{animal.name}</h1>
+                {#if !showSections}<h1 tabindex="-1">{animal.name}</h1>{/if}
                 {#if nearbyDetail && pair}
                   <span class="report-name">
                     <small>{pair.k.toLocaleString()} nearby {pair.k === 1 ? 'reporting visit' : 'reporting visits'}</small>
@@ -1220,19 +1257,7 @@
               </div>
             </div>
             {#if trail}
-              {#if sections.length}
-                <div class="section-reports" aria-label="Reports by trail section">
-                  <h2>Reports by trail section</h2>
-                  <ul>
-                    {#each sections as section, i}
-                      <li><span class="section-number" style:--section-color={reportColor(i)} aria-hidden="true">{i + 1}</span>
-                        <span class="grow">{section.label}</span><strong>{section.visits} visits</strong></li>
-                    {/each}
-                  </ul>
-                  <p>Counts reflect reporting effort.</p>
-                  <button class="text-action" onclick={revealSections}><MapPin size={17} /> Show reports on map</button>
-                </div>
-              {/if}
+              {#if sections.length && !showSections}{@render reportSectionList(false)}{/if}
               <button class="primary wide" onclick={() => spot(animal!)}>
                 <PawPrint size={19} />Spotted it!
               </button>
@@ -1482,6 +1507,7 @@
         covered={mobile && (snap === 2 || suggesting)}
         selected={trail}
         reports={showSections ? sections : []}
+        {focusedReport}
         matching={page === 'species' && !trail ? rank?.matching : undefined}
         {sheet}
         onSelect={openTrail}

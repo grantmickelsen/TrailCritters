@@ -4,6 +4,7 @@ import { habitat, type Conditions } from './ecology'
 import SunCalc from 'suncalc'
 import type { Grid } from './terrain-data'
 export type { Grid } from './terrain-data'
+export type TerrainPoint = [u: number, v: number, height: number]
 
 // Keep the route visible as a flat cutout for older guides without terrain packs.
 export function flatGrid([w, s, e, n]: Box): Grid {
@@ -149,15 +150,19 @@ export function terrain(
       ? (1 - a - b) * z[at(x, y)] + a * ne + b * sw
       : (a + b - 1) * z[at(x + 1, y + 1)] + (1 - b) * ne + (1 - a) * sw
   }
+  const gridPoint = ([lng, lat]: Point): Point => [(lng - west) / (east - west), (north - lat) / (north - south)]
+  function place(point: Point): TerrainPoint {
+    const [u, v] = gridPoint(point)
+    return [u, v, height(u, v)]
+  }
   // Interpolate along long segments so even sparse paths follow hills and valleys.
-  const routes = lines
-    .map((line) => {
-      const result: number[][] = []
+  function drape(paths: Point[][]) {
+    return paths.filter(line => line.length).map((line) => {
+      const result: TerrainPoint[] = []
       let a = 0,
         b = 0
-      for (const [lng, lat] of line) {
-        const u = (lng - west) / (east - west),
-          v = (north - lat) / (north - south)
+      for (const point of line) {
+        const [u, v] = gridPoint(point)
         const count = result.length ? Math.max(1, Math.ceil(Math.hypot(u - a, v - b) * top * 2)) : 1
         for (let j = 1; j <= count; j++) {
           const x = a + ((u - a) * j) / count,
@@ -169,7 +174,8 @@ export function terrain(
       }
       return result
     })
-    .filter((path) => path.length)
+  }
+  const routes = drape(lines)
 
   // A low trail behind a high rim can otherwise be drawn across the exposed
   // rock face. Limit the display scale once for all camera bearings. When a
@@ -196,11 +202,7 @@ export function terrain(
     for (const route of routes) for (const p of route) p[2] = height(p[0], p[1])
   }
   const endpoint = trailEndpoint(lines)
-  let flag: [number, number, number] | undefined
-  if (endpoint) {
-    const u = (endpoint[0] - west) / (east - west), v = (north - endpoint[1]) / (north - south)
-    flag = [u, v, height(u, v)]
-  }
+  const flag = endpoint && place(endpoint)
 
   const base = environment.cells.map((cell) => cell.rgb)
   const rock = dark ? [130, 142, 148] : [205, 198, 188]
@@ -246,6 +248,8 @@ export function terrain(
     vertices,
     environment,
     routes,
+    drape,
+    place,
     flag,
     size,
     step,

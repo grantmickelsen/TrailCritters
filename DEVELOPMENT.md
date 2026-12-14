@@ -113,7 +113,7 @@ To add names to an existing local release without rerunning the wildlife build, 
 
 ### Overture wildlife sections
 
-The build uses Overture’s transportation provenance to check named trail geometry and group eligible wildlife reports into coarse sections. A species detail on a trail offers **Show reports on map** where the section has enough independent evidence. The map shades qualifying stretches by recorded visits. The section files contain trail geometry and aggregate counts. The whole-trail guide remains available for every trail.
+The build uses Overture’s transportation provenance to check named trail geometry and group eligible wildlife reports into coarse sections. A species detail on a trail offers **Show reports on map** where a section has enough independent evidence. The 3D terrain shows numbered stretches that match the visit counts in the guide. Users can focus one stretch at a time and switch to 2D. The section files contain trail geometry and aggregate counts. The whole-trail guide remains available for every trail.
 
 The private `.inputs/overture-trail-spans.parquet` produced by `python -m tools.overture.export` is reusable across wildlife updates. The local snapshot command pins it if present. If the manifest was prepared without it, append `--overture .inputs/overture-trail-spans.parquet` to the release build command. A monthly manifest may instead pin the same filename under `inputs` and supply its location under `downloads`. To refresh the Overture pin, extract the new regional sources, export a fresh span file, and check length coverage and the Yosemite fork using the [investigation commands](reports/2026-12/overture/findings.md#reproduce-locally).
 

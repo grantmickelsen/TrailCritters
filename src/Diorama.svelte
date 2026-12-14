@@ -13,10 +13,11 @@
     type Flora,
     type Satellite,
   } from './observations'
-  import type { Reading, Trail } from './model'
+  import type { Reading, ReportSection, Trail } from './model'
+  import { reportAnchor, reportColor } from './report-sections'
   import { flatGrid, sunlight, terrain, type Grid, type Surface } from './terrain'
   import { readTerrain } from './terrain-data'
-  import { draw, initialCamera, type Camera } from './project'
+  import { draw, initialCamera, type Camera, type TerrainReport } from './project'
 
   export let trail: Trail
   export let dark: boolean
@@ -27,6 +28,8 @@
   export let externalContent: boolean
   export let covered: boolean
   export let pendingGrid: Promise<Grid> | undefined = undefined
+  export let reports: ReportSection[] = []
+  export let focusedReport: number | undefined = undefined
   let flora: Flora | undefined
   let imagery: Satellite | undefined
   let request: AbortController | undefined
@@ -96,18 +99,25 @@
     flora,
     satellite: imagery,
   })
-  $: if (canvas) schedule(surface, camera, dragging, paused, covered)
+  $: terrainReports = reports.map((section, index) => ({
+    lines: surface.drape(section.lines),
+    anchor: surface.place(reportAnchor(section)),
+    color: reportColor(index),
+  }))
+  $: if (canvas) schedule(surface, camera, dragging, paused, covered, terrainReports, focusedReport)
   function schedule(
     model: Surface,
     view: Camera,
     dragging: boolean,
     frozen: boolean,
     obscured: boolean,
+    reportLines: TerrainReport[],
+    focus: number | undefined,
   ) {
     cancelAnimationFrame(frame)
     if (document.hidden || obscured) return
     frame = requestAnimationFrame((time) => {
-      const scene = draw(canvas, model, view, dragging)
+      const scene = draw(canvas, model, view, dragging, reportLines, focus)
       origin = scene?.origin
       const animate = scene?.animate
       if (!animate) return
@@ -179,7 +189,7 @@
     terrainData
       .then((data) => { if (!abort.signal.aborted) grid = data })
       .catch(() => { if (!abort.signal.aborted) unavailable = true })
-    const refresh = () => schedule(surface, camera, dragging, paused, covered)
+    const refresh = () => schedule(surface, camera, dragging, paused, covered, terrainReports, focusedReport)
     const observer = new ResizeObserver(refresh)
     canvas.addEventListener('wheel', zoomWheel, { passive: false, signal: abort.signal })
     motion.addEventListener('change', refresh, { signal: abort.signal })
@@ -205,6 +215,7 @@
     title={sunLabel}
     aria-label={trail.name +
       ' in 3D. ' +
+      (reports.length ? 'Numbered lines mark stretches with wildlife reports. ' : '') +
       sunLabel +
       '. Drag to orbit. Pinch, scroll, or use the zoom buttons to zoom.'}
     onpointerdown={startDrag}
@@ -269,12 +280,13 @@
   </div>
   <div class="legend">
     {#if grid}
-      <span class="route"></span> Trail <span class="contour"></span>
+      {#if reports.length}Numbered stretches · Wildlife reports{:else}<span class="route"></span> Trail{/if}
+      <span class="contour"></span>
       {surface.range ? surface.step.toLocaleString() + ' ft contours' : 'Level terrain'}
       {grid.partial ? ' · Interpolated' : ''}
     {:else if unavailable}Elevation unavailable{:else}Loading terrain…{/if}
   </div>
-  <small>© OpenStreetMap · USGS 3DEP · ESA WorldCover 2021</small>
+  <small>© OpenStreetMap · USGS 3DEP · ESA WorldCover 2021{#if reports.length} · <a href="https://www.overturemaps.org/">Overture Maps</a>{/if}</small>
   {#if grid}
     <details>
       <summary>Scene data</summary>

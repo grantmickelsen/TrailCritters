@@ -1065,6 +1065,26 @@ svg.outline {
 .section-reports ul { list-style: none; padding: 0; }
 .section-reports li { display: flex; align-items: center; gap: .55rem; padding-block: .35rem; }
 .section-reports strong { white-space: nowrap; }
+.report-map-heading { margin-top: 5px; font-size: 24px; }
+.map-report-key { margin-block: 10px 18px; }
+.map-report-key h2 { margin: 0 0 5px; font-size: 18px; }
+.map-report-key p { margin: 5px 0; font-size: 13px; }
+.map-report-key ul { margin: 4px 0; }
+.map-report-key li { padding-block: 2px; }
+.report-section-row {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 5px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  font-size: 14px;
+  text-align: left;
+}
+.report-section-row:hover, .report-section-row[aria-pressed='true'] { background: var(--hover); }
+.report-section-row[aria-pressed='true'] { border-color: var(--forest); }
 .section-number {
   display: inline-grid;
   place-items: center;
