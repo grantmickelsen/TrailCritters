@@ -96,10 +96,9 @@ def restore(archive_dir, site, expected_hash):
 
 
 def ui_path(name):
-    return (name in {"index.html", "sw.js", "data/current.json"}
+    return (name in {"index.html", "sw.js"}
             or re.fullmatch(r"assets/[A-Za-z0-9][A-Za-z0-9_.-]*", name)
-            or re.fullmatch(r"place-trails-v1/(?:places|ca-[a-z0-9-]+)[.]bin", name)
-            or re.fullmatch(r"trail-guides-v1/ca-[a-z0-9-]+/(?:index-[0-9]+[.]json|guides-[0-9]+[.]bin)", name))
+            or re.fullmatch(r"place-trails-v1/(?:places|ca-[a-z0-9-]+)[.]bin", name))
 
 
 def patch(site, archive, expected_hash):

@@ -41,7 +41,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: python tools/pages_project.py
-      - name: Restore the exact reviewed static build
+      - name: Restore the checksummed statewide release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -49,11 +49,9 @@ jobs:
           tag=$(jq -er '.draft' .github/staged-pages.json)
           hash=$(jq -er '.manifestSha' .github/staged-pages.json)
           expected=$(jq -er '.archiveCount + 1' .github/staged-pages.json)
-          patch=$(jq -r '.patchSha // empty' .github/staged-pages.json)
-          if [[ -n "$patch" ]]; then expected=$((expected + 1)); fi
           test "$(gh release view "$tag" --json isDraft --jq '.isDraft')" = true
           for attempt in {1..120}; do
-            complete=$(gh release view "$tag" --json assets --jq '[.assets[] | select(.state=="uploaded")] | length')
+            complete=$(gh release view "$tag" --json assets --jq '[.assets[] | select(.state=="uploaded" and (.name=="site-transfer.json" or (.name|test("^site-[0-9]+\\.zip$"))))] | length')
             if [[ "$complete" == "$expected" ]]; then break; fi
             if (( attempt == 1 || attempt % 4 == 0 )); then
               echo "Waiting for the staged transfer ($complete/$expected assets uploaded)"
@@ -63,18 +61,16 @@ jobs:
           test "$complete" = "$expected"
           mkdir "$RUNNER_TEMP/pages-transfer"
           gh release download "$tag" --pattern 'site-*.zip' --pattern site-transfer.json --dir "$RUNNER_TEMP/pages-transfer"
-          python tools/pages_asset_transfer.py restore --archives "$RUNNER_TEMP/pages-transfer" --site "$RUNNER_TEMP/pages-site" --manifest-sha "$hash"
-          if [[ -n "$patch" ]]; then
-            gh release download "$tag" --pattern search-speed.zip --dir "$RUNNER_TEMP/pages-transfer"
-            python tools/pages_asset_transfer.py patch --site "$RUNNER_TEMP/pages-site" --archive "$RUNNER_TEMP/pages-transfer/search-speed.zip" --patch-sha "$patch"
-          fi
-          overlay=$(jq -r '.frontendOverlay.draft // empty' .github/staged-pages.json)
-          if [[ -n "$overlay" ]]; then
-            overlay_hash=$(jq -er '.frontendOverlay.sha256' .github/staged-pages.json)
-            test "$(gh release view "$overlay" --json isDraft --jq '.isDraft')" = true
-            gh release download "$overlay" --pattern frontend.zip --dir "$RUNNER_TEMP/pages-transfer"
-            python tools/pages_asset_transfer.py patch --site "$RUNNER_TEMP/pages-site" --archive "$RUNNER_TEMP/pages-transfer/frontend.zip" --patch-sha "$overlay_hash"
-          fi
+          python tools/pages_asset_transfer.py restore --archives "$RUNNER_TEMP/pages-transfer" --site "$RUNNER_TEMP/pages-snapshot" --manifest-sha "$hash"
+          test "$(jq -er '.release' "$RUNNER_TEMP/pages-snapshot/data/current.json")" = "$REVIEWED_RELEASE"
+          find "$RUNNER_TEMP/pages-transfer" -maxdepth 1 -type f -delete
+      - name: Build the frontend from the checked-in source
+        run: |
+          set -euo pipefail
+          npm ci
+          TRAILCRITTERS_DATA_DIR="$RUNNER_TEMP/pages-snapshot/data" \
+            TRAILCRITTERS_TERRAIN_DIR="$RUNNER_TEMP/pages-snapshot/terrain" \
+            npm run build -- --outDir "$RUNNER_TEMP/pages-site"
           test "$(jq -er '.release' "$RUNNER_TEMP/pages-site/data/current.json")" = "$REVIEWED_RELEASE"
       - name: Check the deployment file and release budgets
         run: |
