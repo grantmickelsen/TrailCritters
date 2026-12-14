@@ -99,8 +99,21 @@ jobs:
           set -euo pipefail
           npx --yes wrangler@4.173.1 pages deploy "$RUNNER_TEMP/pages-site" --project-name "$PROJECT" --branch main
           live="https://$PROJECT.pages.dev"
-          curl --fail --silent --show-error --retry 12 --retry-delay 5 --retry-all-errors "$live/data/current.json" -o "$RUNNER_TEMP/live-current.json"
-          cmp "$RUNNER_TEMP/live-current.json" "$RUNNER_TEMP/pages-site/data/current.json"
-          curl --fail --silent --show-error --retry 4 --retry-all-errors "$live/" -o "$RUNNER_TEMP/live-index.html"
-          cmp "$RUNNER_TEMP/live-index.html" "$RUNNER_TEMP/pages-site/index.html"
+          wait_for_live_asset() {
+            local url_path=$1 file_path=$2
+            for attempt in {1..18}; do
+              if curl --fail --silent --show-error --max-time 20 \
+                  "$live$url_path?deploy=$GITHUB_SHA-$attempt" -o "$RUNNER_TEMP/live-asset" &&
+                  cmp -s "$RUNNER_TEMP/live-asset" "$RUNNER_TEMP/pages-site/$file_path"; then
+                return 0
+              fi
+              sleep 5
+            done
+            echo "Live asset did not match the staged build: $url_path" >&2
+            return 1
+          }
+          wait_for_live_asset /data/current.json data/current.json
+          wait_for_live_asset / index.html
+          wait_for_live_asset /place-trails-v1/places.bin place-trails-v1/places.bin
+          wait_for_live_asset "/place-trails-v1/$REVIEWED_RELEASE.bin" "place-trails-v1/$REVIEWED_RELEASE.bin"
           echo "Live release $REVIEWED_RELEASE at $live" >> "$GITHUB_STEP_SUMMARY"

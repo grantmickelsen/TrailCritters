@@ -1,5 +1,6 @@
 """Fail closed on incomplete or over-budget Pages artifacts, before any upload."""
 import argparse
+import gzip
 import json
 from pathlib import Path
 import sys
@@ -37,6 +38,12 @@ def check(root,preview=None):
         raise ValueError("A complete statewide release is required for publication")
     if any(p.name not in {"current.json",release} for p in data.iterdir()):
         raise ValueError("Stage only the current production release")
+    manifest = json.loads((folder/meta["manifest"]).read_bytes())
+    place_assets = [root/"place-trails-v1"/name for name in ("places.bin", release+".bin")]
+    place_keys, place_index = (json.loads(gzip.decompress(asset.read_bytes())) for asset in place_assets)
+    if (not place_keys or set(place_keys) != place_index["places"].keys() or not place_index["trails"]
+            or any(trail["id"] not in manifest["trail"] for trail in place_index["trails"])):
+        raise ValueError("Incomplete place search index")
     lookup=pointer.get("searchLookup")
     if lookup:
         if lookup != "/search-v1/" + release:
@@ -52,6 +59,9 @@ def check(root,preview=None):
         return response
     if get("/data/current.json").json()!=pointer:
         raise ValueError("Unexpected release at preview")
+    for asset in place_assets:
+        if get("/"+asset.relative_to(root).as_posix()).content != asset.read_bytes():
+            raise ValueError("Preview place search index mismatch")
     if lookup and get(lookup+"/0.json").content!=(parts/"0.json").read_bytes():
         raise ValueError("Preview search index mismatch")
     if get("/").content!=(root/"index.html").read_bytes():
@@ -61,7 +71,6 @@ def check(root,preview=None):
         photo = get(f"/data/{release}/{thumbnail}")
         if "image/webp" not in photo.headers.get("Content-Type", "") or photo.content != (folder/thumbnail).read_bytes():
             raise ValueError("Preview wildlife thumbnail mismatch")
-    manifest = json.loads((folder/meta["manifest"]).read_bytes())
     for kind in ("sections", "nearby"):
         shard = next(iter(manifest.get(kind, {}).values()), None)
         if shard and get(f"/data/{release}/{shard}").content != (folder/shard).read_bytes():
