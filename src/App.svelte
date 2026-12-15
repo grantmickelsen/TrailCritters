@@ -1,88 +1,45 @@
 <script lang="ts">
+  // The app shell: bootstrap, search, in-app history, top-level state and
+  // the page that is showing. Each page renders in its own component.
   import { onMount, tick } from 'svelte'
   import PawPrint from '@lucide/svelte/icons/paw-print'
   import BookOpen from '@lucide/svelte/icons/book-open'
   import Search from '@lucide/svelte/icons/search'
   import X from '@lucide/svelte/icons/x'
-  import AreaLabel from './AreaLabel.svelte'
-  import TrailArea from './TrailArea.svelte'
-  import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import ArrowRight from '@lucide/svelte/icons/arrow-right'
   import MapPin from '@lucide/svelte/icons/map-pin'
-  import Download from '@lucide/svelte/icons/download'
-  import Upload from '@lucide/svelte/icons/upload'
   import Info from '@lucide/svelte/icons/info'
-  import Mountain from '@lucide/svelte/icons/mountain'
-  import Sun from '@lucide/svelte/icons/sun'
   import ChevronDown from '@lucide/svelte/icons/chevron-down'
   import ChevronUp from '@lucide/svelte/icons/chevron-up'
   import Minus from '@lucide/svelte/icons/minus'
-  import Leaf from '@lucide/svelte/icons/leaf'
-  import Bird from '@lucide/svelte/icons/bird'
-  import Bug from '@lucide/svelte/icons/bug'
-  import Turtle from '@lucide/svelte/icons/turtle'
-  import Footprints from '@lucide/svelte/icons/footprints'
-  import CloudSun from '@lucide/svelte/icons/cloud-sun'
   import WifiOff from '@lucide/svelte/icons/wifi-off'
-  import Star from '@lucide/svelte/icons/star'
   import Map from './Map.svelte'
   import Critter from './Critter.svelte'
+  import Welcome from './Welcome.svelte'
+  import SearchResults from './SearchResults.svelte'
+  import HomePage from './HomePage.svelte'
+  import TrailPage from './TrailPage.svelte'
+  import SpeciesPage from './SpeciesPage.svelte'
+  import LifeList from './LifeList.svelte'
+  import PrivacyPage from './PrivacyPage.svelte'
+  import AboutPage from './AboutPage.svelte'
   import { chooseCritter, type Journey } from './critter'
   import { pilotPhotos } from './wildlife-thumbnails'
-  import Badge from './Badge.svelte'
-  import Identification from './Identification.svelte'
-  import HikeOptions from './HikeOptions.svelte'
-  import Welcome from './Welcome.svelte'
-  import {
-    art,
-    bands,
-    center,
-    dateLabel,
-    fold,
-    fresh,
-    grid,
-    localDate,
-    minimum,
-    months,
-    score,
-    solar,
-    state,
-  } from './model'
-  import type { Aliases, Box, Guide, Hit, Meta, Point, Posting, Report, ReportSection, Species, Weather } from './model'
+  import { center, dateLabel, fold, fresh, grid, localDate, solar, state } from './model'
+  import type { Aliases, Box, Guide, Hit, Meta, Point, Posting, ReportSection, Species, Weather } from './model'
   import type { NearbyGroup } from './place-search'
-  import { bootstrap, guide, parentTrail, reportsForSpecies, root, sectionReports, taxon } from './data'
-  import { reportColor, sectionCountNote, sectionTotals, visitLabel } from './report-sections'
-  import {
-    commonName, defaultFilter, displayName, filters, inFilter, leads, rankReports, reportCounts, scientificName,
-    type Filter, type Ranked,
-  } from './species-list'
+  import { bootstrap, guide, parentTrail, reportsForSpecies, sectionReports, taxon } from './data'
+  import { defaultFilter, displayName, type Filter } from './species-list'
   import { cancelForecasts, forecast } from './weather'
-  import { secondaryLayers } from './features'
-  import { clearSavedGuides, download, life, merge, remember, remove, saved, validate } from './storage'
+  import { clearSavedGuides, life, merge, remember, remove, saved, validate } from './storage'
   import type { Entry, Saved } from './storage'
+  import { secondaryLayers } from './features'
+  import {
+    pageTitles, savedStart, scoreReports, searchStatus as statusText, unionBounds,
+    type Page, type Rank, type Screen,
+  } from './app-helpers'
 
-  type Page = 'home' | 'browse' | 'trail' | 'species' | 'life' | 'about' | 'privacy'
-  type ScoredReport = Report & { s: Species; value: number; recent?: string | null }
-  type Rank = {
-    rows: (Posting & { value: number })[]
-    matching: string[]
-    included: boolean
-    occupied: boolean
-  }
-  type Screen = {
-    page: Page
-    book?: Guide
-    animal?: Species
-    nearbyDetail: boolean
-    tab: Filter
-    scroll: number
-    origin?: HTMLElement
-    height: number
-    view: Box
-    query: string
-    hikeOptionId: string
-  }
   let page: Page = 'home',
     historyStack: Screen[] = []
   let meta: Meta,
@@ -94,7 +51,7 @@
   let namedSections: ReportSection[] = [], sectionRequest = 0, showSections = false, revealOnLoad = false
   let hikeOptionId = ''
   let focusedReport: number | undefined, reportHeading: HTMLHeadingElement | undefined
-  let map: Map, scroll: HTMLElement, input: HTMLInputElement, panel: HTMLElement, file: HTMLInputElement
+  let map: Map, scroll: HTMLElement, input: HTMLInputElement, panel: HTMLElement
   let searchBox: HTMLElement
   let width = window.innerWidth,
     height = window.innerHeight,
@@ -117,15 +74,10 @@
     // The guide still works when preference storage is unavailable.
   }
   try {
-    const preference = localStorage.getItem(welcomeKey)
-    if (preference !== null) {
-      const point: unknown = JSON.parse(preference)
-      if (point === null) showWelcome = false
-      else if (Array.isArray(point) && point.length === 2 && point.every(Number.isFinite) &&
-        point[0] >= state[0] && point[0] <= state[2] && point[1] >= state[1] && point[1] <= state[3]) {
-        startCenter = [point[0], point[1]]
-        showWelcome = false
-      }
+    const start = savedStart(localStorage.getItem(welcomeKey))
+    if (start !== undefined) {
+      if (start) startCenter = start
+      showWelcome = false
     }
   } catch {
     // A fresh welcome is available when the saved preference can't be read.
@@ -160,7 +112,7 @@
     recent: Saved[] = [],
     message = '',
     removed: Entry | undefined,
-    undoButton: HTMLButtonElement
+    undoButton: HTMLButtonElement | undefined
   let weather: Weather = {},
     waiting = false,
     rank: Rank | undefined,
@@ -182,13 +134,7 @@
   let journey: Journey | undefined
   $: samplePhotos = import.meta.env.VITE_TRAILCRITTERS_THUMBNAIL_PILOT === '1' && !!meta?.sample ? pilotPhotos : undefined
   $: thumbnailMode = !!meta && (!meta.sample || !!samplePhotos)
-  const groupIcons: Record<string, typeof Leaf> = {
-    Mammals: PawPrint, Birds: Bird, Insects: Bug, Reptiles: Turtle, Amphibians: Footprints,
-  }
 
-  function localMedia(species: Species) {
-    return species.media?.url.startsWith('/data/') ? species.media : undefined
-  }
   function openResult(
     button: HTMLElement,
     open: () => Promise<void>,
@@ -212,6 +158,10 @@
       })
     }
   }
+  const openTrailResult = (button: HTMLElement, id: string) => openResult(button, () => openTrail(id), { id })
+  const openSpeciesResult = (button: HTMLElement, id: string) => openResult(button, () => openSpecies(id))
+  const openRankedTrail = (button: HTMLElement, id: string) =>
+    openResult(button, () => openTrail(id), { id, species: animal })
   function journeyDestination(active: Journey) {
     if (active.trailId) return map?.trailLanding(aliases.trail[active.trailId] ?? active.trailId)
     const target = panel.querySelector('.profile .art, .profile figure img')
@@ -380,51 +330,17 @@
       preferenceMessage = 'This preference applies until you reload this page.'
     }
   }
-  function scoreReports(guide: Guide | undefined, rows: (Report & { recent?: string | null })[],
-    time: number, weather?: ReturnType<typeof fresh>): ScoredReport[] {
-    if (!guide) return []
-    const clock = solar(time, guide.trail.anchor)
-    return rows.map((row) => {
-      const s = guide.taxa[row.species_id]
-      return { ...row, s, value: score(row.base, s, guide.trail, time, weather, clock) }
-    })
-  }
-  $: scored = scoreReports(book, book?.trail.rows ?? [], now, reading)
-  $: nearbyScored = scoreReports(book, book?.nearby ?? [], now, reading)
-  // With a route chosen, the list counts that route's sections. Species
-  // without section reports follow under the full named trail.
-  $: routeSections = hike && hikeOption
-    ? segmentKeys.flatMap((key) => hike.segments[key]?.report ? [hike.segments[key].report!] : [])
+  // The open species' report on this trail, or nearby, scored for the badge.
+  $: pair = book && animal
+    ? scoreReports(book, ((nearbyDetail ? book.nearby : book.trail.rows) ?? [])
+      .filter((row) => row.species_id === animal!.id), now, reading)[0]
     : undefined
-  $: trailCounts = reportCounts(book?.trail.rows ?? [], routeSections)
-  $: rankedTrail = rankReports(scored, trailCounts)
-  $: rankedRest = routeSections
-    ? rankReports(scored.filter((row) => !trailCounts.get(row.species_id)), reportCounts(book?.trail.rows ?? []))
-    : []
-  $: rankedNearby = rankReports(nearbyScored, reportCounts(book?.nearby ?? []))
-  $: available = new Set(filters.filter((f) => f.id === 'animals' || f.id === 'all' ||
-    [...scored, ...nearbyScored].some((row) => f.match(row.s.group)) ||
-    personalReports.some((entry) => book?.taxa[entry.speciesId] && f.match(book.taxa[entry.speciesId].group)))
-    .map((f) => f.id))
-  $: shown = rankedTrail.filter((row) => inFilter(tab, row.s.group))
-  $: shownRest = rankedRest.filter((row) => inFilter(tab, row.s.group))
-  $: shownNearby = rankedNearby.filter((row) => inFilter(tab, row.s.group))
-  $: hiddenTrail = tab === 'animals' ? [...rankedTrail, ...rankedRest].filter((row) => !leads(row.s.group)).length : 0
-  $: hiddenNearby = tab === 'animals' ? rankedNearby.filter((row) => !leads(row.s.group)).length : 0
   $: previous = historyStack.at(-1)
-  $: fromSearch =
-    page === 'trail' && previous?.page === 'species' && !previous.book
-      ? [...rankedTrail, ...rankedRest].find((r) => r.species_id === previous?.animal?.id)
-      : undefined
-  $: pair = (nearbyDetail ? nearbyScored : scored).find((r) => r.species_id === animal?.id)
+  $: pickedSpeciesId = page === 'trail' && previous?.page === 'species' && !previous.book
+    ? previous.animal?.id
+    : undefined
   $: trailSightings = new globalThis.Map(entries.filter((entry) => entry.trailId === trail?.id)
     .reverse().map((entry) => [entry.speciesId, entry]))
-  $: reportedSpecies = new Set(scored.map((row) => row.species_id))
-  $: personalReports = [...trailSightings.values()].filter((entry) => !reportedSpecies.has(entry.speciesId))
-  $: shownPersonal = personalReports.filter((entry) => {
-    const species = book?.taxa[entry.speciesId]
-    return !species || inFilter(tab, species.group)
-  })
   $: stamps = new Set(entries.map((e) => e.speciesId))
   $: savedQuery = fold(query)
   $: savedHits = offline && suggesting && savedQuery
@@ -433,27 +349,20 @@
   $: needsCatalog = !meta && page !== 'life' && page !== 'privacy' &&
     !(offline && (page === 'home' || page === 'browse' || book))
   $: searchCount = hits.length + (nearbyTrails?.reduce((count, group) => count + group.trails.length, 0) ?? 0)
-  $: searchStatus = !suggesting ? ''
-    : offline ? (savedHits.length ? `${savedHits.length} saved trails found.` : 'No matching saved trails.')
-    : searchError || bootstrapError ? 'Couldn’t load search.'
-    : (busy && !searchCount) || !started ? 'Loading search…'
-    : searchCount ? `${searchCount} search results.`
-    : !nearbyTrails ? 'Couldn’t load city and ZIP search.'
-    : nearbyTrails.length ? 'No trails within 25 mi.' : 'No matches'
+  $: searchFailed = searchError || bootstrapError
+  $: searchLoading = (busy && !searchCount) || !started
+  $: searchStatus = statusText({
+    suggesting, offline, saved: savedHits.length, failed: searchFailed, loading: searchLoading,
+    count: searchCount, placesFailed: !nearbyTrails, places: nearbyTrails?.length ?? 0,
+  })
   $: if (started && suggesting && query.trim() && view && !offline) find(query)
   $: if (started && page === 'species' && animal && !trail && view && now && weather && !offline)
     rankTrails(animal)
   $: if (offline && page === 'home' && mobile) snap = 1
   $: if (meta) document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
-  $: document.title = ({
-    home: 'California field guide',
-    browse: 'Explore trails',
-    trail: trail?.name ?? 'Trail',
-    species: animal ? displayName(animal) : 'Species',
-    life: 'Life list',
-    about: 'About the data',
-    privacy: 'Privacy',
-  }[page]) + ' · Trailcritters'
+  $: document.title = (page === 'trail' ? trail?.name ?? pageTitles.trail
+    : page === 'species' ? (animal ? displayName(animal) : pageTitles.species)
+    : pageTitles[page]) + ' · Trailcritters'
   function find(q: string) {
     busy = true
     searchError = false
@@ -506,16 +415,8 @@
       }
       const items: Posting[] = data.result
       if (!items.length) return
-      const b = items.map((t) => t.bounds)
       snap = mobile ? 1 : 0
-      tick().then(() =>
-        map.fit([
-          Math.min(...b.map((x) => x[0])),
-          Math.min(...b.map((x) => x[1])),
-          Math.max(...b.map((x) => x[2])),
-          Math.max(...b.map((x) => x[3])),
-        ]),
-      )
+      tick().then(() => map.fit(unionBounds(items.map((t) => t.bounds))))
     })
   }
   function clearSearch() {
@@ -805,6 +706,10 @@
       message = 'Could not save this change. Check your device storage.'
     }
   }
+  async function undoRemove() {
+    await changeList(removed!)
+    if (page === 'life' && !removed) heading()
+  }
   async function forgetGuides() {
     clearingGuides = true
     message = ''
@@ -818,10 +723,7 @@
       clearingGuides = false
     }
   }
-  async function importList() {
-    const item = file.files?.[0]
-    file.value = ''
-    if (!item) return
+  async function importList(item: File) {
     removed = undefined
     try {
       if (item.size > 10485760) throw Error('Choose a file up to 10 MiB.')
@@ -855,99 +757,7 @@
         ?.focus({ preventScroll: true }),
     )
   }
-  function groupEntries(items: Entry[]) {
-    const groups = new globalThis.Map<string, Entry[]>()
-    for (const entry of items) {
-      const group = groups.get(entry.trailId)
-      if (group) group.push(entry)
-      else groups.set(entry.trailId, [entry])
-    }
-    return [...groups.values()].sort((a, b) => a[0].trailName.localeCompare(b[0].trailName))
-  }
-  $: listGroups = groupEntries(entries)
 </script>
-
-{#snippet wildlifeThumbnail(url: string)}
-  <img data-wildlife-thumbnail src={url} alt="" loading="lazy" decoding="async"
-    width="192" height="192" onerror={(event) => event.currentTarget.setAttribute('hidden', '')} />
-{/snippet}
-
-{#snippet reportSectionList(onMap: boolean)}
-  {@const whole = sectionTotals(trail, animal, sections)}
-  <div class="section-reports" class:map-report-key={onMap}>
-    <h2>Reports by trail section</h2>
-    {#if onMap}<p>Colors mark stretches with reports. {sections.length > 1 ? 'Choose a row to focus that stretch.' : ''}</p>{/if}
-    <p class="section-total"><span class="grow">Whole trail{trail ? ' · ' + trail.name : ''}</span>
-      <strong>{visitLabel(whole.visits)}</strong></p>
-    <ul aria-label="Trail sections">
-      {#each sections as section, i}
-        {#snippet sectionLabel()}
-          <span class="section-number" style:--section-color={reportColor(i)} aria-hidden="true">{i + 1}</span>
-          <span class="grow">{section.label}</span><strong>{visitLabel(section.visits)}</strong>
-        {/snippet}
-        <li>
-          {#if onMap && sections.length > 1}
-            <button class="report-section-row" aria-pressed={focusedReport === i} onclick={() => focusReport(i)}>
-              {@render sectionLabel()}
-            </button>
-          {:else}{@render sectionLabel()}{/if}
-        </li>
-      {/each}
-    </ul>
-    <p class="section-note">{sectionCountNote(whole)}</p>
-    {#if !onMap}
-      <button class="text-action" onclick={revealSections}><MapPin size={17} /> Show reports on map</button>
-    {/if}
-  </div>
-{/snippet}
-
-{#snippet wildlifeIcon(group: string, size: number)}
-  <svelte:component this={groupIcons[group] ?? Leaf} {size} aria-hidden="true" />
-{/snippet}
-
-{#snippet speciesArt(species: Species)}
-  {@const index = art(species)}
-  {@const photo = samplePhotos?.[species.id] ?? localMedia(species)}
-  {@const fallback = thumbnailMode && index === 8}
-  <span class="art" class:wildlife-thumbnail={!!photo} class:art-placeholder={fallback} aria-hidden="true"
-    style:--x={index % 3} style:--y={Math.floor(index / 3)}>
-    {#if fallback}{@render wildlifeIcon(species.group, 27)}{/if}
-    {#if photo}{@render wildlifeThumbnail(photo.url)}{/if}
-  </span>
-{/snippet}
-
-{#snippet reportStar()}
-  <span class="report-star" title="Meets the guide’s reporting threshold">
-    <Star size={14} fill="currentColor" aria-hidden="true" />
-    <span class="visually-hidden">Meets the guide’s reporting threshold</span>
-  </span>
-{/snippet}
-
-{#snippet rankHeading()}
-  <div class="rank-head" aria-hidden="true"><span>Species</span><span>Reports</span></div>
-{/snippet}
-
-{#snippet reportRow(row: Ranked<ScoredReport>, nearby: boolean)}
-  <button class="row animal" data-key={nearby ? 'nearby-' + row.s.id : row.s.id}
-    onclick={() => openSpecies(row.s.id, nearby ? 'nearby' : true)}>
-    {@render speciesArt(row.s)}
-    <span class="grow">
-      <strong class:scientific-only={row.scientificOnly}>{row.name}</strong>
-      {#if row.recent}<small>Last reported {months[Number(row.recent.slice(5)) - 1].slice(0, 3)} {row.recent.slice(0, 4)}</small>{/if}
-      {#if !nearby && trailSightings.has(row.s.id)}
-        <small class="stamped">✓ You spotted this {dateLabel(trailSightings.get(row.s.id)!.localDate)}</small>
-      {/if}
-    </span>
-    <span class="report-count">{row.count.toLocaleString()}<span class="visually-hidden">{row.count === 1 ? ' report' : ' reports'}</span></span>
-    <ChevronRight size={17} />
-  </button>
-{/snippet}
-
-{#snippet showQuiet(count: number)}
-  {#if count}<button class="text-action quiet-toggle" onclick={() => (tab = 'all')}>
-      Show {count} more: bugs, plants & fungi <ChevronDown size={17} />
-    </button>{/if}
-{/snippet}
 
 <svelte:window
   bind:innerWidth={width}
@@ -1020,75 +830,10 @@
           </button>{/if}
       </div>
       {#if suggesting}
-        <div class="results">
-          {#if offline}
-            <p>Offline · Search saved trails</p>
-            {#each savedHits as g (g.id)}
-              <button
-                data-key={g.id}
-                    onclick={(event) => openResult(event.currentTarget, () => openTrail(g.id), { id: g.id })}
-              >
-                {g.trail.name}
-              </button>
-            {:else}<p>Open this trail online to save it here.</p>{/each}
-          {:else if searchError || bootstrapError}<p>Couldn’t load search.</p>
-            <button onclick={() => (meta ? find(query) : initialize())}>Retry</button>
-          {:else if (busy && !searchCount) || !started}<p>Loading search…</p>
-          {:else if nearbyTrails && !nearbyTrails.length && !hits.length}<p>No matches</p>
-          {:else}
-            {#each nearbyTrails ?? [] as group (group.label)}
-              {@const label = 'Trails near ' + group.label}
-              <div role="group" aria-label={label}>
-                <p class="result-group" aria-hidden="true">{label}</p>
-                {#each group.trails as hit (hit.id)}
-                  <button data-key={hit.id} onclick={(event) =>
-                    openResult(event.currentTarget, () => openTrail(hit.id), { id: hit.id })}>
-                    <Mountain size={19} />
-                    <span>
-                      <strong>{hit.name}</strong>
-                      <small><AreaLabel {meta} id={hit.id} area={hit.area}
-                        before={hit.miles < 0.1 ? '<0.1 mi' : `~${hit.miles} mi`} /></small>
-                    </span><ChevronRight size={17} />
-                  </button>
-                {:else}<p>No trails within 25 mi.</p>{/each}
-              </div>
-            {/each}
-            {#each ['trail', 'species'] as kind}
-              {@const items = hits.filter((h) => h.kind === kind)}
-              {#if items.length}
-                {@const label = kind === 'trail' ? 'Trails' : 'Species'}
-                <div role="group" aria-label={label}>
-                  <p class="result-group" aria-hidden="true">{label}</p>
-                  {#each items as hit (hit.id)}
-                      {@const photo = samplePhotos?.[hit.id]?.url ?? (hit.thumbnail ? root(meta) + hit.thumbnail : undefined)}
-                    <button
-                      data-key={hit.id}
-                        onclick={(event) => openResult(event.currentTarget,
-                          () => kind === 'trail' ? openTrail(hit.id) : openSpecies(hit.id),
-                            kind === 'trail' ? { id: hit.id } : undefined)}
-                    >
-                        {#if kind === 'trail'}<Mountain size={19} />
-                        {:else if thumbnailMode}
-                          <span class="wildlife-thumbnail wildlife-thumbnail-small" aria-hidden="true">
-                            {@render wildlifeIcon(hit.group, 19)}
-                            {#if photo}{@render wildlifeThumbnail(photo)}{/if}
-                          </span>
-                        {:else}<Leaf size={19} />{/if}
-                      <span>
-                        <strong>{hit.name}</strong><small>{#if kind === 'trail'}<AreaLabel {meta} id={hit.id}
-                          area={hit.area || hit.group} />{:else}{hit.area || hit.group}{/if}</small>
-                      </span><ChevronRight size={17} />
-                    </button>
-                  {/each}
-                </div>
-              {/if}
-            {/each}
-            {#if !nearbyTrails}
-              <p>Couldn’t load city and ZIP search.</p>
-              <button onclick={() => find(query)}>Retry city and ZIP search</button>
-            {/if}
-          {/if}
-        </div>
+        <SearchResults {meta} {offline} {savedHits} failed={searchFailed} loading={searchLoading}
+          empty={!!nearbyTrails && !nearbyTrails.length && !hits.length} {hits} {nearbyTrails}
+          {samplePhotos} {thumbnailMode} openTrail={openTrailResult} openSpecies={openSpeciesResult}
+          retry={() => (meta ? find(query) : initialize())} retryPlaces={() => find(query)} />
       {/if}
       <span class="visually-hidden" role="status">{searchStatus}</span>
     </search>
@@ -1148,477 +893,27 @@
             Loading field guide…
           </div>
         {:else if page === 'home' || page === 'browse'}
-          {#if meta?.baseline}<div class="notice">Statewide trail preview · Wildlife pending</div>{/if}
-          {#if page === 'home'}<div class="hero">
-              <img
-                src="/art/valley.webp"
-                alt=""
-                width="960"
-                height="427"
-                decoding="async"
-              />
-            </div>{/if}
-          <div class="block explore">
-            <div class="heading">
-              <h1 tabindex="-1">
-                {offline ? 'Saved trails' : page === 'browse' ? 'Explore trails' : 'Featured trails'}
-              </h1>
-              {#if !offline && page === 'home'}<button
-                  class="text-action"
-                  onclick={() => push('browse')}
-                >
-                  {meta.baseline ? 'More' : 'View all'}
-                  <ArrowRight size={16} />
-                </button>{/if}
-            </div>
-            {#each offline ? recent.map((g) => g.trail) : page === 'home' ? meta.overview.slice(0, 3) : meta.overview as t, i}
-              <button class="row trail-row" data-key={t.id} onclick={() => openTrail(t.id)}>
-                <span
-                  class="landscape"
-                  style:background-position={(i % 2) * 100 + '% ' + (Math.floor(i / 2) % 2) * 100 + '%'}
-                ></span>
-                <span class="grow">
-                  <strong>{t.name}</strong><small><AreaLabel {meta} id={t.id} area={t.area || 'Unavailable'} /></small>
-                </span><ChevronRight size={17} />
-              </button>
-            {:else}<p>Open a trail online to save its field guide here.</p>{/each}
-            {#if page === 'home' && meta?.baseline}<a class="catalog-link" href="/">
-                Explore sample sightings <ArrowRight size={16} />
-              </a>{/if}
-            {#if page === 'home' && !offline && meta.sample}
-              <h2>Meet the locals</h2>
-              <div class="locals">
-                {#each [[0, 'Mule Deer'], [1, 'California Quail'], [4, 'California Poppy']] as item}
-                    {@const id = 's-' + item[0]}
-                    {@const photo = samplePhotos?.[id]}
-                  <button
-                      data-key={id}
-                        onclick={(event) => openResult(event.currentTarget, () => openSpecies(id))}
-                  >
-                    <span
-                      class="art"
-                        class:wildlife-thumbnail={!!photo}
-                      style:--x={Number(item[0]) % 3}
-                      style:--y={Math.floor(Number(item[0]) / 3)}
-                      >{#if photo}{@render wildlifeThumbnail(photo.url)}{/if}</span>{item[1]}
-                  </button>
-                {/each}
-              </div>
-              {#if hasBaseline}<a class="catalog-link" href="/?catalog=california">
-                  Search all California trails <ArrowRight size={16} />
-                </a>{/if}
-            {/if}
-          </div>
+          <HomePage {page} {meta} {offline} {recent} {samplePhotos} {hasBaseline} browse={() => push('browse')}
+            openTrail={(id) => openTrail(id)} openSpecies={openSpeciesResult} />
         {:else if page === 'trail' && trail && book}
-          <div class="hero small">
-            <img src="/art/valley.webp" alt="" width="960" height="427" decoding="async" />
-          </div>
-          <div class="block">
-            <h1 tabindex="-1">{trail.name}</h1>
-            <TrailArea {meta} id={trail.id} area={trail.area} {externalContent} />
-            {#if trail.rich}<strong class="badge"><Leaf size={16} /> Lots of life</strong>{/if}
-            {#if hike}<HikeOptions {hike} option={hikeOption} select={chooseHike} />{/if}
-            {#if !hikeOption}<div class="facts">
-              <div>{trail.mapped_network ? 'Mapped length' : 'Length'}<strong>{(trail.length_m / 1609.344).toFixed(1)} mi</strong></div>
-              <div>
-                Ascent<strong>
-                  {trail.gain_m === null ? 'Unavailable' : Math.round(trail.gain_m / 0.3048) + ' ft'}
-                </strong>
-              </div>
-              <div>Difficulty<strong>{trail.difficulty ?? 'Unavailable'}</strong></div>
-            </div>{/if}
-            <div class="context"><Sun size={16} /> {months[clock.month]} · {bands[clock.band]}</div>
-            {#if secondaryLayers}<div class="context">
-              <CloudSun size={16} />
-              {reading
-                ? Math.round(reading.T) + ' °C · ' + Math.round(reading.W) + ' km/h wind' +
-                  (reading.direction == null || !reading.W ? '' : ' from ' +
-                    ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(reading.direction / 45) % 8])
-                : waiting
-                  ? 'Checking weather…'
-                  : externalContent ? 'Weather unavailable' : 'Live weather turned off'}
-            </div>{/if}
-            <div class="context"><Leaf size={16} /> {trail.habitats.join(', ') || 'Unavailable'}</div>
-            {#if fromSearch}
-              <button
-                class="row"
-                data-key={'picked-' + fromSearch.s.id}
-                onclick={() => openSpecies(fromSearch!.s.id, true)}
-              >
-                {@render speciesArt(fromSearch.s)}
-                <span class="grow">
-                  <strong class:scientific-only={fromSearch.scientificOnly}>{fromSearch.name}</strong>
-                  <small>{fromSearch.count.toLocaleString()} {fromSearch.count === 1 ? 'report' : 'reports'}{routeSections ? ' on the full named trail' : ''}</small>
-                  {#if trailSightings.has(fromSearch.s.id)}<small class="stamped">
-                      ✓ You spotted this {dateLabel(trailSightings.get(fromSearch.s.id)!.localDate)}
-                    </small>{/if}
-                </span><ChevronRight size={17} />
-              </button>
-              <button class="primary wide" onclick={() => spot(fromSearch!.s)}>
-                <PawPrint size={19} />Spotted it!
-              </button>
-              <div role="status">{message}</div>
-            {/if}
-            <h2>Field guide</h2>
-            <div class="tabs" role="group" aria-label="Show species">
-              {#each filters as filter (filter.id)}<button
-                  class:active={tab === filter.id}
-                  aria-pressed={tab === filter.id}
-                  disabled={!available.has(filter.id)}
-                  onclick={() => (tab = filter.id)}
-                >
-                  {filter.label}
-                </button>{/each}
-            </div>
-            <section aria-labelledby="trail-reports-heading" class="report-list">
-              <h3 id="trail-reports-heading">{routeSections ? 'Reported along this route' : 'Reported on this trail'}</h3>
-              {#if shown.length}
-                <p class="report-note">Most reported first. A report is one visit, an observer’s day or a checklist,
-                  that recorded the species on this trail.{routeSections ? ' These species were also reported on this route’s sections.' : ''}</p>
-                {@render rankHeading()}
-              {/if}
-              {#each shown as row (row.s.id)}
-                {@render reportRow(row, false)}
-              {:else}
-                {#if !shownPersonal.length}
-                  <p>{meta.baseline ? 'Wildlife data pending for the statewide preview.'
-                    : !scored.length ? 'No eligible wildlife records yet.'
-                    : routeSections ? 'No species in this group have section reports on this route.'
-                    : tab === 'animals' ? 'No animal reports on this trail yet.' : 'No trail reports in this group yet.'}</p>
-                {/if}
-              {/each}
-              {#each shownPersonal as entry (entry.speciesId)}
-                {@const species = book.taxa[entry.speciesId]}
-                <button class="row" data-key={'personal-' + entry.speciesId}
-                  onclick={() => openSpecies(entry.speciesId, true)}>
-                  <span class="grow">
-                    <strong class:scientific-only={species && !commonName(species)}>{species ? displayName(species) : entry.speciesName}</strong>
-                    <small class="stamped">✓ You spotted this {dateLabel(entry.localDate)}</small>
-                  </span><ChevronRight size={17} />
-                </button>
-              {/each}
-              {#if !rankedRest.length}{@render showQuiet(hiddenTrail)}{/if}
-            </section>
-            {#if rankedRest.length}
-              <section aria-labelledby="rest-reports-heading" class="report-list">
-                <h3 id="rest-reports-heading">Also reported on the full named trail</h3>
-                <p class="report-note">Not reported on this route’s sections. Counts cover the full named trail.</p>
-                {#if shownRest.length}{@render rankHeading()}{/if}
-                {#each shownRest as row (row.s.id)}
-                  {@render reportRow(row, false)}
-                {:else}
-                  <p>No other trail reports in this group.</p>
-                {/each}
-                {@render showQuiet(hiddenTrail)}
-              </section>
-            {/if}
-            {#if book.nearby || book.nearbyFailed}
-              <section aria-labelledby="nearby-reports-heading" class="report-list">
-                <h3 id="nearby-reports-heading">Reported nearby</h3>
-                {#if book.nearbyFailed}
-                  <p>Nearby reports are unavailable.</p>
-                  {#if !offline}<button class="text-action" onclick={() => openTrail(trail!.id, true)}>Retry nearby reports</button>{/if}
-                {:else}
-                  <p class="report-note">Off-trail reports from an area about 6 miles across around the trail midpoint, most reported first.</p>
-                  {#if shownNearby.length}{@render rankHeading()}{/if}
-                  {#each shownNearby as row (row.s.id)}
-                    {@render reportRow(row, true)}
-                  {:else}
-                    <p>{!nearbyScored.length ? 'No nearby reports yet.'
-                      : tab === 'animals' ? 'No nearby animal reports yet.' : 'No nearby reports in this group yet.'}</p>
-                  {/each}
-                  {@render showQuiet(hiddenNearby)}
-                {/if}
-              </section>
-            {/if}
-            {#if book.credits.length}<details>
-                <summary>Observation credits</summary>{#each book.credits as credit}
-                  <a href={credit.url} target="_blank" rel="noreferrer">
-                    {credit.creator} · {credit.license}
-                  </a>
-                {/each}
-              </details>{/if}
-          </div>
+          <TrailPage {meta} {book} {hike} {hikeOption} {segmentKeys} {chooseHike} {externalContent} {offline} {now}
+            {clock} {reading} {waiting} {tab} setTab={(id) => (tab = id)} {trailSightings} {pickedSpeciesId} {message}
+            {samplePhotos} {thumbnailMode} openSpecies={(id, context) => openSpecies(id, context)}
+            retryNearby={() => openTrail(trail!.id, true)} {spot} />
         {:else if page === 'species' && animal}
-            {@const photo = samplePhotos?.[animal.id] ?? localMedia(animal)}
-          <div class="block detail">
-            {#if trail}<small>{nearbyDetail ? 'Reported near ' : ''}{trail.name}</small>{/if}
-            {#if hike && !nearbyDetail}<HikeOptions {hike} option={hikeOption} select={chooseHike} details={false} />{/if}
-            {#if reportsOnMap}
-              <h1 class="report-map-heading" tabindex="-1" bind:this={reportHeading}>{displayName(animal)}</h1>
-              {@render reportSectionList(true)}
-            {/if}
-            <div class="profile">
-              {#if photo}
-                <figure>
-                  {@render speciesArt(animal)}
-                  <figcaption><a href={photo.source}>{photo.creator}</a> ·
-                    <a href={photo.licenseUrl}>{photo.license}</a> · {photo.modification}</figcaption>
-                </figure>
-              {:else if externalContent && animal.media && !brokenPhoto}
-                <figure>
-                  <img src={animal.media.url} alt={displayName(animal)} width="96" height="96"
-                    decoding="async" referrerpolicy="no-referrer" onerror={() => (brokenPhoto = true)} />
-                  <figcaption>
-                    <a href={animal.media.source}>{animal.media.creator}</a> ·
-                    <a href={animal.media.licenseUrl}>{animal.media.license}</a>
-                    {animal.media.modification}
-                  </figcaption>
-                </figure>
-              {:else}{@render speciesArt(animal)}{/if}
-              <div>
-                {#if !reportsOnMap}<h1 tabindex="-1" class:scientific-only={!commonName(animal)}>{displayName(animal)}</h1>{/if}
-                {#if commonName(animal)}<p class="scientific"><i>{scientificName(animal)}</i></p>{/if}
-                {#if nearbyDetail && pair}
-                  <span class="report-name">
-                    <small>{pair.k.toLocaleString()} nearby {pair.k === 1 ? 'report' : 'reports'}</small>
-                    {#if pair.value >= minimum}{@render reportStar()}{/if}
-                  </span>
-                {:else if pair}<Badge value={pair.value} />{#if pair.few}<small>
-                      Few records
-                    </small>{/if}{/if}
-                {#if trailSightings.has(animal.id)}<div class="stamped">
-                    ✓ You spotted this {dateLabel(trailSightings.get(animal.id)!.localDate)}
-                  </div>{:else if stamps.has(animal.id)}<div class="stamped">
-                    ✓ In your life list
-                  </div>{/if}
-              </div>
-            </div>
-            {#if trail}
-              {#if sections.length && !reportsOnMap}{@render reportSectionList(false)}{/if}
-              {#if hikeOption && !nearbyDetail && !sections.length}<p>No qualifying section reports on this hike.</p>{/if}
-              <button class="primary wide" onclick={() => spot(animal!)}>
-                <PawPrint size={19} />Spotted it!
-              </button>
-              <div role="status">{message}</div>
-              <Identification species={animal} {trail} />
-            {:else}
-              <p class="prompt">Choose a trail to log a sighting.</p>
-              <button
-                class="text-action"
-                aria-expanded={expanded}
-                onclick={() => (expanded = !expanded)}
-              >
-                Species details {#if expanded}<ChevronUp size={17} />{:else}<ChevronDown
-                    size={17}
-                  />{/if}
-              </button>
-              {#if expanded}<Identification species={animal} />{/if}
-              <h2>Trails in view</h2>
-              {#if offline && !rank}<p>Trail rankings are available online.</p>
-              {:else if rankError}<p>Couldn’t load these trails.</p>
-                <button class="primary" onclick={() => rankTrails(animal!)}>Retry</button>
-              {:else if !rank || (ranking && !rank.rows.length)}<p role="status">Looking for trails…</p>
-              {:else if !rank.occupied}<p>No California trail records</p>
-              {:else if !rank.rows.length}<p>No trails with records here</p>
-                <button class="primary" onclick={nearest}>Show nearest trails</button>
-              {:else}
-                <small aria-busy={ranking}>
-                  {rank.included ? 'Weather included' : 'Ranked by season and time'}
-                </small>
-                {#each rank.rows as row (row.id)}
-                  <button
-                    class="row ranked"
-                    data-key={row.id}
-                        onclick={(event) => openResult(event.currentTarget, () => openTrail(row.id),
-                          { id: row.id, species: animal })}
-                  >
-                      {#if photo && animal}
-                        <span class="wildlife-thumbnail wildlife-thumbnail-small" aria-hidden="true">
-                          {@render wildlifeIcon(animal.group, 19)}{@render wildlifeThumbnail(photo.url)}
-                        </span>
-                      {/if}
-                    <span class="grow">
-                      <strong>{row.name}</strong><small><AreaLabel {meta} id={row.id} area={row.area} /></small><Badge
-                        value={row.value}
-                      />{#if row.few}<small>Few records</small>{/if}
-                    </span><ChevronRight size={18} />
-                  </button>
-                {/each}
-              {/if}
-            {/if}
-          </div>
+          <SpeciesPage {meta} {animal} {trail} {hike} {hikeOption} {chooseHike} {nearbyDetail} {pair} {sections}
+            {reportsOnMap} {focusedReport} {focusReport} {revealSections} bind:reportHeading {externalContent}
+            bind:brokenPhoto bind:expanded {trailSightings} inLifeList={stamps.has(animal.id)} {message} {spot}
+            {samplePhotos} {thumbnailMode} {offline} {rank} {ranking} {rankError} {rankTrails} {nearest}
+            openTrail={openRankedTrail} />
         {:else if page === 'life'}
-          <div class="block">
-            <h1 tabindex="-1">Life list</h1>
-            <p>
-              {entries.length
-                ? `${stamps.size} species · ${entries.length} ${entries.length === 1 ? 'sighting' : 'sightings'}`
-                : 'Choose a species on a trail and tap Spotted it! to save your first sighting on this device.'}
-            </p>
-            <div class="actions">
-              <button onclick={() => file.click()}><Upload size={16} /> Import</button><button
-                onclick={() => download(entries)}
-              >
-                <Download size={16} /> Export
-              </button>
-            </div>
-            <input
-              hidden
-              type="file"
-              accept="application/json,.json"
-              bind:this={file}
-              onchange={importList}
-            />
-            <div role="status">{message}</div>
-            {#if removed}
-              <button
-                class="text-action"
-                bind:this={undoButton}
-                onclick={async () => {
-                  await changeList(removed!)
-                  if (page === 'life' && !removed) heading()
-                }}
-              >Undo</button>
-            {/if}
-            {#each listGroups as list}
-              <h2>{list[0].trailName}</h2>
-              {#each list as e}
-                <div class="row">
-                  <span class="grow">
-                    <strong>{e.speciesName}</strong><small>{dateLabel(e.localDate)}</small>
-                  </span>
-                  <button
-                    class="text-action"
-                    aria-label={'Remove ' + e.speciesName + ' sighting on ' + dateLabel(e.localDate)}
-                    onclick={() => changeList(e, true)}
-                  >Remove</button>
-                </div>
-              {/each}
-            {/each}
-          </div>
+          <LifeList {entries} {message} {removed} bind:undoButton importFile={importList}
+            remove={(entry) => changeList(entry, true)} undo={undoRemove} />
         {:else if page === 'privacy'}
-          <div class="block">
-            <h1 tabindex="-1">Privacy</h1>
-            <h2>Third-party content</h2>
-            <p id="external-content-description">
-              OpenFreeMap supplies basemap details for the area you view.{#if secondaryLayers} Open-Meteo receives rounded
-              coordinates for your selected trail. NASA receives tile requests near the terrain you
-                open.{/if} Some species profiles load photos from credited third-party providers.
-                These providers can see your IP address.
-            </p>
-            <label class="preference">
-              <input
-                type="checkbox"
-                checked={externalContent}
-                aria-describedby="external-content-description"
-                onchange={(event) => setExternalContent(event.currentTarget.checked)}
-              />
-              Load third-party content
-            </label>
-            <p role="status">{preferenceMessage}</p>
-            <h2>Data on this device</h2>
-            <p>
-              Your sightings and recently opened trail guides stay in this browser. You can export
-              or remove sightings in Life list. Downloaded map and terrain files may also stay in
-              the browser cache for offline use.
-            </p>
-            <p>City and ZIP searches are matched in your browser using a downloaded index. If you set a starting area, its approximate map center is saved in this browser.</p>
-            <button class="text-action" disabled={clearingGuides} onclick={forgetGuides}>
-              Clear saved trail guides
-            </button>
-            <div role="status">{message}</div>
-          </div>
+          <PrivacyPage {externalContent} {setExternalContent} {preferenceMessage} {clearingGuides} {forgetGuides}
+            {message} />
         {:else if page === 'about'}
-          <div class="block about">
-            <h1 tabindex="-1">About the data</h1>
-            {#if meta.sample}<p>
-                <strong>Sample release</strong> · The guide uses mapped trails and simulated wildlife
-                sightings. Emerald Bay shows the Rubicon Trail around the bay, and Lost Coast shows
-                the Punta Gorda section. Some trails include branches or gaps in the source data.
-              </p>{/if}
-            <p>
-              Updated {dateLabel(meta.cutoff)} · {meta.coverage.trails.toLocaleString()} trails · {meta.coverage.species.toLocaleString()}
-              species
-            </p>
-            <p>
-              Badges describe how often visitors recorded a species on comparable visits. {secondaryLayers
-                ? 'Season, local solar time and available weather affect the order.'
-                : 'Season and local solar time affect the order.'} Selective reporting and camera use can
-              skew results.
-            </p>
-            <h3>Wildlife records</h3>
-              <a href="https://github.com/grantmickelsen/TrailCritters/releases">California wildlife reports and trail comparisons</a>
-              {#if meta.statewideRankings}
-                <a download href={root(meta) + meta.statewideRankings}>Download statewide species rankings by observer visits</a>
-              {/if}
-            <p>{meta.ebird}</p>
-            {#if meta.baseline && meta.coverage.rasterTiles}
-              <p>
-                Terrain coverage is partial. {meta.coverage.withHabitats.toLocaleString()} trails have mapped
-                habitats and {meta.coverage.withElevation.toLocaleString()} have ascent estimates. Branches
-                and missing readings can prevent an estimate.
-              </p>
-            {/if}
-            {#each meta.dois as doi}<a href={'https://doi.org/' + doi}>GBIF download · {doi}</a>{/each}
-            <p>
-              <a href="https://doi.org/10.15468/ab3s5x">iNaturalist Research-grade Observations</a> · CC
-              BY-NC 4.0. <a href="https://doi.org/10.15468/aomfnb">Cornell Lab eBird</a> · CC BY 4.0.
-            </p>
-            {#if meta.sources['iNaturalist Taxonomy']}
-              <p>English animal names from the <a href="https://www.inaturalist.org/pages/developers#datasets">iNaturalist taxonomy archive</a> ·
-                {meta.sources['iNaturalist Taxonomy']}.</p>
-            {/if}
-            <h3>{secondaryLayers ? 'Map and conditions' : 'Map and terrain'}</h3>
-            <p>City and ZIP search uses California places and ZIP Code Tabulation Areas from the
-              <a href="https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.2026.html">2026 U.S. Census Gazetteer</a>.
-              Distances are approximate straight-line distances from the area’s representative point to each trail’s mapped reference point.</p>
-            {#if secondaryLayers}<p>
-              Where available, <a href="https://landfire.gov/vegetation">LANDFIRE 2025</a> guides
-              plant type, cover and height. NASA EOSDIS <a href="https://www.earthdata.nasa.gov/gibs">GIBS</a>
-              provides NOAA-20 VIIRS eight-day greenness and daily snow imagery. Clouds and gaps can
-              limit coverage. Seasonal colors and modeled weather fill gaps. Individual plants, rock,
-              wind and snow patches are illustrations. Check local trail reports before heading out.
-            </p>{:else}<p>
-              Plants, rock and seasonal snow on the terrain model are illustrations based on mapped land
-              cover. Check local trail reports before heading out.
-            </p>{/if}
-            <p>
-              Map © OpenStreetMap contributors, OpenMapTiles and OpenFreeMap. Overview relief from <a
-                href="https://registry.opendata.aws/terrain-tiles/"
-              >
-                Terrain Tiles
-              </a>.{#if secondaryLayers} Weather by <a href="https://open-meteo.com/">Open-Meteo</a> · CC BY 4.0.{/if}
-            </p>
-            <p>
-              Terrain model derived from USGS 3DEP and
-              <a href="https://doi.org/10.5281/zenodo.7254221">Zanaga et al. (2022)</a> · © ESA
-              WorldCover project 2021. Contains modified Copernicus Sentinel data (2021) processed by
-              ESA WorldCover consortium.
-              <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Relief is stylized
-              and routes are projected onto a sampled surface.
-            </p>
-            <p>
-              Trail geometry from USGS National Digital Trails and © OpenStreetMap contributors
-              under <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>.
-              {#if !meta.sample}Boundaries from the U.S. Census and EPA Level III ecoregions.{/if}
-            </p>
-            {#if meta.sources['Overture Maps']}
-              <p>Section geometry from <a href="https://www.overturemaps.org/">Overture Maps Foundation</a> ·
-                {meta.sources['Overture Maps']} · <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>.
-                <a download href={root(meta) + meta.manifest}>Download the section data index</a>.</p>
-            {/if}
-            {#if meta.trailContext}
-              <p>Protected-area names, trailhead parking, toilets and water, and gateway towns from
-                <a href="https://www.overturemaps.org/">Overture Maps Foundation</a> base and divisions data,
-                derived from © OpenStreetMap contributors under
-                <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>. A missing icon means
-                nothing is mapped, not that nothing is there.</p>
-            {/if}
-            <details>
-              <summary>Download trail database · {meta.database.length} files</summary>
-              {#each meta.database as path, i}<a download href={root(meta) + path}>
-                  Download trail geometry · {i + 1}
-                </a>{/each}
-            </details>
-            <p>{meta.release} · Scoring v1</p>
-            {#each Object.entries(meta.sources) as [key, value]}<small>{key} · {value}</small>{/each}
-            <p>
-              <a href={root(meta) + 'meta.json'}>Build metadata</a> ·
-              <a href="/YoungSerif-LICENSE.txt">Young Serif</a>
-              · <a href="/Nunito-LICENSE.txt">Nunito</a>
-            </p>
-          </div>
+          <AboutPage {meta} />
         {/if}
         <footer>
             {#if meta}<button onclick={() => (page === 'about' ? back() : push('about'))}>
