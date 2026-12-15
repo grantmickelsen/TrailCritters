@@ -23,6 +23,7 @@ async function measure(width, height) {
   for (let i = 0; i < runs; i++) {
     const page = await browser.newPage({ viewport: { width, height }, serviceWorkers: 'block' })
     try {
+      await page.addInitScript(() => localStorage.setItem('trailcritters-welcome', 'null'))
       const devtools = await page.context().newCDPSession(page)
       await devtools.send('Network.enable')
       await devtools.send('Emulation.setCPUThrottlingRate', { rate: 4 })

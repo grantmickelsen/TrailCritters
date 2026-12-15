@@ -18,6 +18,7 @@ try {
       serviceWorkers: 'block',
       reducedMotion: 'reduce',
     })
+    await page.addInitScript(() => localStorage.setItem('trailcritters-welcome', 'null'))
     const devtools = await page.context().newCDPSession(page)
     await devtools.send('Network.enable')
     await devtools.send('Emulation.setCPUThrottlingRate', { rate: 4 })

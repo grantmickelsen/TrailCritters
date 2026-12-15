@@ -3,6 +3,7 @@ import { foliage } from './foliage'
 import { atmosphere } from './atmosphere'
 import { waterBuffers, waterLayer } from './water'
 import { sharedRouteColor } from './model'
+import { drawLots, type Site, type Spot } from './props'
 
 type Vertex = Surface['vertices'][number] & { x: number; y: number }
 type XY = { x: number; y: number }
@@ -130,7 +131,7 @@ function sunDisc(ctx: CanvasRenderingContext2D, x: number, y: number, radius: nu
 }
 
 export function draw(canvas: HTMLCanvasElement, model: Surface, camera: Camera, dragging: boolean,
-  reports: TerrainReport[], focusedReport: number | undefined, shared: TerrainPoint[] | undefined) {
+  reports: TerrainReport[], focusedReport: number | undefined, shared: TerrainPoint[] | undefined, site?: Site) {
   const screen = canvas.getContext('2d')!
   const { vertices, size, routes, landing, dark, sun } = model
   const width = canvas.clientWidth,
@@ -260,8 +261,13 @@ export function draw(canvas: HTMLCanvasElement, model: Surface, camera: Camera, 
     ctx.stroke()
   }
 
+  const lots = site ? drawLots(ctx, site, model, project, ratio, dark) : []
   const projected = routes.map((route) => route.map(([x, y, h]) => project(x, y, h)))
-  const plants = foliage(screen, model, project, depth, side, sunRight, windRight, windNear)
+  const plants = foliage(screen, model, project, depth, side, sunRight, windRight, windNear, site)
+  const spots: Spot[] = [
+    ...lots,
+    ...plants.spots.map((s) => ({ x: s.x / ratio, y: s.y / ratio, r: s.r / ratio, label: s.label })),
+  ]
   const paint = (seconds: number) => {
     water?.(screen, seconds)
     plants.paint(screen, seconds)
@@ -345,5 +351,5 @@ export function draw(canvas: HTMLCanvasElement, model: Surface, camera: Camera, 
       }
     : undefined
   const origin = landing ? project(...landing) : projected[0]?.[0]
-  return { origin: origin && { x: origin.x / ratio, y: origin.y / ratio }, animate }
+  return { origin: origin && { x: origin.x / ratio, y: origin.y / ratio }, animate, spots }
 }

@@ -1,0 +1,136 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { gzipSync } from 'node:zlib'
+import { expect, test } from 'vitest'
+import { contextBucket, contextFlags, facilityLabel, spacesLabel, type Facility } from '../src/context'
+import { blocked, clip, parkedCars, propScale, rimPoint, spotAt, standing, trailhead } from '../src/props'
+import { contextFacilities, readContext, writeTrailContext, type TrailContextSource } from '../tools/trail-context'
+import type { Point } from '../src/model'
+
+test('spaces read as a rounded range unless the lot is tagged with a capacity', () => {
+  expect(spacesLabel([24, 24])).toBe('24 spaces')
+  expect(spacesLabel([1, 1])).toBe('1 space')
+  expect(spacesLabel([14, 29])).toBe('about 10–30 spaces')
+  expect(spacesLabel([3, 4])).toBe('about 5 spaces')
+  expect(spacesLabel([120, 245])).toBe('about 100–250 spaces')
+})
+
+test('labels and icons describe only what is mapped at a trail end', () => {
+  const lot: Facility = { k: 'parking', c: [0, 0], a: 1, n: [14, 29], s: 'dirt' }
+  const toilet: Facility = { k: 'toilet', c: [0, 0], t: 'outhouse' }
+  const water: Facility = { k: 'water', c: [0, 0], a: 1 }
+  expect(facilityLabel(lot)).toBe('Parking · about 10–30 spaces · dirt')
+  expect(facilityLabel({ k: 'parking', c: [0, 0] })).toBe('Parking')
+  expect(facilityLabel(toilet)).toBe('Outhouse')
+  expect(facilityLabel({ ...toilet, t: 'restroom' })).toBe('Restroom')
+  // The toilet is beside the trail but not at either end.
+  expect(contextFlags([water, toilet, lot])).toBe('pw')
+  expect(contextFlags([])).toBe('')
+})
+
+test('props are never smaller than life and match the tree scale on wide cutouts', () => {
+  // A 3 m prop on a 60 m cutout is drawn at true size.
+  expect(propScale(60)).toBeCloseTo(3 / 60)
+  // On the median 588 m cutout it stands as tall as a 19 m tree.
+  expect(propScale(588)).toBeCloseTo(0.03415)
+  expect(standing({ k: 'toilet', c: [0, 0] })).toBe('outhouse')
+  expect(standing({ k: 'toilet', c: [0, 0], t: 'portable' })).toBe('portable')
+  expect(standing({ k: 'water', c: [0, 0] })).toBe('spigot')
+  expect(standing({ k: 'parking', c: [0, 0] })).toBeUndefined()
+})
+
+test('facilities past the rim become one signpost per kind at the edge', () => {
+  const [u, v] = rimPoint([2, 0.5])
+  expect(u).toBeCloseTo(0.97)
+  expect(v).toBeCloseTo(0.5)
+  // Place longitude and latitude directly on the unit cutout.
+  const model = { place: ([x, y]: Point) => [x, y, 0] as [number, number, number] }
+  const site = trailhead(
+    [
+      { k: 'parking', c: [0.4, 0.5], a: 1, n: [20, 40], s: 'paved' },
+      { k: 'toilet', c: [0.45, 0.42], t: 'outhouse' },
+      { k: 'toilet', c: [1.4, 0.5] },
+      { k: 'toilet', c: [1.6, 0.5] },
+      { k: 'kiosk', c: [-1, 0.5] },
+    ],
+    model,
+    588,
+  )
+  expect(site.lots).toHaveLength(1)
+  expect(site.lots[0].label).toBe('Parking · about 20–40 spaces · paved')
+  expect(site.props.map((p) => p.kind)).toEqual(['outhouse', 'sign'])
+  expect(site.props[1].glyph).toBe('WC')
+  // A square of 30 spaces at 32 square meters each, about 31 m across.
+  const ring = site.lots[0].ring
+  expect((ring[1][0] - ring[0][0]) * 588).toBeCloseTo(Math.sqrt(30 * 32), 1)
+  expect(blocked(site, 0.4, 0.5)).toBe(true)
+  expect(blocked(site, 0.45, 0.43)).toBe(true)
+  expect(blocked(site, 0.8, 0.8)).toBe(false)
+})
+
+test('parked cars are life size and never fill a lot', () => {
+  const meters = 500
+  const side = 60 / meters
+  const ring: [number, number][] = [[0.5, 0.5], [0.5 + side, 0.5], [0.5 + side, 0.5 + side / 2], [0.5, 0.5 + side / 2]]
+  const cars = parkedCars(ring, meters)
+  expect(cars.length).toBeGreaterThan(0)
+  expect(cars.length).toBeLessThanOrEqual(3)
+  const [a, b, c] = cars[0]
+  expect(Math.hypot(b[0] - a[0], b[1] - a[1]) * meters).toBeCloseTo(1.9)
+  expect(Math.hypot(c[0] - b[0], c[1] - b[1]) * meters).toBeCloseTo(4.6)
+})
+
+test('the build writes one area table, small list buckets and optional facility detail', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'trail-context-'))
+  try {
+    const release = 'sample-test'
+    const source = {
+      format: 'trailcritters-trail-context-v1',
+      release,
+      areas: [{ name: 'John Wayne National Forest', class: 'forest', aka: ['San Bernardino National Forest'] }],
+      trails: {
+        'osm-w-1': { a: 0, x: [{ k: 'parking', c: [-117, 34], a: 1 }, { k: 'toilet', c: [-117, 34] }] },
+        'osm-w-2': { x: [{ k: 'water', c: [-117, 34], a: 1 }] },
+        'osm-w-3': { x: [{ k: 'kiosk', c: [-117, 34] }] },
+      },
+    } as TrailContextSource
+    mkdirSync(join(folder, 'context'))
+    writeFileSync(join(folder, 'context', release + '.json.gz'), gzipSync(JSON.stringify(source)))
+    const data = readContext(release, join(folder, 'context'))
+    expect(contextFacilities(data)['osm-w-1']).toHaveLength(2)
+    const dir = writeTrailContext(data, join(folder, 'dist'))
+    expect(dir).toBe('/trail-context-v1/' + release)
+    const read = (name: string) => JSON.parse(readFileSync(join(folder, 'dist', dir!.slice(1), name), 'utf8'))
+    expect(read('areas.json')[read(contextBucket('osm-w-1') + '.json')['osm-w-1'][0]].aka)
+      .toEqual(['San Bernardino National Forest'])
+    expect(read(contextBucket('osm-w-1') + '.json')['osm-w-1'][1]).toBe('p')
+    expect(read(contextBucket('osm-w-2') + '.json')['osm-w-2']).toEqual([-1, 'w'])
+    // A trail with neither an area nor a facility at its ends is left out.
+    expect(read(contextBucket('osm-w-3') + '.json')['osm-w-3']).toBeUndefined()
+    expect(() => read('detail-' + contextBucket('osm-w-1') + '.json')).toThrow()
+    writeTrailContext(data, join(folder, 'dist'), true)
+    expect(read('detail-' + contextBucket('osm-w-1') + '.json')['osm-w-1']).toHaveLength(2)
+    expect(readContext('missing', join(folder, 'context'))).toBeUndefined()
+    expect(writeTrailContext(undefined, join(folder, 'dist'))).toBeUndefined()
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
+})
+
+test('lots stop at the rim of the cutout', () => {
+  const ring: [number, number][] = [[0.9, 0.4], [1.2, 0.4], [1.2, 0.6], [0.9, 0.6]]
+  const clipped = clip(ring)
+  expect(Math.max(...clipped.map(([u]) => u))).toBeCloseTo(1)
+  expect(clipped).toHaveLength(4)
+  expect(clip([[1.1, 0.1], [1.3, 0.1], [1.3, 0.3]])).toHaveLength(0)
+})
+
+test('hover prefers a standing prop and hits a lot only inside its outline', () => {
+  const lot = { x: 50, y: 50, r: 60, label: 'Lot', outline: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 20 }, { x: 0, y: 20 }] }
+  const outhouse = { x: 10, y: 12, r: 6, label: 'Outhouse' }
+  expect(spotAt([lot, outhouse], 11, 12)?.label).toBe('Outhouse')
+  expect(spotAt([lot, outhouse], 60, 10)?.label).toBe('Lot')
+  // Inside the old circle but outside the lot itself.
+  expect(spotAt([lot, outhouse], 50, 60)).toBeUndefined()
+})

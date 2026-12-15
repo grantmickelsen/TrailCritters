@@ -1,5 +1,6 @@
 import type { Surface } from './terrain'
 import type { Kind } from './ecology'
+import { blocked, propHeight, propSprite, type Site, type Spot } from './props'
 type XY = { x: number; y: number }
 type Context = CanvasRenderingContext2D
 
@@ -181,6 +182,7 @@ export function foliage(
   sunRight: number,
   windRight: number,
   windNear: number,
+  site?: Site,
 ) {
   const { cells, wind } = model.environment
   const { size, sun, dark } = model
@@ -212,6 +214,7 @@ export function foliage(
       const cell = cells[index]
       let kind: Kind = cell.kind
       if (kind === 'bare' || (model.waterAt?.(u, v) ?? 0) >= 0.5) continue
+      if (site && blocked(site, u, v)) continue
       if (kind === 'stone' && cell.material === 'sand') continue
       if (chance > 0.11 + cell.density * 0.83) continue
       if (kind === 'mixed') kind = variant < 0.53 ? 'pine' : 'oak'
@@ -280,8 +283,27 @@ export function foliage(
     }
   }
   ctx.restore()
+  // Trailhead props stand among the plants and share their depth order.
+  const spots: Spot[] = []
+  for (const prop of site?.props ?? []) {
+    const p = project(prop.u, prop.v, model.height(prop.u, prop.v))
+    const k = (site!.scale * side) / 60
+    plants.push({
+      img: propSprite(prop.kind, dark, prop.glyph),
+      p,
+      k,
+      flip: 1,
+      depth: depth(prop.u, prop.v),
+      along: 0,
+      flex: 0,
+      phase: 0,
+    })
+    const tall = propHeight[prop.kind] * k
+    spots.push({ x: p.x, y: p.y - tall / 2, r: Math.max(tall / 2, 18 * k, 10 * side / 540), label: prop.label })
+  }
   plants.sort((a, b) => a.depth - b.depth)
   return {
+    spots,
     moving: plants.length > 0 && wind.peak > 0,
     paint: (target: Context, t: number) => {
       target.save()

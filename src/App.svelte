@@ -4,6 +4,8 @@
   import BookOpen from '@lucide/svelte/icons/book-open'
   import Search from '@lucide/svelte/icons/search'
   import X from '@lucide/svelte/icons/x'
+  import AreaLabel from './AreaLabel.svelte'
+  import TrailArea from './TrailArea.svelte'
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import ArrowRight from '@lucide/svelte/icons/arrow-right'
@@ -31,6 +33,7 @@
   import Badge from './Badge.svelte'
   import Identification from './Identification.svelte'
   import HikeOptions from './HikeOptions.svelte'
+  import Welcome from './Welcome.svelte'
   import {
     art,
     bands,
@@ -48,7 +51,7 @@
     tabFor,
     tabs,
   } from './model'
-  import type { Aliases, Box, Guide, Hit, Meta, Posting, Report, ReportSection, Species, Weather } from './model'
+  import type { Aliases, Box, Guide, Hit, Meta, Point, Posting, Report, ReportSection, Species, Weather } from './model'
   import type { NearbyGroup } from './place-search'
   import { bootstrap, guide, reportsForSpecies, root, sectionReports, taxon } from './data'
   import { reportColor } from './report-sections'
@@ -98,12 +101,45 @@
     mode: boolean | undefined
   let systemDark = matchMedia('(prefers-color-scheme: dark)').matches
   let offline = !navigator.onLine
+  const welcomeKey = 'trailcritters-welcome'
+  let showWelcome = true
+  let startCenter: Point | undefined
+  let welcomeOrigin: HTMLButtonElement | undefined
+  let brand: HTMLButtonElement, mobileBrand: HTMLButtonElement
   const externalContentKey = 'trailcritters-external-content'
   let externalContent = true
   try {
     externalContent = localStorage.getItem(externalContentKey) !== 'off'
   } catch {
     // The guide still works when preference storage is unavailable.
+  }
+  try {
+    const preference = localStorage.getItem(welcomeKey)
+    if (preference !== null) {
+      const point: unknown = JSON.parse(preference)
+      if (point === null) showWelcome = false
+      else if (Array.isArray(point) && point.length === 2 && point.every(Number.isFinite) &&
+        point[0] >= state[0] && point[0] <= state[2] && point[1] >= state[1] && point[1] <= state[3]) {
+        startCenter = [point[0], point[1]]
+        showWelcome = false
+      }
+    }
+  } catch {
+    // A fresh welcome is available when the saved preference can't be read.
+  }
+
+  async function finishWelcome(point?: Point) {
+    if (point) startCenter = point
+    showWelcome = false
+    try {
+      localStorage.setItem(welcomeKey, JSON.stringify(startCenter ?? null))
+    } catch {
+      // The selected area still applies to this visit.
+    }
+    await tick()
+    const trigger = welcomeOrigin ?? (mobile ? mobileBrand : brand)
+    trigger.focus({ preventScroll: true })
+    welcomeOrigin = undefined
   }
   let preferenceMessage = '',
     clearingGuides = false
@@ -594,7 +630,7 @@
     failed = false
     message = ''
     scroll.scrollTop = 0
-    tick().then(() => map?.fit())
+    tick().then(() => startCenter ? map?.focusArea(startCenter) : map?.fit())
     if (!mobile) heading()
   }
   function fitTrail() {
@@ -607,6 +643,7 @@
     })
   }
   function key(event: KeyboardEvent) {
+    if (showWelcome) return
     const target = event.target
     if (target instanceof Node && searchBox?.contains(target)) searchKey(event)
     if (!event.defaultPrevented && !event.isComposing && event.key === 'Escape') back()
@@ -901,7 +938,7 @@
 />
 <svelte:document on:visibilitychange={updateTime} />
 <div class="app" class:dark>
-  <a class="skip-link" href="#field-guide" onclick={skipToGuide}>Skip to field guide</a>
+  <a class="skip-link" href="#field-guide" inert={showWelcome} onclick={skipToGuide}>Skip to field guide</a>
   {#if journey && !failed && !rankError}
     {#key journey}
       <Critter
@@ -912,9 +949,9 @@
       />
     {/key}
   {/if}
-  <div class="guide-panel" bind:this={panel} style:--height={sheet + 'px'}>
+  <div class="guide-panel" bind:this={panel} inert={showWelcome} style:--height={sheet + 'px'}>
     <header>
-      <button class="brand" onclick={home}>
+      <button class="brand" bind:this={brand} onclick={home}>
         <PawPrint size={29} fill="currentColor" strokeWidth={1.5} />Trailcritters
       </button>
       <button class="life" onclick={() => (page === 'life' ? back() : push('life'))}>
@@ -978,7 +1015,8 @@
                     <Mountain size={19} />
                     <span>
                       <strong>{hit.name}</strong>
-                      <small>{hit.miles < 0.1 ? '<0.1 mi' : `~${hit.miles} mi`}{hit.area ? ' · ' + hit.area : ''}</small>
+                      <small><AreaLabel {meta} id={hit.id} area={hit.area}
+                        before={hit.miles < 0.1 ? '<0.1 mi' : `~${hit.miles} mi`} /></small>
                     </span><ChevronRight size={17} />
                   </button>
                 {:else}<p>No trails within 25 mi.</p>{/each}
@@ -1006,7 +1044,8 @@
                           </span>
                         {:else}<Leaf size={19} />{/if}
                       <span>
-                        <strong>{hit.name}</strong><small>{hit.area || hit.group}</small>
+                        <strong>{hit.name}</strong><small>{#if kind === 'trail'}<AreaLabel {meta} id={hit.id}
+                          area={hit.area || hit.group} />{:else}{hit.area || hit.group}{/if}</small>
                       </span><ChevronRight size={17} />
                     </button>
                   {/each}
@@ -1048,7 +1087,7 @@
         <button class:active={snap === 2} aria-pressed={snap === 2} aria-controls="field-guide" aria-label="Full height" onclick={() => setSnap(2)}>
           <ChevronUp />
         </button>
-        <button class="mobile-brand" onclick={home}>
+        <button class="mobile-brand" bind:this={mobileBrand} onclick={home}>
           <PawPrint size={18} fill="currentColor" />Trailcritters
         </button>
         <button class="mobile-life" onclick={() => (page === 'life' ? back() : push('life'))}>
@@ -1108,7 +1147,7 @@
                   style:background-position={(i % 2) * 100 + '% ' + (Math.floor(i / 2) % 2) * 100 + '%'}
                 ></span>
                 <span class="grow">
-                  <strong>{t.name}</strong><small>{t.area || 'Unavailable'}</small>
+                  <strong>{t.name}</strong><small><AreaLabel {meta} id={t.id} area={t.area || 'Unavailable'} /></small>
                 </span><ChevronRight size={17} />
               </button>
             {:else}<p>Open a trail online to save its field guide here.</p>{/each}
@@ -1145,7 +1184,7 @@
           </div>
           <div class="block">
             <h1 tabindex="-1">{trail.name}</h1>
-            <div class="area"><MapPin size={16} />{trail.area || 'Unavailable'}</div>
+            <TrailArea {meta} id={trail.id} area={trail.area} {externalContent} />
             {#if trail.rich}<strong class="badge"><Leaf size={16} /> Lots of life</strong>{/if}
             {#if hike}<HikeOptions {hike} option={hikeOption} select={chooseHike} />{/if}
             {#if !hikeOption}<div class="facts">
@@ -1336,7 +1375,7 @@
                         </span>
                       {/if}
                     <span class="grow">
-                      <strong>{row.name}</strong><small>{row.area}</small><Badge
+                      <strong>{row.name}</strong><small><AreaLabel {meta} id={row.id} area={row.area} /></small><Badge
                         value={row.value}
                       />{#if row.few}<small>Few records</small>{/if}
                     </span><ChevronRight size={18} />
@@ -1420,7 +1459,7 @@
               or remove sightings in Life list. Downloaded map and terrain files may also stay in
               the browser cache for offline use.
             </p>
-            <p>City and ZIP searches are matched in your browser using a downloaded index.</p>
+            <p>City and ZIP searches are matched in your browser using a downloaded index. If you set a starting area, its approximate map center is saved in this browser.</p>
             <button class="text-action" disabled={clearingGuides} onclick={forgetGuides}>
               Clear saved trail guides
             </button>
@@ -1501,6 +1540,13 @@
                 {meta.sources['Overture Maps']} · <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>.
                 <a download href={root(meta) + meta.manifest}>Download the section data index</a>.</p>
             {/if}
+            {#if meta.trailContext}
+              <p>Protected-area names, trailhead parking, toilets and water, and gateway towns from
+                <a href="https://www.overturemaps.org/">Overture Maps Foundation</a> base and divisions data,
+                derived from © OpenStreetMap contributors under
+                <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>. A missing icon means
+                nothing is mapped, not that nothing is there.</p>
+            {/if}
             <details>
               <summary>Download trail database · {meta.database.length} files</summary>
               {#each meta.database as path, i}<a download href={root(meta) + path}>
@@ -1521,6 +1567,12 @@
               <Info size={15} /> About the data
             </button>{/if}
             <button onclick={() => (page === 'privacy' ? back() : push('privacy'))}>Privacy</button>
+            {#if page === 'home'}
+              <button onclick={(event) => {
+                welcomeOrigin = event.currentTarget
+                showWelcome = true
+              }}>Welcome guide</button>
+            {/if}
             {#if meta}<small>
               {meta.sample ? 'Sample · ' : meta.baseline ? 'Trail preview · ' : meta.localReview ? 'Local review · ' : ''}{dateLabel(
                 book?.cutoff || meta.cutoff,
@@ -1540,7 +1592,8 @@
         {dark}
         {offline}
         {externalContent}
-        covered={mobile && (snap === 2 || suggesting)}
+        {startCenter}
+        covered={showWelcome || (mobile && (snap === 2 || suggesting))}
         selected={trail}
         {hikeView}
         reports={reportsOnMap ? sections : []}
@@ -1555,4 +1608,5 @@
       />
     {/key}
   {/if}
+  {#if showWelcome}<Welcome onFinish={finishWelcome} />{/if}
 </div>

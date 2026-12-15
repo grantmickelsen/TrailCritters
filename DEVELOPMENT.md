@@ -134,6 +134,31 @@ Remove-Item Env:TRAILCRITTERS_OVERTURE_PREVIEW
 
 Open the [local Overture preview](http://localhost:4173/?catalog=overture), select **Mist Trail**, then choose **California ground squirrel** and **Show reports on map**. The preview build uses an opt-in switch and the staging validator rejects the review-only release. Production loads section shards on demand from the same static Pages release. The existing staging check caps the complete site at 18,000 files and 24 MiB per file, below the Cloudflare Pages Free limits. [Pages limits](https://developers.cloudflare.com/pages/platform/limits/)
 
+### Overture hike-planning context
+
+`tools/overture/context.py` adds Overture data to a finished release without changing its hash-verified files. It pins Overture `2026-11-18.0` and the Geofabrik extract at `.inputs/california-261210.osm.pbf`.
+
+- **Area names.** Overture base land use decides which protected area or park a trail is in. At least half the trail must lie inside it. National parks come first, then state parks, conservation landscapes and reserves, wilderness, then forests, and the smaller area breaks ties. A release label that already names a park is kept unless Overture names the same park. Overture can lag OpenStreetMap, so the app shows the current name of the same OSM object, found through Overture's source record ID. The official, alternate and old names, and Overture's own name, appear as **Also known as**. John Wayne National Forest, for example, is still known as San Bernardino National Forest.
+- **Trailhead facilities.** The builder keeps public parking, toilets, drinking water and information boards within 400 m of a trail. A list icon means one lies within 400 m of a trail end. A lot's spaces come from its capacity tag, or else its footprint divided by 22–45 m², the interquartile range of 739 tagged trailhead lots. Its surface comes from its own tag, or else from a single-surface service road, track or unclassified road within 30 m. That road rule agreed with 91% of tagged paved lots and 80% of unpaved ones. Through-roads would call 40% of dirt lots paved, so the rule ignores them. Toilets are outhouses unless tagged as flush or portable, or larger than 20 m².
+- **Gateway towns.** The builder adds Overture localities that the Census place list lacks, such as Tuolumne Meadows and Mineral King. They are written to `tools/overture-places.json`. ZIP codes still come from the Census.
+
+```powershell
+.\.venv\Scripts\python.exe -m tools.overture.context extract
+.\.venv\Scripts\python.exe -m tools.overture.context build --release PATH\TO\RELEASE
+.\.venv\Scripts\python.exe -m tools.overture.context places
+```
+
+`extract` saves the California slices under `.work/overture/2026-11-18.0/context/`. `build` writes `context/<release>.json.gz`, which is committed with the source. It reads OSM names with the DuckDB spatial extension, because pyosmium does not exit cleanly on Windows. `npm run build` writes one area table and 256 small list buckets to `/trail-context-v1/<release>/`. It also packs each trail's facilities into its guide bundle, so opening a trail costs no extra request. A release without a context file builds as before.
+
+The scene draws lots and parked cars at their true size, with lots at least 12 pixels across. Outhouses, restrooms, kiosks and water posts are never smaller than life. On wider cutouts they stand as tall as a 19 m tree. A facility outside the cutout gets a signpost on the rim, and hovering or tapping a prop names it. Cars show scale, not how full a lot is.
+
+Two review lists in `tools/overture/review/` gate what is not certain:
+
+- `area-links.csv` proposes an official website for each area, using Overture places with a matching name. Only rows whose `approved` column holds `yes`, or a replacement `https://` URL, appear as **Before you go**. Check candidates that match by name alone. For example, Sequoia National Forest is managed by fs.usda.gov, not nps.gov/seki.
+- `area-names.csv` lists areas whose current OSM name differs from Overture's. An `override` replaces the displayed name and keeps the others as aliases.
+
+After editing either list, rebuild with `--no-review` to apply it without rewriting the lists.
+
 On this Windows checkout, `python -m pipeline.gbif` can read the Trailcritters entry in Windows Credential Manager through Git for Windows. The download command uses `GBIF_USER` and `GBIF_PASSWORD` when both are set, which is how GitHub Actions supplies credentials. An existing download can resume from its saved job key without the password.
 
 The scheduled workflow runs at 06:17 UTC on day one or by manual dispatch. It requires a public GitHub repository and uses only static Cloudflare Pages hosting. No accounts, billing changes or deployment are created by the local build.

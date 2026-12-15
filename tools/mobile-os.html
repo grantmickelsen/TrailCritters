@@ -20,6 +20,7 @@
   const result = { browser: navigator.userAgent, width: innerWidth, touchPoints: navigator.maxTouchPoints }
   try {
     const input = await until(() => doc().querySelector('input[placeholder="Trails, species, cities or ZIPs"]'), 'trail search')
+    doc().querySelector('dialog[open] .skip')?.click()
     input.value = 'Mist Trail'
     input.dispatchEvent(new frame.contentWindow.Event('input', { bubbles: true }))
     const hit = await until(() => doc().querySelector('.results button'), 'search results')

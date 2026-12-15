@@ -248,6 +248,8 @@ export function terrain(
   const channels = grid.channels ?? []
   return {
     vertices,
+    /** North to south extent of the cutout in meters. */
+    meters: (north - south) * 111320,
     environment,
     routes,
     drape,

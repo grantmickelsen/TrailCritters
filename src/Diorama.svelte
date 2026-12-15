@@ -13,7 +13,9 @@
     type Flora,
     type Satellite,
   } from './observations'
-  import type { Point, Reading, ReportSection, Trail } from './model'
+  import type { Meta, Point, Reading, ReportSection, Trail } from './model'
+  import { trailFacilities, type Facility } from './context'
+  import { spotAt, trailhead, type Spot } from './props'
   import { reportAnchor, reportColor } from './report-sections'
   import { flatGrid, sunlight, terrain, type Grid, type Surface } from './terrain'
   import { readTerrain } from './terrain-data'
@@ -33,6 +35,15 @@
   export let pendingGrid: Promise<Grid> | undefined = undefined
   export let reports: ReportSection[] = []
   export let focusedReport: number | undefined = undefined
+  export let context: Pick<Meta, 'trailContext' | 'trailGuides' | 'release'> | undefined = undefined
+  let facilities: Facility[] = []
+  // Overture trailhead facilities, for trails from the release they were matched to.
+  const facilityRequest = (): Promise<Facility[]> =>
+    context && trail.version === context.release
+      ? trailFacilities(context, trail.id).catch(() => [])
+      : Promise.resolve([])
+  let spots: Spot[] = []
+  let hover: Spot | undefined
   let flora: Flora | undefined
   let imagery: Satellite | undefined
   let request: AbortController | undefined
@@ -108,7 +119,11 @@
     color: reportColor(index),
   }))
   $: sharedPath = shared ? surface.drape([shared])[0] : undefined
-  $: if (canvas) schedule(surface, camera, dragging, paused, covered, terrainReports, focusedReport, sharedPath)
+  $: site = facilities.length ? trailhead(facilities, surface, surface.meters) : undefined
+  $: facilityNote = site
+    ? 'Mapped at the trailhead: ' + [...site.lots, ...site.props].map((item) => item.label).join('; ') + '. '
+    : ''
+  $: if (canvas) schedule(surface, camera, dragging, paused, covered, terrainReports, focusedReport, sharedPath, site)
   function schedule(
     model: Surface,
     view: Camera,
@@ -118,12 +133,15 @@
     reportLines: TerrainReport[],
     focus: number | undefined,
     approach: typeof sharedPath,
+    place: typeof site,
   ) {
     cancelAnimationFrame(frame)
     if (document.hidden || obscured) return
     frame = requestAnimationFrame((time) => {
-      const scene = draw(canvas, model, view, dragging, reportLines, focus, approach)
+      const scene = draw(canvas, model, view, dragging, reportLines, focus, approach, place)
       origin = scene?.origin
+      spots = scene?.spots ?? []
+      hover = undefined
       const animate = scene?.animate
       if (!animate) return
       let last = -Infinity
@@ -159,11 +177,26 @@
     if (active && (active.pointerType !== 'touch' || event.pointerType !== 'touch')) return
     canvas.setPointerCapture(event.pointerId)
     pointers.set(event.pointerId, event)
+    pressed = pointers.size === 1 ? { x: event.clientX, y: event.clientY } : undefined
     dragging = true
   }
+  // Name the facility under the pointer, or under a tap.
+  function probe(event: PointerEvent) {
+    const rect = canvas.getBoundingClientRect()
+    const x = event.clientX - rect.left,
+      y = event.clientY - rect.top
+    const spot = spotAt(spots, x, y)
+    // A large lot's label follows the pointer rather than its far-off centre.
+    hover = spot?.outline ? { ...spot, x, y, r: 10 } : spot
+  }
+  let pressed: { x: number; y: number } | undefined
   function moveDrag(event: PointerEvent) {
     const previous = pointers.get(event.pointerId)
-    if (!previous) return
+    if (!previous) {
+      if (event.pointerType === 'mouse') probe(event)
+      return
+    }
+    if (hover) hover = undefined
     pointers.set(event.pointerId, event)
     if (pointers.size === 2) {
       const [first, second] = pointers.values()
@@ -186,15 +219,25 @@
     }
   }
   function endDrag(event: PointerEvent) {
+    if (pressed && event.type === 'pointerup' && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 5) {
+      probe(event)
+    }
+    pressed = undefined
     if (pointers.delete(event.pointerId)) dragging = pointers.size > 0
   }
   onMount(() => {
     const abort = new AbortController()
     const terrainData = pendingGrid ?? readTerrain({ id: terrainId, version: trail.version }, abort.signal)
+    const found = facilityRequest()
+    // Show the terrain and its trailhead together, so props never pop in later.
     terrainData
-      .then((data) => { if (!abort.signal.aborted) grid = data })
+      .then(async (data) => {
+        const items = await found
+        if (!abort.signal.aborted) [facilities, grid] = [items, data]
+      })
       .catch(() => { if (!abort.signal.aborted) unavailable = true })
-    const refresh = () => schedule(surface, camera, dragging, paused, covered, terrainReports, focusedReport, sharedPath)
+    const refresh = () =>
+      schedule(surface, camera, dragging, paused, covered, terrainReports, focusedReport, sharedPath, site)
     const observer = new ResizeObserver(refresh)
     canvas.addEventListener('wheel', zoomWheel, { passive: false, signal: abort.signal })
     motion.addEventListener('change', refresh, { signal: abort.signal })
@@ -221,6 +264,7 @@
     aria-label={trail.name +
       ' in 3D. ' +
       (reports.length ? 'Numbered lines mark stretches with wildlife reports. ' : '') +
+      facilityNote +
       sunLabel +
       '. Drag to orbit. Pinch, scroll, or use the zoom buttons to zoom.'}
     onpointerdown={startDrag}
@@ -228,7 +272,14 @@
     onpointerup={endDrag}
     onpointercancel={endDrag}
     onlostpointercapture={endDrag}
+    onpointerleave={() => (hover = undefined)}
   ></canvas>
+  {#if hover}
+    <div class="facility-readout" style:left={canvas.offsetLeft + hover.x + 'px'}
+      style:top={canvas.offsetTop + hover.y - hover.r + 'px'} role="status">
+      {hover.label}
+    </div>
+  {/if}
   <div class="controls">
     <div class="control-group rotation">
       <button aria-label="Rotate terrain left" onclick={() => turn(-1)}>
@@ -291,7 +342,7 @@
       {grid.partial ? ' · Interpolated' : ''}
     {:else if unavailable}Elevation unavailable{:else}Loading terrain…{/if}
   </div>
-  <small>© OpenStreetMap · USGS 3DEP · ESA WorldCover 2021{#if reports.length} · <a href="https://www.overturemaps.org/">Overture Maps</a>{/if}</small>
+  <small>© OpenStreetMap · USGS 3DEP · ESA WorldCover 2021{#if reports.length || site} · <a href="https://www.overturemaps.org/">Overture Maps</a>{/if}</small>
   {#if grid}
     <details>
       <summary>Scene data</summary>
@@ -304,6 +355,20 @@
 </section>
 
 <style>
+  .facility-readout {
+    position: absolute;
+    transform: translate(-50%, calc(-100% - 6px));
+    max-width: min(280px, 80%);
+    padding: 5px 10px;
+    border: 1px solid var(--edge);
+    border-radius: 10px;
+    background: var(--card);
+    box-shadow: 0 3px 12px #35201224;
+    font-size: 13px;
+    font-weight: 700;
+    pointer-events: none;
+    z-index: 2;
+  }
   .diorama {
     position: absolute;
     inset: 0;

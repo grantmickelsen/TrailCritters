@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
-import californiaPlaces from './california-places.json'
+import censusPlaces from './california-places.json'
+import overturePlaces from './overture-places.json'
 import { distance, fold } from '../src/model'
 import type { Hit, Point } from '../src/model'
 import { milesInMeters } from '../src/place-search'
@@ -10,7 +11,15 @@ import type { NearbyTrail, PlaceIndex } from '../src/place-search'
 type Trail = NearbyTrail & { anchor: Point }
 const maxMiles = 25
 const cell = (x: number, y: number) => `${x},${y}`
-export const placeKeys = gzipSync(JSON.stringify([...new Set(californiaPlaces.map(([name]) => fold(name as string)))]))
+type Place = [name: string, lng: number, lat: number, reference?: string]
+// Overture localities add gateway towns, such as Tuolumne Meadows, that the Census list lacks.
+export const californiaPlaces = [...censusPlaces, ...overturePlaces] as Place[]
+export const placeKeys = gzipSync(JSON.stringify([...new Set(californiaPlaces.map(([name]) => fold(name)))]))
+export const zipCenters = gzipSync(JSON.stringify(Object.fromEntries(
+  (censusPlaces as Place[])
+    .filter(([name]) => /^\d{5}$/.test(name))
+    .map(([zip, lng, lat]) => [zip, [lng, lat]]),
+)))
 
 export function buildPlaceIndex(release: string, dataDir: string) {
   const source = join(dataDir, release)
@@ -31,7 +40,7 @@ export function buildPlaceIndex(release: string, dataDir: string) {
   const trails: NearbyTrail[] = []
   const trailIndex = new Map<string, number>()
   const places: PlaceIndex['places'] = Object.create(null)
-  for (const [name, lng, lat, reference] of californiaPlaces as [string, number, number, string?][]) {
+  for (const [name, lng, lat, reference] of californiaPlaces) {
     const origin: Point = [lng, lat]
     // In California, 25 miles fits inside this box at every latitude in the index.
     const margin = 0.6

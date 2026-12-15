@@ -1,7 +1,7 @@
 import { json, manifest } from './data'
 import type { Manifest } from './data'
 import { postingBytes } from './posting-bytes'
-import { nearbyGroups, placeQuery, placeSearchPath } from './place-search'
+import { nearbyGroups, placeAsset, placeQuery } from './place-search'
 import type { PlaceIndex } from './place-search'
 import { searchBucket } from './search-bucket'
 import { center, distance, fold, fresh, intersects, overlaps, score } from './model'
@@ -23,12 +23,6 @@ type PostingRef = Manifest['postings'][string][number]
 const postingCache = new Map<string, Promise<PostingShard>>()
 const placeIndexes = new Map<string, Promise<PlaceIndex>>()
 let placeKeys: Promise<Set<string>> | undefined
-
-async function placeAsset<T>(name: string): Promise<T> {
-  const response = await fetch(placeSearchPath + name + '.bin')
-  if (!response.ok || !response.body) throw Error('Place index unavailable')
-  return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json()
-}
 
 function loadPlaceKeys() {
   return placeKeys ??= placeAsset<string[]>('places').then(keys => new Set(keys)).catch((error) => {

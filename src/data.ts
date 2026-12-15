@@ -1,5 +1,6 @@
 import type { Aliases, Box, Credit, Guide, Meta, Point, Report, ReportArea, ReportSection, Species, Trail } from './model'
 import { searchBucket } from './search-bucket'
+import type { Facility } from './context'
 export type Manifest = {
   trail: Record<string, string>
   species: Record<string, string>
@@ -36,12 +37,12 @@ export function catalogUrl() {
 export async function bootstrap() {
   const url = catalogUrl()
   memo.delete(url)
-  const { release, searchLookup, trailGuides, featuredReports } = await json<
-    Pick<Meta, 'release' | 'searchLookup' | 'trailGuides' | 'featuredReports'>
+  const { release, searchLookup, trailGuides, trailContext, featuredReports } = await json<
+    Pick<Meta, 'release' | 'searchLookup' | 'trailGuides' | 'trailContext' | 'featuredReports'>
   >(url)
   const meta = await json<Meta>('/data/' + release + '/meta.json')
   if (meta.schema !== 1 || meta.release !== release) throw Error('Unsupported release')
-  return { meta: { ...meta, searchLookup, trailGuides, featuredReports }, aliases: await json<Aliases>(root(meta) + meta.aliases) }
+  return { meta: { ...meta, searchLookup, trailGuides, trailContext, featuredReports }, aliases: await json<Aliases>(root(meta) + meta.aliases) }
 }
 async function lookup<T>(meta: Meta, kind: 'species' | 'trail' | 'credits', id: string) {
   const path = (await manifest(meta))[kind][id]
@@ -67,7 +68,8 @@ export function nearbyArea(anchor: Point) {
 }
 
 export type TrailGuideBundle = {
-  trails: Record<string, Pick<Guide, 'trail' | 'sectionPath'> & { credits?: Credit[] }>
+  /** Overture trailhead facilities ride along, so opening a trail costs no extra request. */
+  trails: Record<string, Pick<Guide, 'trail' | 'sectionPath'> & { credits?: Credit[]; facilities?: Facility[] }>
   taxa: Record<string, Species>
   nearby?: Record<string, Report[]>
 }
@@ -92,11 +94,23 @@ function trailBundle(url: string) {
   return task
 }
 
-async function bundledGuide(m: Meta, id: string, base: string): Promise<Guide> {
+async function guideBundle(id: string, base: string) {
   const locations = await json<Record<string, number>>(base + '/index-' + searchBucket(id) + '.json')
   const location = locations[id]
   if (!Number.isSafeInteger(location) || location < 0) throw Error('Missing guide')
   const bundle = await trailBundle(base + '/guides-' + location + '.bin')
+  if (!bundle.trails[id]) throw Error('Missing guide')
+  return bundle
+}
+
+/** Facilities packed with a trail's guide, or undefined when this build has no guide bundles. */
+export async function bundledFacilities(m: Pick<Meta, 'release' | 'trailGuides'>, id: string) {
+  if (m.trailGuides !== '/trail-guides-v1/' + m.release) return undefined
+  return (await guideBundle(id, m.trailGuides)).trails[id].facilities ?? []
+}
+
+async function bundledGuide(m: Meta, id: string, base: string): Promise<Guide> {
+  const bundle = await guideBundle(id, base)
   const { trail, credits = [], sectionPath } = bundle.trails[id]
   if (trail.id !== id || trail.version !== m.release) throw Error('Invalid guide')
   const nearby = bundle.nearby && (bundle.nearby[nearbyArea(trail.anchor)] ?? [])

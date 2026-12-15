@@ -31,6 +31,7 @@
   export let onSelect: (id: string) => void
   export let onView: (view: Box) => void
   export let sheet: number
+  export let startCenter: Point | undefined = undefined
   export let offline: boolean
   export let externalContent: boolean
   export let covered: boolean
@@ -476,6 +477,12 @@
       maxZoom: 15,
     })
   }
+  export function focusArea(point: Point) {
+    if (!map || inRelief) return
+    const top = window.innerWidth < 768 ? 68 : 0
+    map.easeTo({ center: point, zoom: 9.5, offset: [0, (top - sheet) / 2], duration: 0 })
+  }
+  $: if (map && startCenter) focusArea(startCenter)
   function position(anchor: Point, revision: number) {
     const p = map?.project(anchor)
     return p ? { x: p.x, y: p.y } : projectInitial(anchor)
@@ -602,7 +609,7 @@
             overviewLoaded()
           }
         })
-        fit(detailBounds ?? state, true)
+        if (detailBounds || !startCenter) fit(detailBounds ?? state, true)
         frame++
       })
       .catch(() => (failed = true))
@@ -641,7 +648,7 @@
     {#await loadTerrain() then terrain}
       {#key displayed.version + '/' + terrainId}
         <svelte:component this={terrain.default} bind:this={model} trail={displayed}
-          {terrainId} shared={hikeView?.shared} frameLines={hikeView?.frameLines}
+          {terrainId} context={meta} shared={hikeView?.shared} frameLines={hikeView?.frameLines}
           pendingGrid={relief?.id === terrainId && relief.version === displayed.version ? relief.grid : undefined}
           {dark} {sheet} {now} {reading} {offline} {externalContent} {covered} {reports} {focusedReport} />
       {/key}

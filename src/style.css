@@ -494,6 +494,55 @@ nav button:last-child {
 .area svg {
   color: var(--rust);
 }
+/* Overture trailhead facilities and area names. */
+.facility-icons {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: 6px;
+  vertical-align: -2px;
+  color: var(--forest);
+}
+.facility-icons span {
+  display: inline-flex;
+}
+.aka {
+  margin: 3px 0 0 23px;
+  font-weight: 600;
+}
+.trailhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 9px;
+}
+.facility-chips {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.facility-chips li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px 3px 7px;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--forest);
+  font-size: 13px;
+  font-weight: 700;
+}
+.before-you-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--rust);
+  font-size: 14px;
+  font-weight: 750;
+}
 .facts {
   display: grid;
   grid-template-columns: 0.8fr 1fr 1fr;

@@ -3,9 +3,16 @@ import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { nearbyArea, type Manifest, type TrailGuideBundle } from '../src/data'
 import type { Credit, Meta, Report, Species, Trail } from '../src/model'
+import type { Facility } from '../src/context'
 import { searchBucket } from '../src/search-bucket'
 
-export function writeTrailGuides(release: string, data: string, output: string, fileBudget: number) {
+export function writeTrailGuides(
+  release: string,
+  data: string,
+  output: string,
+  fileBudget: number,
+  facilities: Record<string, Facility[]> = {},
+) {
   const source = join(data, release)
   const read = <T>(path: string): T => JSON.parse(readFileSync(join(source, path), 'utf8'))
   const meta = read<Meta>('meta.json')
@@ -44,7 +51,7 @@ export function writeTrailGuides(release: string, data: string, output: string, 
       const reports = regions.has(trail.region) || !offTrail ? trail.rows : [...trail.rows, ...offTrail]
       regions.add(trail.region)
       nearbyRegions.set(area, regions)
-      bundle.trails[id] = { trail, credits: credits[id], sectionPath: index.sections?.[id] }
+      bundle.trails[id] = { trail, credits: credits[id], sectionPath: index.sections?.[id], facilities: facilities[id] }
       if (bundle.nearby && offTrail) bundle.nearby[area] = offTrail
       for (const { species_id } of reports) {
         const species = taxa[species_id]

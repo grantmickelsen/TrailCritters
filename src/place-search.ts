@@ -1,7 +1,20 @@
 import { fold } from './model'
+import type { Point } from './model'
 
 export const milesInMeters = 1609.344
 export const placeSearchPath = '/place-trails-v1/'
+export const zipCentersAsset = 'zip-centers'
+
+export async function placeAsset<T>(name: string, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(placeSearchPath + name + '.bin', { signal })
+  if (!response.ok || !response.body) throw Error('Place index unavailable')
+  return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json()
+}
+
+export async function zipCenter(zip: string, signal: AbortSignal): Promise<Point | undefined> {
+  const centers = await placeAsset<Record<string, Point>>(zipCentersAsset, signal)
+  return Object.hasOwn(centers, zip) ? centers[zip] : undefined
+}
 
 export type NearbyTrail = { id: string; name: string; area: string }
 export type PlaceIndex = {

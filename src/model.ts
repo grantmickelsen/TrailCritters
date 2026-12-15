@@ -102,6 +102,7 @@ export type Meta = {
   manifest: string
   searchLookup?: string
   trailGuides?: string
+  trailContext?: string
   featuredReports?: { trailId: string; speciesId: string }
   reliefBounds: Point[]
   database: string[]

@@ -3,15 +3,18 @@ import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { gzipSync } from 'node:zlib'
 import { createHash } from 'node:crypto'
 import { writeSearchIndex } from './tools/search-index'
-import { buildPlaceIndex, placeKeys } from './tools/place-index'
-import { placeSearchPath } from './src/place-search'
+import { buildPlaceIndex, placeKeys, zipCenters } from './tools/place-index'
+import { placeSearchPath, zipCentersAsset } from './src/place-search'
 import { writeTrailGuides } from './tools/trail-guides'
+import { contextFacilities, contextPath, readContext, writeTrailContext } from './tools/trail-context'
+import { contextBuckets } from './src/context'
 import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const dataDir = process.env.TRAILCRITTERS_DATA_DIR ?? 'public/data'
 const terrainDir = process.env.TRAILCRITTERS_TERRAIN_DIR ?? 'public/terrain'
 const catalogs = ['current.json', 'baseline.json']
+const placeAssets = new Map([['places', placeKeys], [zipCentersAsset, zipCenters]])
 if (process.env.TRAILCRITTERS_OVERTURE_PREVIEW === '1') catalogs.push('overture.json')
 
 export default defineConfig({
@@ -21,12 +24,36 @@ export default defineConfig({
       name: 'offline-shell',
       configureServer(server) {
         const indexes = new Map<string, Buffer>()
+        // Serve Overture context in development the way the build writes it.
+        const contexts = new Map<string, string | undefined>()
+        const contextDir = (release: string) => {
+          if (!contexts.has(release)) {
+            // Development serves no guide bundles, so facility detail gets files of its own.
+            contexts.set(release, writeTrailContext(readContext(release), '.work/dev-context', true))
+          }
+          return contexts.get(release)
+        }
+        server.middlewares.use('/data', (request, response, next) => {
+          const name = /^\/([a-z]+\.json)(?:\?.*)?$/.exec(request.url ?? '')?.[1]
+          if (request.method !== 'GET' || !name || !catalogs.includes(name) || !existsSync(join(dataDir, name))) return next()
+          const pointer = JSON.parse(readFileSync(join(dataDir, name), 'utf8'))
+          const trailContext = /^[a-z0-9-]+$/.test(pointer.release) ? contextDir(pointer.release) : undefined
+          response.setHeader('Content-Type', 'application/json')
+          response.end(JSON.stringify({ ...pointer, trailContext }))
+        })
+        server.middlewares.use(contextPath.slice(0, -1), (request, response, next) => {
+          const match = /^\/([a-z0-9-]+)\/((?:(?:detail-)?\d+|areas)\.json)$/.exec(request.url ?? '')
+          if (request.method !== 'GET' || !match || !contextDir(match[1])) return next()
+          response.setHeader('Content-Type', 'application/json')
+          response.end(readFileSync(join('.work/dev-context', contextPath.slice(1), match[1], match[2])))
+        })
         server.middlewares.use(placeSearchPath.slice(0, -1), (request, response, next) => {
           const release = /^\/([a-z0-9-]+)\.bin$/.exec(request.url ?? '')?.[1]
           if (request.method !== 'GET' || !release) return next()
-          if (release === 'places') {
+          const statewide = placeAssets.get(release)
+          if (statewide) {
             response.setHeader('Content-Type', 'application/octet-stream')
-            response.end(placeKeys)
+            response.end(statewide)
             return
           }
           const listed = catalogs.some((name) => {
@@ -63,7 +90,7 @@ export default defineConfig({
         }
         const placeDir = join(target, placeSearchPath.slice(1))
         mkdirSync(placeDir, { recursive: true })
-        writeFileSync(join(placeDir, 'places.bin'), placeKeys)
+        for (const [name, data] of placeAssets) writeFileSync(join(placeDir, name + '.bin'), data)
         for (const name of catalogs) {
           const pointer = join(dataDir, name)
           if (!existsSync(pointer)) continue
@@ -75,10 +102,18 @@ export default defineConfig({
           if (existsSync(terrain)) cpSync(terrain, join(target, 'terrain', release), { recursive: true })
           const searchLookup = writeSearchIndex(release, dataDir, target)
           writeFileSync(join(placeDir, release + '.bin'), buildPlaceIndex(release, dataDir))
-          const files = readdirSync(target, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).length
-          // Leave space for the pointer and service worker written below.
-          const guides = writeTrailGuides(release, dataDir, target, 18000 - files - 2)
-          writeFileSync(join(target, 'data', name), JSON.stringify({ ...JSON.parse(contents), searchLookup, ...guides }))
+          const count = () =>
+            readdirSync(target, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).length
+          const context = readContext(release)
+          // Leave space for the pointer and service worker written below, and the Overture area files.
+          const reserved = 2 + (context ? contextBuckets + 1 : 0)
+          const guides = writeTrailGuides(release, dataDir, target, 18000 - count() - reserved, contextFacilities(context))
+          // Without guide bundles, trailhead facilities need files of their own if there is room.
+          const detail = !!context && !guides.trailGuides && 18000 - count() - reserved >= contextBuckets
+          if (context && !guides.trailGuides && !detail) console.log('No room for Overture facility detail')
+          const trailContext = writeTrailContext(context, target, detail)
+          writeFileSync(join(target, 'data', name),
+            JSON.stringify({ ...JSON.parse(contents), searchLookup, ...guides, trailContext }))
         }
         const assets = Object.keys(bundle).filter((p) => p.startsWith('assets/')).map((p) => '/' + p)
         const art = ['valley', 'guide', 'parks', 'day', 'night', 'day-overview', 'night-overview']
@@ -88,12 +123,14 @@ export default defineConfig({
           '/art/valley.webp',
           '/art/guide.webp',
           '/art/parks.webp',
+          placeSearchPath + zipCentersAsset + '.bin',
         ]
         const serviceWorker = readFileSync('src/sw.js', 'utf8')
         const version = createHash('sha256')
           .update(serviceWorker)
           .update(readFileSync(join(target, 'index.html')))
           .update(JSON.stringify(assets))
+          .update(zipCenters)
         for (const name of art) version.update(readFileSync(join(target, 'art', name + '.webp')))
         const app = Object.values(bundle).filter(
           (c) => c.type === 'chunk' && !c.fileName.startsWith('assets/maplibre-'),
