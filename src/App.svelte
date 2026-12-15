@@ -53,8 +53,8 @@
   } from './model'
   import type { Aliases, Box, Guide, Hit, Meta, Point, Posting, Report, ReportSection, Species, Weather } from './model'
   import type { NearbyGroup } from './place-search'
-  import { bootstrap, guide, reportsForSpecies, root, sectionReports, taxon } from './data'
-  import { reportColor } from './report-sections'
+  import { bootstrap, guide, parentTrail, reportsForSpecies, root, sectionReports, taxon } from './data'
+  import { reportColor, sectionCountNote, sectionTotals, visitLabel } from './report-sections'
   import { cancelForecasts, forecast } from './weather'
   import { clearSavedGuides, download, life, merge, remember, remove, saved, validate } from './storage'
   import type { Entry, Saved } from './storage'
@@ -292,7 +292,7 @@
     if (!worker) connectWorker()
     const token = ++job
     pending.set(token, callback)
-    worker!.postMessage({ ...data, token, meta: { release: meta.release, manifest: meta.manifest, searchLookup: meta.searchLookup }, view, now, weather })
+    worker!.postMessage({ ...data, token, meta: { release: meta.release, manifest: meta.manifest, searchLookup: meta.searchLookup, trailFragments: meta.trailFragments }, view, now, weather })
     return token
   }
   $: mobile = width < 768
@@ -853,14 +853,17 @@
 {/snippet}
 
 {#snippet reportSectionList(onMap: boolean)}
+  {@const whole = sectionTotals(trail, animal, sections)}
   <div class="section-reports" class:map-report-key={onMap}>
     <h2>Reports by trail section</h2>
     {#if onMap}<p>Colors mark stretches with reports. {sections.length > 1 ? 'Choose a row to focus that stretch.' : ''}</p>{/if}
-    <ul>
+    <p class="section-total"><span class="grow">Whole trail{trail ? ' · ' + trail.name : ''}</span>
+      <strong>{visitLabel(whole.visits)}</strong></p>
+    <ul aria-label="Trail sections">
       {#each sections as section, i}
         {#snippet sectionLabel()}
           <span class="section-number" style:--section-color={reportColor(i)} aria-hidden="true">{i + 1}</span>
-          <span class="grow">{section.label}</span><strong>{section.visits.toLocaleString()} visits</strong>
+          <span class="grow">{section.label}</span><strong>{visitLabel(section.visits)}</strong>
         {/snippet}
         <li>
           {#if onMap && sections.length > 1}
@@ -871,7 +874,7 @@
         </li>
       {/each}
     </ul>
-    <p>Counts reflect reporting effort.</p>
+    <p class="section-note">{sectionCountNote(whole)}</p>
     {#if !onMap}
       <button class="text-action" onclick={revealSections}><MapPin size={17} /> Show reports on map</button>
     {/if}
@@ -1064,7 +1067,7 @@
     {#if page === 'home' && !offline && !suggesting && meta?.featuredReports}
       {@const featured = meta.featuredReports}
       <button class="featured-reports" onclick={() => openTrail(featured.trailId, false, featured.speciesId)}>
-        <MapPin size={19} /> <span>See squirrel reports on Mist Trail</span> <ArrowRight size={16} />
+        <MapPin size={19} /> <span>See {featured.speciesName} reports on {featured.trailName}</span> <ArrowRight size={16} />
       </button>
     {/if}
     <div class="sheet">
@@ -1600,7 +1603,7 @@
         {focusedReport}
         matching={page === 'species' && !trail ? rank?.matching : undefined}
         {sheet}
-        onSelect={openTrail}
+        onSelect={async (id) => openTrail(meta && !offline ? await parentTrail(meta, id) : id)}
         onView={(b) => {
           if (b.some((v, i) => v !== view[i])) view = b
         }}

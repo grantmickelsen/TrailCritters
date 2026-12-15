@@ -6,6 +6,7 @@ import { writeSearchIndex } from './tools/search-index'
 import { buildPlaceIndex, placeKeys, zipCenters } from './tools/place-index'
 import { placeSearchPath, zipCentersAsset } from './src/place-search'
 import { writeTrailGuides } from './tools/trail-guides'
+import { writeTrailFragments } from './tools/trail-fragments'
 import {
   contextFacilities, contextPath, featuredCandidate, featuredTrails, readContext, writeTrailContext,
   type FeaturedCandidate,
@@ -104,23 +105,28 @@ export default defineConfig({
           const terrain = join(terrainDir, release)
           if (existsSync(terrain)) cpSync(terrain, join(target, 'terrain', release), { recursive: true })
           const searchLookup = writeSearchIndex(release, dataDir, target)
-          writeFileSync(join(placeDir, release + '.bin'), buildPlaceIndex(release, dataDir))
           const count = () =>
             readdirSync(target, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).length
           const context = readContext(release)
-          // Leave space for the pointer and service worker written below, and the Overture area files.
-          const reserved = 2 + (context ? contextBuckets + 1 : 0)
+          // Leave space for the pointer and service worker, the place index and
+          // fragment buckets written below, and the Overture area files.
+          const reserved = 3 + 64 + (context ? contextBuckets + 1 : 0)
           const candidates: FeaturedCandidate[] = []
-          const guides = writeTrailGuides(release, dataDir, target, 18000 - count() - reserved,
+          const { fragments, ...guides } = writeTrailGuides(release, dataDir, target, 18000 - count() - reserved,
             contextFacilities(context), (trail) => candidates.push(featuredCandidate(trail)))
-          const featured = featuredTrails(candidates, context)
+          if (guides.featuredReports) {
+            console.log('Featured section reports', guides.featuredReports.speciesName, 'on', guides.featuredReports.trailName)
+          }
+          const trailFragments = writeTrailFragments(release, fragments, target)
+          writeFileSync(join(placeDir, release + '.bin'), buildPlaceIndex(release, dataDir, fragments))
+          const featured = featuredTrails(candidates.filter((t) => !fragments[t.id]), context)
           if (featured) console.log('Featured trails', featured.slice(0, 3).map((t) => t.name).join(', '))
           // Without guide bundles, trailhead facilities need files of their own if there is room.
           const detail = !!context && !guides.trailGuides && 18000 - count() - reserved >= contextBuckets
           if (context && !guides.trailGuides && !detail) console.log('No room for Overture facility detail')
           const trailContext = writeTrailContext(context, target, detail)
           writeFileSync(join(target, 'data', name),
-            JSON.stringify({ ...JSON.parse(contents), searchLookup, ...guides, trailContext, featured }))
+            JSON.stringify({ ...JSON.parse(contents), searchLookup, ...guides, trailFragments, trailContext, featured }))
         }
         const assets = Object.keys(bundle).filter((p) => p.startsWith('assets/')).map((p) => '/' + p)
         const art = ['valley', 'guide', 'parks', 'day', 'night', 'day-overview', 'night-overview']

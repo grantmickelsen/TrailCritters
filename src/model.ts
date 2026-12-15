@@ -105,7 +105,10 @@ export type Meta = {
   searchLookup?: string
   trailGuides?: string
   trailContext?: string
-  featuredReports?: { trailId: string; speciesId: string }
+  /** An animal with reports on two or more Mist Trail sections, chosen at build time. */
+  featuredReports?: { trailId: string; trailName: string; speciesId: string; speciesName: string }
+  /** Buckets mapping duplicate USGS trail pieces to the same-named trail they follow. */
+  trailFragments?: string
   /** Trails to show off first, chosen at build time from Overture facilities and sightings. */
   featured?: Basic[]
   reliefBounds: Point[]

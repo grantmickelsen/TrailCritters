@@ -13,6 +13,15 @@ from pipeline.build import MAX_SITE_FILES, validate
 from pipeline.thumbnails import PHOTO_NAME
 
 
+def search_bucket(term):
+    """Match src/search-bucket.ts: a 32-bit string hash over UTF-16 code units, kept to 64 buckets."""
+    value=0
+    data=term.encode("utf-16-le")
+    for i in range(0,len(data),2):
+        value=(value*31+int.from_bytes(data[i:i+2],"little")) & 0xFFFFFFFF
+    return value & 63
+
+
 def check(root,preview=None):
     files=[p for p in root.rglob("*") if p.is_file()]
     for path in files:
@@ -67,14 +76,31 @@ def check(root,preview=None):
     if shown is not None and (len(shown) < 3 or any(t["id"] not in manifest["trail"] for t in shown)):
         raise ValueError("Featured trails must name at least three trails in the release")
     featured=pointer.get("featuredReports")
+    if manifest.get("sections") and not featured:
+        # The README and home page lead with this link; a release with sections must carry it.
+        raise ValueError("Release has trail sections but the pointer has no featuredReports link")
     if featured:
         trail,species=featured["trailId"],featured["speciesId"]
         shard=manifest.get("sections", {}).get(trail)
         if not shard or species not in manifest["species"]:
             raise ValueError("Missing featured trail or species")
+        if not featured.get("trailName") or not featured.get("speciesName"):
+            raise ValueError("Featured sighting needs trail and species names for its label")
         sections=json.loads((folder/shard).read_bytes())[trail]
         if sum(species in section["reports"] for section in sections)<2:
             raise ValueError("Featured sighting needs two qualifying sections")
+    fragments=pointer.get("trailFragments")
+    if fragments:
+        if fragments != "/trail-fragments-v1/" + release:
+            raise ValueError("Invalid trail fragment location")
+        fragment_dir=root/"trail-fragments-v1"/release
+        if {p.name for p in fragment_dir.iterdir()} != {f"{i}.json" for i in range(64)}:
+            raise ValueError("Incomplete trail fragment index")
+        for i in range(64):
+            for piece,parent in json.loads((fragment_dir/f"{i}.json").read_bytes()).items():
+                if (search_bucket(piece) != i or piece not in manifest["trail"] or parent not in manifest["trail"]
+                        or piece == parent):
+                    raise ValueError("Invalid trail fragment entry " + piece)
     if not preview:
         return
     def get(path,headers=None):
@@ -88,6 +114,8 @@ def check(root,preview=None):
             raise ValueError("Preview place search index mismatch")
     if lookup and get(lookup+"/0.json").content!=(parts/"0.json").read_bytes():
         raise ValueError("Preview search index mismatch")
+    if fragments and get(fragments+"/0.json").content!=(fragment_dir/"0.json").read_bytes():
+        raise ValueError("Preview trail fragment index mismatch")
     if guides:
         for name in ("index-0.json", "guides-0.bin"):
             if get(guides+"/"+name).content!=(guide_dir/name).read_bytes():

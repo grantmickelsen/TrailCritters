@@ -1,4 +1,4 @@
-import { json, manifest } from './data'
+import { json, manifest, parentTrail } from './data'
 import type { Manifest } from './data'
 import { postingBytes } from './posting-bytes'
 import { nearbyGroups, placeAsset, placeQuery } from './place-search'
@@ -9,7 +9,7 @@ import type { Box, Hit, Meta, Posting, Species, Weather } from './model'
 
 type Job = {
   token: number
-  meta: Pick<Meta, 'release' | 'manifest' | 'searchLookup'>
+  meta: Pick<Meta, 'release' | 'manifest' | 'searchLookup' | 'trailFragments'>
   view: Box
   query?: string
   species?: Species
@@ -126,7 +126,9 @@ async function run(job: Job) {
       a.priority - b.priority ||
       a.item.name.localeCompare(b.item.name) ||
       a.item.id.localeCompare(b.item.id)
-    const trails: Match[] = []
+    // Keep spare trail matches when duplicate pieces may fold into one trail.
+    const window = meta.trailFragments ? 10 : 5
+    let trails: Match[] = []
     const wildlife: Match[] = []
     for (const batch of batches) {
       for (const item of batch) {
@@ -144,14 +146,23 @@ async function run(job: Job) {
           wildlife.push({ item, tier, priority: 1 })
           continue
         }
-        if (trails.length === 5 && tier > trails[4].tier) continue
+        if (trails.length === window && tier > trails[window - 1].tier) continue
         const match = { item, tier, priority: distance(origin, [[item.anchor]]) }
-        if (trails.length === 5 && sort(match, trails[4]) >= 0) continue
+        if (trails.length === window && sort(match, trails[window - 1]) >= 0) continue
         trails.push(match)
         trails.sort(sort)
-        if (trails.length > 5) trails.pop()
+        if (trails.length > window) trails.pop()
       }
     }
+    // A duplicate USGS piece of a trail opens that trail, so list it once.
+    const parents = await Promise.all(trails.map(({ item }) => parentTrail(meta, item.id)))
+    if (latestSearch !== job.token) return []
+    const listed = new Set<string>()
+    trails = trails.flatMap((match, i) => {
+      if (listed.has(parents[i])) return []
+      listed.add(parents[i])
+      return [parents[i] === match.item.id ? match : { ...match, item: { ...match.item, id: parents[i] } }]
+    }).slice(0, 5)
     if (wildlife.length < 2) return [...trails, ...wildlife].map(({ item }) => item)
     wildlife.sort(sort)
     const top: Match[] = []
@@ -176,21 +187,33 @@ async function run(job: Job) {
     return { hits: hits.filter(hit => hit.kind !== 'trail' || !nearbyIds.has(hit.id)), nearby }
   }
   if (!species) return []
+  async function distinctTrails<T extends { id: string }>(sorted: T[], limit: number) {
+    const ids = new Set(sorted.map((row) => row.id))
+    const shown: T[] = []
+    for (let start = 0; start < sorted.length && shown.length < limit; start += 16) {
+      const batch = sorted.slice(start, start + 16)
+      const parents = await Promise.all(batch.map((row) => parentTrail(meta, row.id)))
+      batch.forEach((row, i) => {
+        // A duplicate USGS piece listed beside its own trail would show one place twice.
+        if (shown.length < limit && (parents[i] === row.id || !ids.has(parents[i]))) shown.push(row)
+      })
+    }
+    return shown
+  }
   const index = await manifest(meta)
   const occupied = index.postings[species.id]?.length > 0
   const candidates = await postings(species.id, job.nearest)
   if (job.nearest)
-    return candidates.map(row => ({ row, meters: distance(origin, row.lines) }))
-      .sort((a, b) => a.meters - b.meters || a.row.id.localeCompare(b.row.id))
-      .slice(0, 3)
-      .map(({ row }) => row)
+    return distinctTrails(candidates.map(row => ({ id: row.id, row, meters: distance(origin, row.lines) }))
+      .sort((a, b) => a.meters - b.meters || a.row.id.localeCompare(b.row.id)), 3)
+      .then((nearest) => nearest.map(({ row }) => row))
   const included = candidates.length > 0 && candidates.every((t) => fresh(weather, t.anchor, now))
   const rows = candidates.map((t) => ({
     ...t,
     value: score(t.base, species, t, now, included ? fresh(weather, t.anchor, now) : undefined),
   }))
   rows.sort((a, b) => b.value - a.value || b.k - a.k || a.id.localeCompare(b.id))
-  return { included, occupied, rows: rows.slice(0, 8), matching: rows.map((r) => r.id) }
+  return { included, occupied, rows: await distinctTrails(rows, 8), matching: rows.map((r) => r.id) }
 }
 self.onmessage = async ({ data }: MessageEvent<Job>) => {
   try {

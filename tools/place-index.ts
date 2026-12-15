@@ -21,7 +21,8 @@ export const zipCenters = gzipSync(JSON.stringify(Object.fromEntries(
     .map(([zip, lng, lat]) => [zip, [lng, lat]]),
 )))
 
-export function buildPlaceIndex(release: string, dataDir: string) {
+/** `fragments` maps duplicate trail pieces to the trail they belong to, which is listed instead. */
+export function buildPlaceIndex(release: string, dataDir: string, fragments: Record<string, string> = {}) {
   const source = join(dataDir, release)
   const { manifest } = JSON.parse(readFileSync(join(source, 'meta.json'), 'utf8'))
   const { search } = JSON.parse(readFileSync(join(source, manifest), 'utf8'))
@@ -29,7 +30,7 @@ export function buildPlaceIndex(release: string, dataDir: string) {
   for (const { path } of search) {
     const rows: Hit[] = JSON.parse(readFileSync(join(source, path), 'utf8'))
     for (const { id, kind, name, area, anchor } of rows) {
-      if (kind !== 'trail') continue
+      if (kind !== 'trail' || fragments[id]) continue
       const key = cell(Math.floor(anchor[0]), Math.floor(anchor[1]))
       const bucket = cells.get(key) ?? []
       if (!cells.has(key)) cells.set(key, bucket)

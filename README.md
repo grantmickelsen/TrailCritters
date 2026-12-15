@@ -2,7 +2,7 @@
 
 TrailCritters helps California hikers choose a trail, see what wildlife people have reported along it, and keep a personal life list.
 
-[Open the live field guide](https://trailcritters.pages.dev/), then choose **See squirrel reports on Mist Trail**. The numbered stretches on the 3D terrain match the shared approach and the Mist Trail branch in the guide. Select a section row to focus its stretch, or choose **Map** for the 2D view. You can also search for a trail, species, city, or ZIP code.
+[Open the live field guide](https://trailcritters.pages.dev/), then choose **See Steller's Jay reports on Mist Trail**. The numbered stretches on the 3D terrain match the shared approach and the Mist Trail branch in the guide. Select a section row to focus its stretch, or choose **Map** for the 2D view. You can also search for a trail, species, city, or ZIP code.
 
 ## Why I built it
 

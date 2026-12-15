@@ -37,13 +37,29 @@ export function catalogUrl() {
 export async function bootstrap() {
   const url = catalogUrl()
   memo.delete(url)
-  const { release, searchLookup, trailGuides, trailContext, featuredReports, featured } = await json<
-    Pick<Meta, 'release' | 'searchLookup' | 'trailGuides' | 'trailContext' | 'featuredReports' | 'featured'>
+  const { release, searchLookup, trailGuides, trailContext, featuredReports, featured, trailFragments } = await json<
+    Pick<Meta, 'release' | 'searchLookup' | 'trailGuides' | 'trailContext' | 'featuredReports' | 'featured' | 'trailFragments'>
   >(url)
   const meta = await json<Meta>('/data/' + release + '/meta.json')
   if (meta.schema !== 1 || meta.release !== release) throw Error('Unsupported release')
   const overview = featured && featured.length >= 3 ? featured : meta.overview
-  return { meta: { ...meta, overview, searchLookup, trailGuides, trailContext, featuredReports }, aliases: await json<Aliases>(root(meta) + meta.aliases) }
+  return {
+    meta: { ...meta, overview, searchLookup, trailGuides, trailContext, featuredReports, trailFragments },
+    aliases: await json<Aliases>(root(meta) + meta.aliases),
+  }
+}
+/**
+ * The trail a duplicate USGS piece belongs to, such as the Mist Trail route for
+ * a USGS segment of it, or the id itself. Lookup failures keep the original id.
+ */
+export async function parentTrail(m: Pick<Meta, 'release' | 'trailFragments'>, id: string) {
+  if (m.trailFragments !== '/trail-fragments-v1/' + m.release) return id
+  try {
+    const parents = await json<Record<string, string>>(m.trailFragments + '/' + searchBucket(id) + '.json')
+    return Object.hasOwn(parents, id) ? parents[id] : id
+  } catch {
+    return id
+  }
 }
 async function lookup<T>(meta: Meta, kind: 'species' | 'trail' | 'credits', id: string) {
   const path = (await manifest(meta))[kind][id]
