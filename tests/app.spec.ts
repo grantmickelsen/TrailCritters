@@ -8,7 +8,7 @@ for (const unavailable of [false, true]) {
       const path = new URL(request.url()).pathname
       if (/\/data\/[^/]+\/(?:trail|species)-\d+\.json$/.test(path)) shards.push(path)
     })
-    await page.route('https://**', (route) => route.abort())
+    await page.route(/^https:\/\//, (route) => route.abort())
     await page.route('**/trail-guides-v1/**/guides-*.bin', route =>
       unavailable ? route.fulfill({ status: 404 }) : route.continue())
     await page.goto('/')
@@ -109,7 +109,7 @@ for (const width of [1280, 390])
   })
 
 test('the trail species list ranks animals by reports and keeps other life behind a filter', async ({ page }) => {
-  await page.route('https://**', (route) => route.abort())
+  await page.route(/^https:\/\//, (route) => route.abort())
   await page.goto('/')
   await page.getByPlaceholder('Trails, species, cities or ZIPs').fill('Mist Trail')
   await page.locator('.results button').first().click()
@@ -138,7 +138,7 @@ test('the trail species list ranks animals by reports and keeps other life behin
 
 test('a saved trail opens offline even when the cached catalog pointer is missing', async ({ page, context }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.route('https://**', (route) => route.abort())
+  await page.route(/^https:\/\//, (route) => route.abort())
   await page.goto('/')
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready

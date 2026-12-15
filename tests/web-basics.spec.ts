@@ -6,7 +6,7 @@ test.use({ serviceWorkers: 'block' })
 
 test('city and ZIP searches return nearby trails in distance order', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.route('https://**', (route) => route.abort())
+  await page.route(/^https:\/\//, (route) => route.abort())
   await page.goto('/')
   const search = page.getByRole('textbox', { name: 'Search trails, species, cities or ZIPs' })
   await search.fill('San José, CA')
@@ -25,7 +25,7 @@ test('city and ZIP searches return nearby trails in distance order', async ({ pa
 test('keyboard users can open the mobile guide and use search without reaching covered map controls', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.route('https://**', (route) => route.abort())
+  await page.route(/^https:\/\//, (route) => route.abort())
   await page.goto('/')
   await page.keyboard.press('Tab')
   await expect(page.getByRole('link', { name: 'Skip to field guide' })).toBeFocused()
@@ -64,7 +64,7 @@ test('keyboard users can open the mobile guide and use search without reaching c
 
 test('third-party content preference survives reload and preserves the local guide', async ({ page }) => {
   const external: string[] = []
-  await page.route('https://**', (route) => {
+  await page.route(/^https:\/\//, (route) => {
     external.push(route.request().url())
     return route.abort()
   })
@@ -93,7 +93,7 @@ test('third-party content preference survives reload and preserves the local gui
 
 test('mobile search results fit above the on-screen keyboard', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.route('https://**', (route) => route.abort())
+  await page.route(/^https:\/\//, (route) => route.abort())
   await page.goto('/')
   await page.getByRole('textbox', { name: 'Search trails, species, cities or ZIPs' }).fill('a')
   const results = page.locator('.results')
@@ -140,7 +140,7 @@ test('production content policy allows the app, search worker, and map', async (
 test('the statewide overview defers high-resolution map art until zooming in', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
   await page.clock.setFixedTime(new Date('2026-06-21T17:00Z'))
-  await page.route('https://**', (route) => route.abort())
+  await page.route(/^https:\/\//, (route) => route.abort())
   const art = new Set<string>()
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname

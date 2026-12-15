@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 test.use({ serviceWorkers: 'block' })
 
 test('Overture gateway towns, area names and trailhead facilities reach the guide', async ({ page }) => {
-  await page.route('https://**', (route) => route.abort())
+  await page.route(/^https:\/\//, (route) => route.abort())
   await page.goto('/')
   const search = page.getByRole('textbox', { name: 'Search trails, species, cities or ZIPs' })
   // Tuolumne Meadows is an Overture locality the Census place list lacks.

@@ -11,7 +11,7 @@ function terrainCoverage(canvas: Locator) {
 
 test('open a trail and recover a saved sighting on a touch screen', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.route('https://**', route => route.abort())
+  await page.route(/^https:\/\//, route => route.abort())
   await page.goto('/')
   const search = page.getByPlaceholder('Trails, species, cities or ZIPs')
   await search.fill('Mist Trail')
@@ -44,7 +44,7 @@ test('open a trail and recover a saved sighting on a touch screen', async ({ pag
 test('one finger orbits the terrain and two fingers pinch to zoom', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Multi-touch input uses the Chromium DevTools Protocol')
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.route('https://**', route => route.abort())
+  await page.route(/^https:\/\//, route => route.abort())
   await page.goto('/')
   await page.getByPlaceholder('Trails, species, cities or ZIPs').fill('Mist Trail')
   await page.locator('.results button').first().tap()

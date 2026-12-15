@@ -5,7 +5,10 @@ test.use({ serviceWorkers: 'block' })
 
 test.beforeEach(async ({ page }) => {
   // Pixel comparisons must have identical weather, imagery and animation state.
-  await page.route('https://**', (route) => route.abort())
+  // Use a regular expression: the glob 'https://**' matches only URLs that end
+  // in '/', so real satellite tiles got through and, when they arrived after
+  // the first snapshot, repainted the model mid-comparison.
+  await page.route(/^https:\/\//, (route) => route.abort())
 })
 
 test('search flies to ranked trails and opens a rotatable, isolated model', async ({ page }) => {
@@ -90,7 +93,7 @@ test('search flies to ranked trails and opens a rotatable, isolated model', asyn
 test('currents and open water animate independently and respect reduced motion', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-06-21T17:00Z'))
   // Weather and satellite updates can repaint the canvas during a pixel comparison.
-  await page.route('https://**', (route) => route.abort())
+  await page.route(/^https:\/\//, (route) => route.abort())
   await page.goto('/')
   const canvas = page.locator('.diorama canvas')
   const changes = () =>

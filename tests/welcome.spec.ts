@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 test.use({ storageState: { cookies: [], origins: [] }, serviceWorkers: 'block' })
 
 test('the welcome guide validates a ZIP and restores the nearby map on reload', async ({ page }) => {
-  await page.route('https://**', route => route.abort())
+  await page.route(/^https:\/\//, route => route.abort())
   await page.goto('/')
   const welcome = page.getByRole('dialog')
   const title = welcome.getByRole('heading', { name: 'Welcome to Trailcritters' })
@@ -42,7 +42,7 @@ test('the welcome guide validates a ZIP and restores the nearby map on reload', 
 })
 
 test('the guide can be skipped and reopened', async ({ page }) => {
-  await page.route('https://**', route => route.abort())
+  await page.route(/^https:\/\//, route => route.abort())
   await page.goto('/')
   const welcome = page.getByRole('dialog')
   await welcome.getByRole('button', { name: 'Skip' }).click()
