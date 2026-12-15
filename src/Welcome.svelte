@@ -139,7 +139,6 @@
         </div>
       </form>
     {:else}
-      <p>I’m a grizzly, and I’ll show you around.</p>
       <ul>
         <li><Search size={18} /> Search for a trail or an animal.</li>
         <li><Mountain size={18} /> Tap a trail to see its wildlife reports.</li>
@@ -225,7 +224,7 @@
     gap: 9px;
     list-style: none;
     padding: 0;
-    margin: 0 0 19px;
+    margin: 14px 0 19px;
   }
   li {
     display: flex;
