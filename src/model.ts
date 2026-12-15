@@ -74,6 +74,25 @@ export type Species = {
 }
 export type Credit = { creator: string; url: string; license: string }
 export type ReportSection = { label: string; lines: Point[][]; visits: number; groupVisits: number }
+export type FeaturedSighting = {
+  trailId: string
+  trailName: string
+  speciesId: string
+  speciesName: string
+  group: string
+  photo?: string
+  /** The cut-paper guide illustration, an index into /art/guide.webp, when the species has one. */
+  art?: number
+  anchor: Point
+  /** Reporting visits on the whole trail, as in its species list. */
+  wholeVisits: number
+  /** Relative reporting by month, January first, from the species' seasonal profile. */
+  months: number[]
+  /** The stretches with reports of the species, in trail order, numbered as on the trail page. */
+  sections: { label: string; visits: number }[]
+  /** Pre-projected SVG paths: the whole trail, each stretch, and a number mark per stretch. */
+  map: { width: number; height: number; trail: string; sections: string[]; marks: Point[] }
+}
 export type ReportArea = { label: string; lines: Point[][]; reports: Record<string, [number, number]> }
 export type Guide = {
   trail: Trail
@@ -105,8 +124,8 @@ export type Meta = {
   searchLookup?: string
   trailGuides?: string
   trailContext?: string
-  /** An animal with reports on two or more Mist Trail sections, chosen at build time. */
-  featuredReports?: { trailId: string; trailName: string; speciesId: string; speciesName: string }
+  /** Day hikes with an animal reported on two or more of their sections, for the home page card. */
+  featuredSightings?: FeaturedSighting[]
   /** Buckets mapping duplicate USGS trail pieces to the same-named trail they follow. */
   trailFragments?: string
   /** Trails to show off first, chosen at build time from Overture facilities and sightings. */

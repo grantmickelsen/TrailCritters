@@ -3,6 +3,8 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import AreaLabel from './AreaLabel.svelte'
   import WildlifeThumbnail from './WildlifeThumbnail.svelte'
+  import FeaturedSightingCard from './FeaturedSightingCard.svelte'
+  import type { Choice } from './featured-sighting'
   import type { Meta } from './model'
   import type { Saved } from './storage'
   import type { SamplePhotos } from './app-helpers'
@@ -18,6 +20,8 @@
   export let browse: () => void
   export let openTrail: (id: string) => void
   export let openSpecies: (button: HTMLElement, id: string) => void
+  export let sighting: Choice | undefined = undefined
+  export let openSighting: (trailId: string, speciesId: string) => void = () => {}
 </script>
 
 {#if meta?.baseline}<div class="notice">Statewide trail preview · Wildlife pending</div>{/if}
@@ -30,6 +34,7 @@
       decoding="async"
     />
   </div>{/if}
+{#if page === 'home' && !offline && sighting}<FeaturedSightingCard choice={sighting} open={openSighting} />{/if}
 <div class="block explore">
   <div class="heading">
     <h1 tabindex="-1">

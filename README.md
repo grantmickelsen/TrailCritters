@@ -17,7 +17,7 @@ A park checklist tells me what lives in Yosemite. I wanted to know where to look
 5. Choose **Map** for the 2D map. **3D terrain** brings the model back.
 6. In the **Field guide**, choose **Mammals**, then a species, to see its seasonal records and **Spotted it!**, which adds it to your life list.
 7. Search for **Tuolumne Meadows** to see trails near that gateway town. Search also takes trails, species such as **Bobcat**, and ZIP codes.
-8. On the home page, choose **See Steller's Jay reports on Mist Trail**. The numbered stretches on the 3D terrain match the shared approach and the Mist Trail branch in the guide. Select a section row to focus its stretch.
+8. Back on the home page, the featured sighting card shows where on one hike an animal is reported, as numbered stretches on a small trail map. It picks the sighting closest to the ZIP code you gave, or rotates daily through animals often reported this month. Choose **See where** to open that species on the trail. The numbered stretches on the 3D terrain match the card, and a section row focuses its stretch.
 
 ## How it uses Overture
 

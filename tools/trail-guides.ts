@@ -4,6 +4,7 @@ import { gzipSync } from 'node:zlib'
 import { nearbyArea, type Manifest, type TrailGuideBundle } from '../src/data'
 import type { Credit, Meta, Report, ReportArea, Species, Trail } from '../src/model'
 import { trailFragments, type FragmentCandidate } from './trail-fragments'
+import { featuredSightings as pickSightings } from './featured-sightings'
 import type { Facility } from '../src/context'
 import { searchBucket } from '../src/search-bucket'
 
@@ -38,10 +39,9 @@ export function writeTrailGuides(
   trails.sort((a, b) => a.area.localeCompare(b.area) || a.id.localeCompare(b.id))
   const records = new Map(trails.map(({ id, record }) => [id, record]))
   const fragments = trailFragments(shapes, (id) => (JSON.parse(records.get(id)!) as Trail).lines)
-  const sectionPath = index.sections?.[featuredTrail]
-  const featuredReports = featuredSighting(
-    sectionPath ? read<Record<string, ReportArea[]>>(sectionPath)[featuredTrail] : undefined,
-    records.get(featuredTrail), taxa, !!sectionPath)
+  const sections = collect<ReportArea[]>(index.sections ?? {})
+  const featuredSightings = pickSightings(sections,
+    (id) => records.has(id) ? JSON.parse(records.get(id)!) as Trail : undefined, taxa, fragments)
 
   const lookup = Array.from({ length: 64 }, () => Object.create(null) as Record<string, number>)
   const bundles: Buffer[] = []
@@ -100,7 +100,7 @@ export function writeTrailGuides(
   }
   if (bundles.length + lookup.length > fileBudget) {
     console.log('Trail guide bundles exceed the remaining site file budget, using release shards')
-    return { featuredReports, fragments }
+    return { featuredSightings, fragments }
   }
   const dir = '/trail-guides-v1/' + release
   const target = join(output, dir.slice(1))
@@ -108,46 +108,5 @@ export function writeTrailGuides(
   lookup.forEach((part, i) => writeFileSync(join(target, 'index-' + i + '.json'), JSON.stringify(part)))
   bundles.forEach((part, i) => writeFileSync(join(target, 'guides-' + i + '.bin'), part))
   console.log('Trail guide bundles', bundles.length, 'files', bundles.reduce((total, part) => total + part.length, 0), 'bytes')
-  return { trailGuides: dir, featuredReports, fragments }
-}
-
-/** The Yosemite fork whose shared approach and Mist Trail branch the home page link demonstrates. */
-export const featuredTrail = 'osm-r-6451906'
-/** California ground squirrel, the original pick, stays first while it reports on two stretches. */
-const preferredSpecies = '8080937'
-
-/**
- * Picks the animal for the home page's section-report link: one reported on at
- * least two Mist Trail sections, so the numbered stretches have something to
- * compare. A release with Mist Trail sections where no animal qualifies throws,
- * so the link cannot silently drop out of a production build.
- */
-export function featuredSighting(
-  areas: ReportArea[] | undefined,
-  trailRecord: string | undefined,
-  taxa: Record<string, Pick<Species, 'name' | 'group'>>,
-  required: boolean,
-) {
-  const totals = new Map<string, { stretches: number; visits: number }>()
-  for (const { reports } of areas ?? []) {
-    for (const [id, [visits]] of Object.entries(reports)) {
-      const total = totals.get(id) ?? { stretches: 0, visits: 0 }
-      totals.set(id, { stretches: total.stretches + 1, visits: total.visits + visits })
-    }
-  }
-  const eligible = [...totals].filter(([id, { stretches }]) =>
-    stretches >= 2 && taxa[id] && !['Plants', 'Fungi'].includes(taxa[id].group))
-  eligible.sort(([a, x], [b, y]) =>
-    Number(b === preferredSpecies) - Number(a === preferredSpecies) || y.visits - x.visits || a.localeCompare(b))
-  if (!eligible.length || !trailRecord) {
-    if (required) throw Error('No animal has reports on two Mist Trail sections, so the featured report link would be missing')
-    return undefined
-  }
-  const speciesId = eligible[0][0]
-  return {
-    trailId: featuredTrail,
-    trailName: (JSON.parse(trailRecord) as Trail).name,
-    speciesId,
-    speciesName: taxa[speciesId].name,
-  }
+  return { trailGuides: dir, featuredSightings, fragments }
 }

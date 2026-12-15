@@ -7,8 +7,6 @@
   import Search from '@lucide/svelte/icons/search'
   import X from '@lucide/svelte/icons/x'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
-  import ArrowRight from '@lucide/svelte/icons/arrow-right'
-  import MapPin from '@lucide/svelte/icons/map-pin'
   import Info from '@lucide/svelte/icons/info'
   import ChevronDown from '@lucide/svelte/icons/chevron-down'
   import ChevronUp from '@lucide/svelte/icons/chevron-up'
@@ -31,6 +29,7 @@
   import type { NearbyGroup } from './place-search'
   import { bootstrap, guide, parentTrail, reportsForSpecies, sectionReports, taxon } from './data'
   import { defaultFilter, displayName, type Filter } from './species-list'
+  import { chooseSighting } from './featured-sighting'
   import { cancelForecasts, forecast } from './weather'
   import { clearSavedGuides, life, merge, remember, remove, saved, validate } from './storage'
   import type { Entry, Saved } from './storage'
@@ -837,12 +836,6 @@
       {/if}
       <span class="visually-hidden" role="status">{searchStatus}</span>
     </search>
-    {#if page === 'home' && !offline && !suggesting && meta?.featuredReports}
-      {@const featured = meta.featuredReports}
-      <button class="featured-reports" onclick={() => openTrail(featured.trailId, false, featured.speciesId)}>
-        <MapPin size={19} /> <span>See {featured.speciesName} reports on {featured.trailName}</span> <ArrowRight size={16} />
-      </button>
-    {/if}
     <div class="sheet">
       <div
         class="handle"
@@ -894,6 +887,8 @@
           </div>
         {:else if page === 'home' || page === 'browse'}
           <HomePage {page} {meta} {offline} {recent} {samplePhotos} {hasBaseline} browse={() => push('browse')}
+            sighting={offline ? undefined : chooseSighting(meta?.featuredSightings, now, startCenter)}
+            openSighting={(trailId, speciesId) => openTrail(trailId, false, speciesId)}
             openTrail={(id) => openTrail(id)} openSpecies={openSpeciesResult} />
         {:else if page === 'trail' && trail && book}
           <TrailPage {meta} {book} {hike} {hikeOption} {segmentKeys} {chooseHike} {externalContent} {offline} {now}

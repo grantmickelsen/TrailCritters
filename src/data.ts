@@ -37,14 +37,14 @@ export function catalogUrl() {
 export async function bootstrap() {
   const url = catalogUrl()
   memo.delete(url)
-  const { release, searchLookup, trailGuides, trailContext, featuredReports, featured, trailFragments } = await json<
-    Pick<Meta, 'release' | 'searchLookup' | 'trailGuides' | 'trailContext' | 'featuredReports' | 'featured' | 'trailFragments'>
+  const { release, searchLookup, trailGuides, trailContext, featuredSightings, featured, trailFragments } = await json<
+    Pick<Meta, 'release' | 'searchLookup' | 'trailGuides' | 'trailContext' | 'featuredSightings' | 'featured' | 'trailFragments'>
   >(url)
   const meta = await json<Meta>('/data/' + release + '/meta.json')
   if (meta.schema !== 1 || meta.release !== release) throw Error('Unsupported release')
   const overview = featured && featured.length >= 3 ? featured : meta.overview
   return {
-    meta: { ...meta, overview, searchLookup, trailGuides, trailContext, featuredReports, trailFragments },
+    meta: { ...meta, overview, searchLookup, trailGuides, trailContext, featuredSightings, trailFragments },
     aliases: await json<Aliases>(root(meta) + meta.aliases),
   }
 }

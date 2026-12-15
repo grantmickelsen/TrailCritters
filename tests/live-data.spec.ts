@@ -38,7 +38,27 @@ test('home features well-equipped day hikes led by Edgewood Trail', async ({ pag
   await expect(featured).toHaveCount(3)
   await expect(featured.first().locator('strong')).toHaveText('Edgewood Trail')
   await expect(featured.first()).toContainText('Edgewood Park and Nature Preserve')
-  await expect(page.getByRole('button', { name: 'See Steller\'s Jay reports on Mist Trail' })).toBeVisible()
+  // Without a ZIP, the featured sighting card rotates daily through the build's pool.
+  const card = page.locator('.sighting-card')
+  await expect(card).toBeVisible()
+  await expect(card.getByRole('img', { name: /stretches where .+ was reported/ })).toBeVisible()
+  await expect(card.getByRole('list', { name: 'Reports by trail section' }).getByRole('listitem')).not.toHaveCount(0)
+  await expect(card.getByRole('button', { name: /^See where: .+ on .+$/ })).toBeVisible()
+})
+
+test('a ZIP near Yosemite features Steller\'s Jay on Mist Trail, with the trail page\'s section counts', async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem('trailcritters-welcome', JSON.stringify([-119.65, 37.75])))
+  await page.reload()
+  const card = page.locator('.sighting-card')
+  await expect(card).toContainText(/Closest to you · \d+ mi/)
+  await expect(card.locator('#sighting-title')).toHaveText("Steller's Jay on Mist Trail")
+  const stretches = (await card.getByRole('listitem').allTextContents()).map((text) => text.replace(/\s+/g, ' ').trim())
+  await card.getByRole('button', { name: "See where: Steller's Jay on Mist Trail" }).click()
+  await expect(page.getByRole('heading', { name: /^Steller.s Jay$/, level: 1 })).toBeVisible()
+  const sections = page.getByRole('list', { name: 'Trail sections' }).getByRole('listitem')
+  await expect(sections).toHaveCount(stretches.length)
+  expect((await sections.allTextContents()).map((text) => text.replace(/\s+/g, ' ').replace(/ reporting visits?$/, '').trim()))
+    .toEqual(stretches)
 })
 
 test('searching Mist Trail gives one Yosemite result', async ({ page }) => {
@@ -82,7 +102,9 @@ for (const name of ['Edgewood Trail', 'Mist Trail'])
   })
 
 test('Mist Trail sections sit under a whole-trail row, and routes never exceed the whole trail', async ({ page }) => {
-  await page.getByRole('button', { name: 'See Steller\'s Jay reports on Mist Trail' }).click()
+  await page.evaluate(() => localStorage.setItem('trailcritters-welcome', JSON.stringify([-119.65, 37.75])))
+  await page.reload()
+  await page.getByRole('button', { name: "See where: Steller's Jay on Mist Trail" }).click()
   await expect(page.getByRole('heading', { name: /^Steller.s Jay$/, level: 1 })).toBeVisible()
   const key = page.locator('.section-reports')
   const whole = key.locator('.section-total')

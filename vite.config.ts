@@ -114,8 +114,9 @@ export default defineConfig({
           const candidates: FeaturedCandidate[] = []
           const { fragments, ...guides } = writeTrailGuides(release, dataDir, target, 18000 - count() - reserved,
             contextFacilities(context), (trail) => candidates.push(featuredCandidate(trail)))
-          if (guides.featuredReports) {
-            console.log('Featured section reports', guides.featuredReports.speciesName, 'on', guides.featuredReports.trailName)
+          if (guides.featuredSightings.length) {
+            console.log('Featured sightings', guides.featuredSightings.length + ':',
+              guides.featuredSightings.slice(0, 3).map((f) => f.speciesName + ' on ' + f.trailName).join(', '))
           }
           const trailFragments = writeTrailFragments(release, fragments, target)
           writeFileSync(join(placeDir, release + '.bin'), buildPlaceIndex(release, dataDir, fragments))

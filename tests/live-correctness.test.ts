@@ -7,7 +7,6 @@ import type { Box, Hit, Point, ReportArea } from '../src/model'
 import { searchBucket } from '../src/search-bucket'
 import { reportedOnStretches, sectionCountNote, sectionTotals, visitLabel } from '../src/report-sections'
 import { trailFragments, writeTrailFragments, type FragmentCandidate } from '../tools/trail-fragments'
-import { featuredSighting, featuredTrail } from '../tools/trail-guides'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -55,32 +54,6 @@ test('fragment buckets use the search bucket of each piece', () => {
   } finally {
     rmSync(output, { recursive: true, force: true })
   }
-})
-
-test('the featured section link names an animal reported on two Mist Trail stretches', () => {
-  const taxa = {
-    '8080937': { name: 'California Ground Squirrel', group: 'Mammals' },
-    '2482598': { name: "Steller's Jay", group: 'Birds' },
-    '2879984': { name: 'Quercus chrysolepis', group: 'Plants' },
-  }
-  const record = JSON.stringify({ id: featuredTrail, name: 'Mist Trail' })
-  const area = (reports: ReportArea['reports']): ReportArea => ({ label: '', lines: [], reports })
-  // The December release: the squirrel reports only on the shared approach.
-  const december = [
-    area({ '8080937': [59, 68], '2482598': [45, 60], '2879984': [21, 92] }),
-    area({ '2482598': [27, 31], '2879984': [13, 78] }),
-  ]
-  expect(featuredSighting(december, record, taxa, true)).toEqual({
-    trailId: featuredTrail, trailName: 'Mist Trail', speciesId: '2482598', speciesName: "Steller's Jay",
-  })
-  // The squirrel stays the pick while it reports on both stretches.
-  const both = [area({ '8080937': [5, 9], '2482598': [45, 60] }), area({ '8080937': [5, 9], '2482598': [27, 31] })]
-  expect(featuredSighting(both, record, taxa, true)?.speciesId).toBe('8080937')
-  // Releases without sections, like the sample, have no link and no error.
-  expect(featuredSighting(undefined, undefined, taxa, false)).toBeUndefined()
-  // A release with Mist Trail sections must not lose the link silently.
-  expect(() => featuredSighting([area({ '2879984': [21, 92] }), area({ '2879984': [13, 78] })], record, taxa, true))
-    .toThrow(/featured report link/)
 })
 
 test('section counts sit beside the whole-trail count with the same unit', () => {

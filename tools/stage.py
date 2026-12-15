@@ -75,20 +75,28 @@ def check(root,preview=None):
     shown=pointer.get("featured")
     if shown is not None and (len(shown) < 3 or any(t["id"] not in manifest["trail"] for t in shown)):
         raise ValueError("Featured trails must name at least three trails in the release")
-    featured=pointer.get("featuredReports")
-    if manifest.get("sections") and not featured:
-        # The README and home page lead with this link; a release with sections must carry it.
-        raise ValueError("Release has trail sections but the pointer has no featuredReports link")
-    if featured:
-        trail,species=featured["trailId"],featured["speciesId"]
+    sightings=pointer.get("featuredSightings")
+    if manifest.get("sections") and not sightings:
+        # The home page leads with this card; a release with sections must carry it.
+        raise ValueError("Release has trail sections but the pointer has no featuredSightings")
+    shards={}
+    for pick in sightings or []:
+        trail,species=pick["trailId"],pick["speciesId"]
         shard=manifest.get("sections", {}).get(trail)
-        if not shard or species not in manifest["species"]:
-            raise ValueError("Missing featured trail or species")
-        if not featured.get("trailName") or not featured.get("speciesName"):
+        if not shard or species not in manifest["species"] or trail not in manifest["trail"]:
+            raise ValueError("Missing featured sighting trail or species")
+        if not pick.get("trailName") or not pick.get("speciesName"):
             raise ValueError("Featured sighting needs trail and species names for its label")
-        sections=json.loads((folder/shard).read_bytes())[trail]
-        if sum(species in section["reports"] for section in sections)<2:
-            raise ValueError("Featured sighting needs two qualifying sections")
+        if shard not in shards:
+            shards[shard]=json.loads((folder/shard).read_bytes())
+        stretches=[section for section in shards[shard][trail] if species in section["reports"]]
+        if len(stretches)<2 or [s["visits"] for s in pick["sections"]] != [s["reports"][species][0] for s in stretches]:
+            raise ValueError("Featured sighting must match two or more of the trail's reporting sections")
+        if len(pick["map"]["sections"]) != len(stretches) or len(pick["months"]) != 12:
+            raise ValueError("Featured sighting map or seasonal profile is incomplete")
+        photo=pick.get("photo")
+        if photo and not (root/photo.lstrip("/")).is_file():
+            raise ValueError("Featured sighting photo is missing")
     fragments=pointer.get("trailFragments")
     if fragments:
         if fragments != "/trail-fragments-v1/" + release:
