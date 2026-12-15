@@ -153,9 +153,6 @@ export const months = [
   'November',
   'December',
 ]
-export const tabs = ['Mammals', 'Birds', 'Reptiles & Amphibians', 'Bugs', 'Plants & Fungi']
-export const groups = ['Mammals', 'Birds', 'Reptiles', 'Insects', 'Plants', 'Fungi', 'Amphibians']
-export const tabFor = (g: string) => [0, 1, 2, 3, 4, 4, 2][groups.indexOf(g)]
 const guideArt = new Map([
   ['Odocoileus hemionus', 0],
   ['Callipepla californica', 1],
