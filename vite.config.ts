@@ -6,6 +6,7 @@ import { writeSearchIndex } from './tools/search-index'
 import { buildPlaceIndex, placeKeys, zipCenters } from './tools/place-index'
 import { placeSearchPath, zipCentersAsset } from './src/place-search'
 import { writeTrailGuides } from './tools/trail-guides'
+import { loadNameFixes, writeNameFixes } from './tools/species-names'
 import { writeTrailFragments } from './tools/trail-fragments'
 import {
   contextFacilities, contextPath, featuredCandidate, featuredTrails, readContext, writeTrailContext,
@@ -104,7 +105,10 @@ export default defineConfig({
           cpSync(join(dataDir, release), join(target, 'data', release), { recursive: true })
           const terrain = join(terrainDir, release)
           if (existsSync(terrain)) cpSync(terrain, join(target, 'terrain', release), { recursive: true })
-          const searchLookup = writeSearchIndex(release, dataDir, target)
+          const fixes = loadNameFixes(release)
+          const speciesNames = writeNameFixes(release, fixes, target)
+          console.log('Species name corrections', fixes.size)
+          const searchLookup = writeSearchIndex(release, dataDir, target, fixes)
           const count = () =>
             readdirSync(target, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).length
           const context = readContext(release)
@@ -113,7 +117,7 @@ export default defineConfig({
           const reserved = 3 + 64 + (context ? contextBuckets + 1 : 0)
           const candidates: FeaturedCandidate[] = []
           const { fragments, ...guides } = writeTrailGuides(release, dataDir, target, 18000 - count() - reserved,
-            contextFacilities(context), (trail) => candidates.push(featuredCandidate(trail)))
+            contextFacilities(context), (trail) => candidates.push(featuredCandidate(trail)), fixes)
           if (guides.featuredSightings.length) {
             console.log('Featured sightings', guides.featuredSightings.length + ':',
               guides.featuredSightings.slice(0, 3).map((f) => f.speciesName + ' on ' + f.trailName).join(', '))
@@ -127,7 +131,7 @@ export default defineConfig({
           if (context && !guides.trailGuides && !detail) console.log('No room for Overture facility detail')
           const trailContext = writeTrailContext(context, target, detail)
           writeFileSync(join(target, 'data', name),
-            JSON.stringify({ ...JSON.parse(contents), searchLookup, ...guides, trailFragments, trailContext, featured }))
+            JSON.stringify({ ...JSON.parse(contents), searchLookup, speciesNames, ...guides, trailFragments, trailContext, featured }))
         }
         const assets = Object.keys(bundle).filter((p) => p.startsWith('assets/')).map((p) => '/' + p)
         const art = ['valley', 'guide', 'parks', 'day', 'night', 'day-overview', 'night-overview']

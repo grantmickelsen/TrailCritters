@@ -144,6 +144,18 @@ Run `python -m tools.wildlife_media --help` to acquire a refresh from a compiled
 
 To add names to an existing local release without rerunning the wildlife build, run `python -m tools.enrich_names PATH_TO_RELEASE --taxonomy .inputs/inaturalist-taxonomy.dwca.zip --out .work/production-data`. Stage the enriched release with its matching terrain directory and regenerate the browser search index with `npm run build`.
 
+### Corrected species names
+
+The release keys species to the GBIF backbone, and some backbone names are wrong for California. GBIF files tule and Roosevelt elk under *Cervus elaphus*, "Red Deer". It gives Brandt's Cormorant the name "Townsend's Cormorant", and most of its "Gray Wolf" records are dogs. Every iNaturalist occurrence still records the taxon the observer chose. `tools/species_names.py` compares the two and writes `taxonomy/<release>.json`:
+
+```
+python tools/species_names.py RELEASE_DIR gbif.parquet .inputs/2026-12/inaturalist-taxonomy.dwca.zip --overrides taxonomy/overrides.csv --output taxonomy/RELEASE.json
+```
+
+A species takes the iNaturalist species when at least 90% of its identifications agree. Plants and fungi take only the scientific name, because the guide shows scientific names for them. When GBIF splits a species that iNaturalist treats as a subspecies, such as Audubon's Warbler, the species keeps its GBIF scientific name and takes the subspecies' English name. English names rank US names first, then names from published checklists, then the oldest; `pipeline/common_names.py` uses the same ranking. Old names, old scientific names and common subspecies names such as "Tule Elk" stay searchable. `taxonomy/overrides.csv` holds hand-chosen names where the automatic pick is poor, each with a reason.
+
+The release itself stays immutable and hash-checked. `npm run build` applies the corrections to trail guide bundles, the featured sighting card and copies of the affected search files. It also writes them in 64 buckets under the `speciesNames` pointer field, which `src/data.ts` applies to species records read from the release. A release without a corrections file builds with its own names. `tools/stage.py` checks every correction against the release, search and the featured sightings. Rerun the tool for each new release.
+
 ### Overture wildlife sections
 
 Standalone OpenStreetMap trail ways join at shared source nodes. A named access track needs pedestrian designation to appear on its own. A track that belongs to a mapped hiking route can still contribute geometry to that route. Connected USGS features with the same source inventory, official number, and title can form one named entry. The reviewed Llagas connector and Tulare refuge network use their pinned source identifiers. Different trail titles remain searchable where the paths overlap.

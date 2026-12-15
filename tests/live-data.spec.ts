@@ -74,6 +74,18 @@ test('searching Mist Trail gives one Yosemite result', async ({ page }) => {
   await expect(page.locator('.area')).toHaveText('Yosemite National Park')
 })
 
+test('tule elk are named Elk, and the old GBIF name still finds them', async ({ page }) => {
+  const search = page.getByRole('textbox', { name: 'Search trails, species, cities or ZIPs' })
+  const species = page.getByRole('group', { name: 'Species', exact: true }).getByRole('button')
+  for (const query of ['tule elk', 'red deer']) {
+    await search.fill(query)
+    await expect(species.filter({ has: page.locator('strong', { hasText: /^Elk$/ }) })).toHaveCount(1)
+  }
+  await species.filter({ has: page.locator('strong', { hasText: /^Elk$/ }) }).click()
+  await expect(page.getByRole('heading', { name: 'Elk', level: 1 })).toBeVisible()
+  await expect(page.locator('.scientific')).toHaveText('Cervus canadensis')
+})
+
 test('Edgewood Trail names its preserve and the facilities at its trailhead', async ({ page }) => {
   await page.locator('.trail-row').filter({ hasText: 'Edgewood Trail' }).click()
   await expect(page.getByRole('heading', { name: 'Edgewood Trail', level: 1 })).toBeVisible()

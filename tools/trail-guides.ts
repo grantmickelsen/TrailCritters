@@ -7,6 +7,7 @@ import { trailFragments, type FragmentCandidate } from './trail-fragments'
 import { featuredSightings as pickSightings } from './featured-sightings'
 import type { Facility } from '../src/context'
 import { searchBucket } from '../src/search-bucket'
+import { withName, type NameFix } from '../src/species-names'
 
 export function writeTrailGuides(
   release: string,
@@ -15,6 +16,7 @@ export function writeTrailGuides(
   fileBudget: number,
   facilities: Record<string, Facility[]> = {},
   visit?: (trail: Trail) => void,
+  fixes = new Map<string, NameFix>(),
 ) {
   const source = join(data, release)
   const read = <T>(path: string): T => JSON.parse(readFileSync(join(source, path), 'utf8'))
@@ -23,6 +25,7 @@ export function writeTrailGuides(
   const collect = <T>(paths: Record<string, string>) =>
     Object.assign({}, ...[...new Set(Object.values(paths))].map((path) => read<Record<string, T>>(path))) as Record<string, T>
   const taxa = collect<Species>(index.species)
+  for (const [id, fix] of fixes) if (taxa[id]) taxa[id] = withName(taxa[id], fix)
   const credits = collect<Credit[]>(index.credits)
   const nearby = index.nearby && collect<Report[]>(index.nearby)
   // Keep the serialized records while sorting so the full geometry catalog

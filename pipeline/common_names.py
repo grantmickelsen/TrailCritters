@@ -20,6 +20,24 @@ CLASSES = {
 }
 
 
+def name_key(row, order):
+    """Rank an English name: US names first, then checklist-sourced ones, then the oldest, else None.
+
+    Country codes can list several countries, such as "US,CA" for Elk, and the
+    archive has no preferred-name flag. Names typed by iNaturalist users carry a
+    taxon_names source and rank below names from published checklists.
+    """
+    codes = {code.strip().upper() for code in row['countryCode'].split(',') if code.strip()}
+    if row['language'] != 'en' or (codes and 'US' not in codes):
+        return None
+    name = ' '.join(row['vernacularName'].split())
+    if not fold(name):
+        return None
+    source = row['source']
+    checklist = bool(source) and 'inaturalist.org/taxon_names' not in source
+    return ('US' not in codes, not checklist, row['created'], order, name)
+
+
 def add_common_names(taxa, archive):
     """Enrich exact, unambiguous species matches while retaining curated names."""
     animals = {s['scientific'].casefold() for s in taxa.values() if s['group'] in CLASSES}
@@ -34,14 +52,10 @@ def add_common_names(taxa, archive):
                     matches[scientific].append((row['id'], row['class']))
         ids = {identifier for records in matches.values() for identifier, _ in records}
         with snapshot.open('VernacularNames-english.csv') as entry:
-            for row in csv.DictReader(io.TextIOWrapper(entry, encoding='utf-8-sig', newline='')):
-                country = row['countryCode'].upper()
-                if row['id'] not in ids or country not in ('', 'US') or row['language'] != 'en':
-                    continue
-                name = ' '.join(row['vernacularName'].split())
-                if fold(name):
-                    # The archive has no preferred-name flag. Favor documented US and general English names.
-                    names[row['id']].append((not country, not row['source'], row['created'], name))
+            for order, row in enumerate(csv.DictReader(io.TextIOWrapper(entry, encoding='utf-8-sig', newline=''))):
+                key = row['id'] in ids and name_key(row, order)
+                if key:
+                    names[row['id']].append(key)
 
     for species in taxa.values():
         scientific, group = species['scientific'], species['group']
@@ -49,7 +63,7 @@ def add_common_names(taxa, archive):
                       if taxon_class in CLASSES.get(group, ())]
         if len(candidates) != 1 or not names[candidates[0]]:
             continue
-        listed = [name for _, _, _, name in sorted(names[candidates[0]])]
+        listed = [key[-1] for key in sorted(names[candidates[0]])]
         if species['name'] == scientific:
             species['name'] = listed[0]
         seen = {fold(species['name']), fold(scientific)}

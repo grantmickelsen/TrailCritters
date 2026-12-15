@@ -122,6 +122,8 @@ export type Meta = {
   tiles: { path: string; min: number; max: number; bounds: Box }[]
   manifest: string
   searchLookup?: string
+  /** Buckets of species names corrected after the release was built; see src/species-names.ts. */
+  speciesNames?: string
   trailGuides?: string
   trailContext?: string
   /** Day hikes with an animal reported on two or more of their sections, for the home page card. */

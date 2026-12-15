@@ -53,6 +53,28 @@ def check(root,preview=None):
     if (not place_keys or set(place_keys) != place_index["places"].keys() or not place_index["trails"]
             or any(trail["id"] not in manifest["trail"] for trail in place_index["trails"])):
         raise ValueError("Incomplete place search index")
+    names=pointer.get("speciesNames")
+    fixes={}
+    if names:
+        # Corrected species names (src/species-names.ts) ride beside the hash-checked release.
+        if names != "/species-names-v1/" + release:
+            raise ValueError("Invalid species name location")
+        name_dir=root/"species-names-v1"/release
+        for i in range(64):
+            for sid,fix in json.loads((name_dir/f"{i}.json").read_bytes()).items():
+                if (search_bucket(sid) != i or sid not in manifest["species"] or not fix.get("name")
+                        or not fix.get("scientific") or not isinstance(fix.get("aliases"), list)):
+                    raise ValueError("Invalid species name correction " + sid)
+                fixes[sid]=fix
+        if not fixes:
+            raise ValueError("Species name corrections are empty")
+        copies={p.name for p in name_dir.iterdir()} - {f"{i}.json" for i in range(64)}
+        if not copies <= {entry["path"] for entry in manifest["search"]}:
+            raise ValueError("Unexpected file among species name corrections")
+        listed={item["id"]: item["name"] for name in copies
+                for item in json.loads((name_dir/name).read_bytes()) if item["kind"] == "species"}
+        if any(listed.get(sid) != fix["name"] for sid,fix in fixes.items()):
+            raise ValueError("Search does not carry every corrected species name")
     lookup=pointer.get("searchLookup")
     if lookup:
         if lookup != "/search-v1/" + release:
@@ -60,6 +82,12 @@ def check(root,preview=None):
         parts=root/"search-v1"/release
         if {p.name for p in parts.iterdir()} != {f"{i}.json" for i in range(64)}:
             raise ValueError("Incomplete search index")
+        referenced={path for i in range(64) for paths in json.loads((parts/f"{i}.json").read_bytes()).values()
+                    for path in paths}
+        if not all((root/path.lstrip("/") if path.startswith("/") else folder/path).is_file() for path in referenced):
+            raise ValueError("Search index names a missing file")
+        if fixes and not any(path.startswith(names + "/") for path in referenced):
+            raise ValueError("Search index ignores the corrected species names")
     guides=pointer.get("trailGuides")
     if guides:
         if guides != "/trail-guides-v1/" + release:
@@ -87,6 +115,8 @@ def check(root,preview=None):
             raise ValueError("Missing featured sighting trail or species")
         if not pick.get("trailName") or not pick.get("speciesName"):
             raise ValueError("Featured sighting needs trail and species names for its label")
+        if species in fixes and pick["speciesName"] != fixes[species]["name"]:
+            raise ValueError("Featured sighting uses an uncorrected species name")
         if shard not in shards:
             shards[shard]=json.loads((folder/shard).read_bytes())
         stretches=[section for section in shards[shard][trail] if species in section["reports"]]

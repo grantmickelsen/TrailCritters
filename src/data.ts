@@ -1,6 +1,7 @@
 import type { Aliases, Box, Credit, Guide, Meta, Point, Report, ReportArea, ReportSection, Species, Trail } from './model'
 import { searchBucket } from './search-bucket'
 import type { Facility } from './context'
+import { speciesNamesPath, withName, type NameFix } from './species-names'
 export type Manifest = {
   trail: Record<string, string>
   species: Record<string, string>
@@ -37,14 +38,14 @@ export function catalogUrl() {
 export async function bootstrap() {
   const url = catalogUrl()
   memo.delete(url)
-  const { release, searchLookup, trailGuides, trailContext, featuredSightings, featured, trailFragments } = await json<
-    Pick<Meta, 'release' | 'searchLookup' | 'trailGuides' | 'trailContext' | 'featuredSightings' | 'featured' | 'trailFragments'>
+  const { release, searchLookup, speciesNames, trailGuides, trailContext, featuredSightings, featured, trailFragments } = await json<
+    Pick<Meta, 'release' | 'searchLookup' | 'speciesNames' | 'trailGuides' | 'trailContext' | 'featuredSightings' | 'featured' | 'trailFragments'>
   >(url)
   const meta = await json<Meta>('/data/' + release + '/meta.json')
   if (meta.schema !== 1 || meta.release !== release) throw Error('Unsupported release')
   const overview = featured && featured.length >= 3 ? featured : meta.overview
   return {
-    meta: { ...meta, overview, searchLookup, trailGuides, trailContext, featuredSightings, trailFragments },
+    meta: { ...meta, overview, searchLookup, speciesNames, trailGuides, trailContext, featuredSightings, trailFragments },
     aliases: await json<Aliases>(root(meta) + meta.aliases),
   }
 }
@@ -66,7 +67,19 @@ async function lookup<T>(meta: Meta, kind: 'species' | 'trail' | 'credits', id: 
   if (!path) throw Error('Missing record')
   return (await json<Record<string, T>>(root(meta) + path))[id]
 }
-export const taxon = (m: Meta, id: string) => lookup<Species>(m, 'species', id)
+export async function taxon(m: Meta, id: string) {
+  const [species, fixes] = await Promise.all([lookup<Species>(m, 'species', id), nameFixes(m, id)])
+  return species && withName(species, fixes[id])
+}
+/** Corrected names for the species in id's bucket; a failed download keeps the release names. */
+async function nameFixes(m: Pick<Meta, 'release' | 'speciesNames'>, id: string): Promise<Record<string, NameFix>> {
+  if (m.speciesNames !== speciesNamesPath(m.release)) return {}
+  try {
+    return await json<Record<string, NameFix>>(m.speciesNames + '/' + searchBucket(id) + '.json')
+  } catch {
+    return {}
+  }
+}
 export async function sectionReports(m: Meta, guide: Guide, species: string): Promise<ReportSection[]> {
   const path = guide.sectionPath
   if (!path || !/^sections-\d+\.json$/.test(path)) return []

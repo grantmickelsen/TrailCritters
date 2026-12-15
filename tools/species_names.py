@@ -21,6 +21,10 @@ import json
 from collections import Counter, defaultdict
 from pathlib import Path
 from zipfile import ZipFile
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from pipeline.common_names import name_key  # noqa: E402
 
 # A release species takes the iNaturalist species when at least this share of its identifications agree.
 AGREEMENT = 0.9
@@ -32,19 +36,6 @@ INFRASPECIFIC = {'subspecies', 'variety', 'form', 'hybrid', 'infrahybrid'}
 
 def fold(text):
     return ' '.join(text.casefold().split())
-
-
-def name_key(row, order):
-    """Rank English names: US names first, then checklist-sourced ones, then the oldest."""
-    codes = {code.strip().upper() for code in row['countryCode'].split(',') if code.strip()}
-    if row['language'] != 'en' or (codes and 'US' not in codes):
-        return None
-    name = ' '.join(row['vernacularName'].split())
-    if not name:
-        return None
-    source = row['source']
-    checklist = bool(source) and 'inaturalist.org/taxon_names' not in source
-    return ('US' not in codes, not checklist, row['created'], order, name)
 
 
 def load_taxonomy(archive):
