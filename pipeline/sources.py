@@ -14,6 +14,7 @@ import shapely
 from shapely import STRtree
 
 from .build import digest
+from .curation import hiker, join, trim, usgs_trail
 from .common_names import INPUT as NAME_INPUT, SOURCE as NAME_SOURCE, add_common_names
 from .evidence import INAT, EBIRD, RIGHTS
 from .geometry import ascent, catalog, fold, lines, longest_overlap, osm, reconcile
@@ -98,14 +99,17 @@ def assemble(root, *, hikes=False):
 
     boundary = gp.read_file(root/"state.zip",where="STATEFP='06'").to_crs(3310).geometry.iloc[0]
     shapely.prepare(boundary)
-    ways,routes,nodes = osm(next(root.glob("*.osm.pbf")))
-    frame = gp.read_file(root/"usgs.zip",columns=["name","permanenti","hikerpedes","sourceda_1","trailnumbe"]).to_crs(3310)
+    ways,routes,nodes,network = osm(next(root.glob("*.osm.pbf")))
+    frame = gp.read_file(root/"usgs.zip",columns=["name","permanenti","hikerpedes","sourceda_1","trailnumbe",
+                                                  "trailtype"]).to_crs(3310)
     features = list(frame.dropna(subset=["permanenti","name","geometry"]).itertuples())
-    usgs = [("usgs-"+r.permanenti,r.name,r.geometry) for r in features if r.hikerpedes!="N"]
+    trails = [r for r in features if usgs_trail(r, network)]
+    usgs = [("usgs-"+r.permanenti,r.name,r.geometry) for r in trails]
     rows = catalog(ways, routes, usgs, boundary, nodes=nodes, connectors=reviewed_connector(ways),
                    source_routes=refuge_route(features),
-                   numbered_routes=numbered_trails(row for row in features
-                                                   if row.hikerpedes == "Y" and isinstance(row.sourceda_1, str)))
+                   numbered_routes=numbered_trails(row for row in trails
+                                                   if hiker(row) and isinstance(row.sourceda_1, str)))
+    rows = trim(join(rows, network))
     if hikes:
         yosemite(rows, ways, Raster(mosaic_path(root, "dem")))
     return rows

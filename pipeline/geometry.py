@@ -3,7 +3,9 @@ from collections import defaultdict
 import re
 import unicodedata
 
+import numpy as np
 from pyproj import Transformer
+import shapely
 from shapely import STRtree, line_merge, union_all, get_parts
 from shapely.geometry import LineString, Point, box
 from shapely.ops import transform
@@ -84,6 +86,7 @@ def catalog(ways, routes, usgs, boundary, *, nodes=None, connectors=None, source
         add(identity, name, members)
         if len(rows) > count:
             rows[-1]["fragments"] = set(rows[-1]["members"])
+            rows[-1]["reviewed"] = True
             source_members.update(rows[-1]["fragments"])
     tree = STRtree([r["geom"] for r in rows])
     indexed = len(rows)
@@ -198,33 +201,70 @@ def reconcile(rows, prior):
 
 
 def osm(path):
+    """Named trail ways, signed routes, way end nodes and the road and path network."""
     import osmium
+    relations = osmium.FileProcessor(str(path), osmium.osm.RELATION)
+    ways = osmium.FileProcessor(str(path)).with_locations().with_filter(osmium.filter.EntityFilter(osmium.osm.WAY))
+    factory = osmium.geom.WKBFactory()
+
+    def linestring(way):
+        try:
+            return factory.create_linestring(way)
+        except (RuntimeError, osmium.InvalidLocationError):
+            return None
+    return read_osm(relations, ways, linestring)
+
+
+def plain_linestring(way):
+    points = [(n.lon, n.lat) for n in way.nodes if n.location.valid()]
+    return LineString(points).wkb if len(points) == len(way.nodes) and len(set(points)) > 1 else None
+
+
+def read_osm(relations, processor, linestring=plain_linestring):
+    from .curation import Network, motor_road, meaningful, path_way, route_is_road, street_way, trail_way
     routes, ways, nodes, required = [], {}, {}, set()
 
     def aliases(tags):
         return [s.strip() for key in ("alt_name", "loc_name", "old_name", "name:en")
                 for s in tags.get(key, "").split(";") if s.strip()]
 
-    for rel in osmium.FileProcessor(str(path), osmium.osm.RELATION):
+    for rel in relations:
         tags = rel.tags
-        if tags.get("route") in {"hiking", "foot"} and tags.get("name") and walkable(tags):
+        if tags.get("route") in {"hiking", "foot"} and meaningful(tags.get("name")) and walkable(tags):
             keys = [f"osm-w-{m.ref}" for m in rel.members if m.type == "w"]
             required.update(keys)
             routes.append((f"osm-r-{rel.id}", tags["name"], keys, aliases(tags)))
-    processor = osmium.FileProcessor(str(path)).with_locations().with_filter(
-        osmium.filter.EntityFilter(osmium.osm.WAY))
+    # Road and path lines are read in longitude and latitude and projected together.
+    network_lines, kinds, road_names, streets = [], [], [], {}
     for way in processor:
         tags = way.tags
         key = f"osm-w-{way.id}"
-        eligible = (tags.get("highway") in {"path", "footway", "bridleway"}
-                    or (tags.get("highway") == "track" and tags.get("foot") == "designated"))
-        name = tags.get("name", "") if eligible else ""
+        name = tags.get("name", "") if trail_way(tags) and meaningful(tags.get("name")) else ""
         if (name or key in required) and walkable(tags) and len(way.nodes) >= 2:
             if all(n.location.valid() for n in way.nodes):
                 geom = LineString([project(n.lon, n.lat) for n in way.nodes])
                 ways[key] = name, geom, aliases(tags)
                 nodes[key] = way.nodes[0].ref, way.nodes[-1].ref
-    return ways, routes, nodes
+                if key in required:
+                    streets[key] = motor_road(tags) or street_way(tags)
+        if "highway" in tags and tags.get("area") != "yes" and len(way.nodes) >= 2:
+            kind = "road" if motor_road(tags) else "path" if path_way(tags) else None
+            if kind and (line := linestring(way)) is not None:
+                network_lines.append(line)
+                kinds.append(kind)
+                road_names.append(tags.get("name", "") if kind == "road" else "")
+    to_albers = Transformer.from_crs(4326, 3310, always_xy=True)
+    lines_ = shapely.transform(shapely.from_wkb(network_lines),
+                               lambda xy: np.column_stack(to_albers.transform(xy[:, 0], xy[:, 1])))
+    kinds = np.array(kinds)
+    network = Network(lines_[kinds == "road"], [n for n, k in zip(road_names, kinds) if k == "road"],
+                      lines_[kinds == "path"])
+    routes = [route for route in routes if not route_is_road(
+        {k: ways[k][1].length for k in route[2] if k in ways}, streets)]
+    for key, (name, geom, alias) in list(ways.items()):
+        if name and network.street(name, geom):
+            ways[key] = "", geom, alias
+    return ways, routes, nodes, network
 
 
 def longest_overlap(geom, index, fallback=None):
