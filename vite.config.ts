@@ -6,7 +6,10 @@ import { writeSearchIndex } from './tools/search-index'
 import { buildPlaceIndex, placeKeys, zipCenters } from './tools/place-index'
 import { placeSearchPath, zipCentersAsset } from './src/place-search'
 import { writeTrailGuides } from './tools/trail-guides'
-import { contextFacilities, contextPath, readContext, writeTrailContext } from './tools/trail-context'
+import {
+  contextFacilities, contextPath, featuredCandidate, featuredTrails, readContext, writeTrailContext,
+  type FeaturedCandidate,
+} from './tools/trail-context'
 import { contextBuckets } from './src/context'
 import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -107,13 +110,17 @@ export default defineConfig({
           const context = readContext(release)
           // Leave space for the pointer and service worker written below, and the Overture area files.
           const reserved = 2 + (context ? contextBuckets + 1 : 0)
-          const guides = writeTrailGuides(release, dataDir, target, 18000 - count() - reserved, contextFacilities(context))
+          const candidates: FeaturedCandidate[] = []
+          const guides = writeTrailGuides(release, dataDir, target, 18000 - count() - reserved,
+            contextFacilities(context), (trail) => candidates.push(featuredCandidate(trail)))
+          const featured = featuredTrails(candidates, context)
+          if (featured) console.log('Featured trails', featured.slice(0, 3).map((t) => t.name).join(', '))
           // Without guide bundles, trailhead facilities need files of their own if there is room.
           const detail = !!context && !guides.trailGuides && 18000 - count() - reserved >= contextBuckets
           if (context && !guides.trailGuides && !detail) console.log('No room for Overture facility detail')
           const trailContext = writeTrailContext(context, target, detail)
           writeFileSync(join(target, 'data', name),
-            JSON.stringify({ ...JSON.parse(contents), searchLookup, ...guides, trailContext }))
+            JSON.stringify({ ...JSON.parse(contents), searchLookup, ...guides, trailContext, featured }))
         }
         const assets = Object.keys(bundle).filter((p) => p.startsWith('assets/')).map((p) => '/' + p)
         const art = ['valley', 'guide', 'parks', 'day', 'night', 'day-overview', 'night-overview']

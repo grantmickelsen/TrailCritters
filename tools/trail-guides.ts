@@ -12,6 +12,7 @@ export function writeTrailGuides(
   output: string,
   fileBudget: number,
   facilities: Record<string, Facility[]> = {},
+  visit?: (trail: Trail) => void,
 ) {
   const source = join(data, release)
   const read = <T>(path: string): T => JSON.parse(readFileSync(join(source, path), 'utf8'))
@@ -34,6 +35,7 @@ export function writeTrailGuides(
   const trails: { id: string; area: string; record: string }[] = []
   for (const path of new Set(Object.values(index.trail))) {
     for (const trail of Object.values(read<Record<string, Trail>>(path))) {
+      visit?.(trail)
       trails.push({ id: trail.id, area: nearbyArea(trail.anchor), record: JSON.stringify(trail) })
     }
   }

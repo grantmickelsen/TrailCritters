@@ -5,7 +5,9 @@ import { gzipSync } from 'node:zlib'
 import { expect, test } from 'vitest'
 import { contextBucket, contextFlags, facilityLabel, spacesLabel, type Facility } from '../src/context'
 import { blocked, clip, parkedCars, propScale, rimPoint, spotAt, standing, trailhead } from '../src/props'
-import { contextFacilities, readContext, writeTrailContext, type TrailContextSource } from '../tools/trail-context'
+import {
+  contextFacilities, featuredTrails, readContext, writeTrailContext, type FeaturedCandidate, type TrailContextSource,
+} from '../tools/trail-context'
 import type { Point } from '../src/model'
 
 test('spaces read as a rounded range unless the lot is tagged with a capacity', () => {
@@ -133,4 +135,37 @@ test('hover prefers a standing prop and hits a lot only inside its outline', () 
   expect(spotAt([lot, outhouse], 60, 10)?.label).toBe('Lot')
   // Inside the old circle but outside the lot itself.
   expect(spotAt([lot, outhouse], 50, 60)).toBeUndefined()
+})
+
+test('featured trails are well-equipped day hikes with the most sightings, one per area', () => {
+  const at = (k: Facility['k']): Facility => ({ k, c: [0, 0], a: 1 })
+  const all = [at('parking'), at('toilet'), at('water')]
+  const context: TrailContextSource = {
+    format: 'trailcritters-trail-context-v1', release: 'r',
+    areas: [
+      { name: 'Pinnacles National Park', class: 'national_park' },
+      { name: 'Edgewood Park', class: 'park' },
+      { name: 'San Elijo Lagoon', class: 'nature_reserve' },
+    ],
+    trails: {
+      busy: { a: 0, x: all }, sameArea: { a: 0, x: all }, edgewood: { a: 1, x: all }, lagoon: { a: 2, x: all },
+      noWater: { a: 1, x: all.slice(0, 2) }, farFromCar: { a: 1, x: [{ ...at('parking'), a: undefined }, ...all.slice(1)] },
+      throughHike: { a: 1, x: all }, county: { x: all }, thinGuide: { a: 1, x: all },
+    },
+  }
+  const trail = (id: string, visits: number, miles = 3, rich = true): FeaturedCandidate =>
+    ({ id, name: id, anchor: [0, 0], rich, length_m: miles * 1609.344, visits, species: Math.round(visits / 2) })
+  const candidates = [
+    trail('sameArea', 500), trail('lagoon', 300), trail('busy', 900), trail('edgewood', 800),
+    // Each of these has more sightings but is not a well-equipped day hike in a named area.
+    trail('noWater', 5000), trail('farFromCar', 5000), trail('throughHike', 5000, 40), trail('county', 5000),
+    trail('thinGuide', 5000, 3, false),
+  ]
+  const featured = featuredTrails(candidates, context)
+  expect(featured?.map((t) => [t.id, t.area, t.count])).toEqual([
+    ['busy', 'Pinnacles National Park', 450], ['edgewood', 'Edgewood Park', 400], ['lagoon', 'San Elijo Lagoon', 150],
+  ])
+  // Fewer than three qualifying trails keep the release's own list.
+  expect(featuredTrails(candidates.filter((t) => t.id !== 'lagoon'), context)).toBeUndefined()
+  expect(featuredTrails(candidates, undefined)).toBeUndefined()
 })

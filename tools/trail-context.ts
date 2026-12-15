@@ -9,6 +9,7 @@ import {
   type ContextBucket,
   type Facility,
 } from '../src/context'
+import type { Basic, Trail } from '../src/model'
 
 export const contextPath = '/trail-context-v1/'
 export type TrailContextSource = {
@@ -59,4 +60,41 @@ export function writeTrailContext(data: TrailContextSource | undefined, output: 
   console.log('Overture trail context', Object.keys(data.trails).length, 'trails,', data.areas.length, 'areas',
     detail ? 'with separate facility detail' : 'with facilities in the guide bundles')
   return dir
+}
+
+const mile = 1609.344
+export type FeaturedCandidate = Pick<Trail, 'id' | 'name' | 'anchor' | 'rich' | 'length_m'> & {
+  visits: number
+  species: number
+}
+export const featuredCandidate = (t: Trail): FeaturedCandidate => ({
+  id: t.id, name: t.name, anchor: t.anchor, rich: t.rich, length_m: t.length_m,
+  visits: t.visits ?? 0, species: t.rows.length,
+})
+
+/**
+ * Day hikes of 1 to 12 miles with a full wildlife guide, inside a named
+ * protected area, with parking, a toilet and drinking water mapped at a trail
+ * end. The most observer visits come first, one trail per area so the list
+ * spans the state. Returns nothing when fewer than three qualify.
+ */
+export function featuredTrails(candidates: FeaturedCandidate[], data: TrailContextSource | undefined, limit = 24) {
+  if (!data) return undefined
+  const areas = new Set<number>()
+  const chosen: Basic[] = []
+  const eligible = candidates.filter((t) => {
+    const context = data.trails[t.id]
+    const flags = contextFlags(context?.x ?? [])
+    return context?.a !== undefined && t.rich && t.length_m >= mile && t.length_m <= 12 * mile
+      && [...'ptw'].every((flag) => flags.includes(flag))
+  })
+  eligible.sort((a, b) => b.visits - a.visits || b.species - a.species || a.id.localeCompare(b.id))
+  for (const t of eligible) {
+    const a = data.trails[t.id].a!
+    if (areas.has(a)) continue
+    areas.add(a)
+    chosen.push({ id: t.id, name: t.name, area: data.areas[a].name, anchor: t.anchor, rich: t.rich, count: t.species })
+    if (chosen.length === limit) break
+  }
+  return chosen.length >= 3 ? chosen : undefined
 }

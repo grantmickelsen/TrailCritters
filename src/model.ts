@@ -29,6 +29,8 @@ export type Trail = Line & {
   difficulty: string | null
   habitats: string[]
   rows: Pair[]
+  /** Independent observer visits along the trail. */
+  visits?: number
   version: string
   hike?: Hike
   mapped_network?: boolean
@@ -104,6 +106,8 @@ export type Meta = {
   trailGuides?: string
   trailContext?: string
   featuredReports?: { trailId: string; speciesId: string }
+  /** Trails to show off first, chosen at build time from Overture facilities and sightings. */
+  featured?: Basic[]
   reliefBounds: Point[]
   database: string[]
   statewideRankings?: string

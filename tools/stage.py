@@ -63,6 +63,9 @@ def check(root,preview=None):
         if {p.name for p in guide_dir.iterdir()} != ({p.name for p in indexes}
                 | {f"guides-{n}.bin" for n in locations.values()}):
             raise ValueError("Incomplete trail guide bundles")
+    shown=pointer.get("featured")
+    if shown is not None and (len(shown) < 3 or any(t["id"] not in manifest["trail"] for t in shown)):
+        raise ValueError("Featured trails must name at least three trails in the release")
     featured=pointer.get("featuredReports")
     if featured:
         trail,species=featured["trailId"],featured["speciesId"]
