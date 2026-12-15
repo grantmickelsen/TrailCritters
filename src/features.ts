@@ -1,4 +1,5 @@
-// Secondary scene layers, hidden until the core species list is excellent.
+// Secondary scene layers: live conditions on the 3D terrain and trail page.
+// The species list ranks by report counts, so these layers never reorder it.
 //
 // When false, the app does not request or show:
 // - Open-Meteo live weather: the trail page forecast line, weather-driven wind,
@@ -11,4 +12,4 @@
 // The terrain then uses ESA WorldCover land cover and seasonal colors, the
 // fallback it uses when those inputs are unavailable. Set to true to restore
 // every layer. The code paths, data and tests for these layers stay in place.
-export const secondaryLayers: boolean = false
+export const secondaryLayers: boolean = true
