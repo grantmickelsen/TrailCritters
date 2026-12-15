@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { secondaryLayers } from '../src/features'
 
 for (const unavailable of [false, true]) {
   test('cold trail guide ' + (unavailable ? 'recovers from a missing bundle' : 'uses its compact bundle'), async ({ page }) => {
@@ -48,7 +49,12 @@ for (const width of [1280, 390])
     await expect(page.locator('.ranked').first()).toBeVisible()
     expect(calls).toBe(0)
     await page.locator('.ranked').first().click()
-    await expect(page.getByText('Weather unavailable')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Field guide' })).toBeVisible()
+    if (secondaryLayers) await expect(page.getByText('Weather unavailable')).toBeVisible()
+    else {
+      await expect(page.getByText(/Weather unavailable|Checking weather/)).toHaveCount(0)
+      expect(calls).toBe(0)
+    }
     await page.getByText('Spotted it!').click()
     await expect(page.getByText('Sighting saved.')).toBeVisible()
     await page.getByRole('button', { name: 'Birds', exact: true }).click()

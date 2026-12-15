@@ -17,15 +17,23 @@ Choose an animal in search to see its cutout head to a matching trail. Trail sea
 
 The model uses a sampled USGS 3DEP surface and ESA WorldCover 2021 land cover. Contour intervals are in feet. Vertical scale varies by trail for readability. The cutaway layers are illustrative. The display limits vertical exaggeration where a high rim would hide the route. Missing terrain shows a flat route outline.
 
-LANDFIRE 2025 vegetation type, cover, and height guide the planted areas. Try Fern Canyon for redwoods or Hidden Valley for desert scrub. The sample terrain pack includes all three layers. After regenerating its terrain with `tools/dioramas.py`, run `python tools/vegetation.py` before building the site. Statewide trails load vegetation tiles from the site at approximately 85–110 m spacing. Rebuild those tiles with `python tools/vegetation.py --california` using the existing California boundary input. The browser caches recently used tiles locally.
-
-Open **Scene data** to see which inputs are available. NOAA-20 VIIRS imagery from NASA GIBS supplies eight-day greenness and a daily snow index where pixels are usable. Open-Meteo supplies modeled wind, gusts, precipitation, soil moisture, snow depth and cloud cover near the selected trail. Plants and water respond to the geographic wind direction as the camera rotates. Reduced motion freezes the scene. Seasonal colors and mapped cover keep the view available offline. Plant placement, rock material and snow distribution are artistic estimates.
+The model plants its surface from ESA WorldCover land cover with seasonal colors. Open **Scene data** to see its inputs or pause the terrain animation. Plant placement, rock material and seasonal snow are artistic estimates.
 
 The sun follows the current time at the trail, updating each minute. The gold dot on the compass shows its bearing. Hover over the model for bearing and elevation. Slopes and ridge shadows use measured elevations within the cutout. The sky is compressed to fit the view, and direct light disappears below the horizon. The day and campfire themes change the palette independently of the sun.
 
 Try **Mist Trail** for the Merced River, **Rubicon Trail at Emerald Bay** for lake reflections and **Torrey Pines Beach Trail** for the ocean. Currents follow OpenStreetMap river and stream directions. The model skips channels tagged as intermittent, seasonal or underground. Shorelines use a finer WorldCover water mask where the elevation grid would blur the land-water boundary. Water motion is illustrative and does not report current discharge, tides or trail safety. Reduced motion keeps the water still.
 
 The 16 sample routes come from the California OpenStreetMap and USGS trail snapshot in `pipeline/sample_routes.json`. Search for **Emerald Bay Trail** to see the [Rubicon Trail](https://www.parks.ca.gov/?page_id=506) section from Eagle Point around the bay to the north shore. Lost Coast shows the Punta Gorda section. The 2D highlight, 3D model and distances use the same source lines, preserving branches and gaps. Ascent and difficulty may be unavailable for branched paths. Maps and terrain are approximate.
+
+### Secondary layers
+
+Live weather, satellite greenness and snow, and LANDFIRE vegetation are hidden until the core species list is excellent. One switch, `secondaryLayers` in `src/features.ts`, controls them all, and it is off. With it off, the app sends nothing to Open-Meteo or NASA GIBS and loads no vegetation tiles. The trail page has no weather line, the species page has no weather rule, and the 2D map draws no basemap wood, grass or scrub fill. The terrain uses WorldCover land cover and seasonal colors only. The species page keeps its seasonal sighting badge, which then uses only the season and local solar time. Species-page trail rankings say **Ranked by season and time**.
+
+Set the switch to `true` and rebuild to restore the layers described below. Their code, data, build tools and unit tests stay in place. The browser tests for live weather run only with the switch on, and one browser test checks that nothing is requested with it off.
+
+LANDFIRE 2025 vegetation type, cover, and height guide the planted areas. With the switch on, try Fern Canyon for redwoods or Hidden Valley for desert scrub. The sample terrain pack includes all three layers. After regenerating its terrain with `tools/dioramas.py`, run `python tools/vegetation.py` before building the site. Statewide trails load vegetation tiles from the site at approximately 85–110 m spacing. Rebuild those tiles with `python tools/vegetation.py --california` using the existing California boundary input. The browser caches recently used tiles locally.
+
+With the switch on, **Scene data** also lists these inputs. NOAA-20 VIIRS imagery from NASA GIBS supplies eight-day greenness and a daily snow index where pixels are usable. Open-Meteo supplies modeled wind, gusts, precipitation, soil moisture, snow depth and cloud cover near the selected trail. Plants and water respond to the geographic wind direction as the camera rotates. Reduced motion freezes the scene. Seasonal colors and mapped cover keep the view available offline. Plant placement, rock material and snow distribution are artistic estimates.
 
 ## Development
 

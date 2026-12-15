@@ -20,6 +20,7 @@
   import { flatGrid, sunlight, terrain, type Grid, type Surface } from './terrain'
   import { readTerrain } from './terrain-data'
   import { draw, initialCamera, type Camera, type TerrainReport } from './project'
+  import { secondaryLayers } from './features'
 
   export let trail: Trail
   export let terrainId: string
@@ -50,6 +51,8 @@
   $: date = satelliteDate(now)
   $: if (grid) observe(grid, date, offline, externalContent)
   function observe(data: Grid, day: string, disconnected: boolean, allowSatellite: boolean) {
+    // LANDFIRE vegetation and VIIRS greenness and snow are secondary layers.
+    if (!secondaryLayers) return
     if (allowSatellite && disconnected && request && imagery?.date === day) return
     request?.abort()
     request = new AbortController()
@@ -74,7 +77,7 @@
     imagery?.green ? '8-day greenness' : '',
     imagery?.snow ? 'snow index' : '',
     imagery?.green || imagery?.snow ? 'VIIRS · ' + imagery.date : 'Seasonal colors',
-    reading
+    !secondaryLayers ? '' : reading
       ? 'Weather model · ' +
         new Date(reading.observed ?? reading.at).toLocaleTimeString([], {
           hour: 'numeric',

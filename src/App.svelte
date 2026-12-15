@@ -58,6 +58,7 @@
     type Filter, type Ranked,
   } from './species-list'
   import { cancelForecasts, forecast } from './weather'
+  import { secondaryLayers } from './features'
   import { clearSavedGuides, download, life, merge, remember, remove, saved, validate } from './storage'
   import type { Entry, Saved } from './storage'
 
@@ -360,9 +361,9 @@
       if (result) weather = { ...weather, [grid(anchor)]: result }
     }
   }
-  $: if (book && !offline && externalContent) refreshWeather(book, now)
+  $: if (secondaryLayers && book && !offline && externalContent) refreshWeather(book, now)
   $: if (!book || offline) waiting = false
-  $: reading = trail && !offline && externalContent ? fresh(weather, trail.anchor, now) : undefined
+  $: reading = secondaryLayers && trail && !offline && externalContent ? fresh(weather, trail.anchor, now) : undefined
   function setExternalContent(enabled: boolean, persist = true) {
     externalContent = enabled
     preferenceMessage = ''
@@ -1227,7 +1228,7 @@
               <div>Difficulty<strong>{trail.difficulty ?? 'Unavailable'}</strong></div>
             </div>{/if}
             <div class="context"><Sun size={16} /> {months[clock.month]} · {bands[clock.band]}</div>
-            <div class="context">
+            {#if secondaryLayers}<div class="context">
               <CloudSun size={16} />
               {reading
                 ? Math.round(reading.T) + ' °C · ' + Math.round(reading.W) + ' km/h wind' +
@@ -1236,7 +1237,7 @@
                 : waiting
                   ? 'Checking weather…'
                   : externalContent ? 'Weather unavailable' : 'Live weather turned off'}
-            </div>
+            </div>{/if}
             <div class="context"><Leaf size={16} /> {trail.habitats.join(', ') || 'Unavailable'}</div>
             {#if fromSearch}
               <button
@@ -1491,9 +1492,9 @@
             <h1 tabindex="-1">Privacy</h1>
             <h2>Third-party content</h2>
             <p id="external-content-description">
-              OpenFreeMap supplies basemap details for the area you view. Open-Meteo receives rounded
+              OpenFreeMap supplies basemap details for the area you view.{#if secondaryLayers} Open-Meteo receives rounded
               coordinates for your selected trail. NASA receives tile requests near the terrain you
-                open. Some species profiles load photos from credited third-party providers.
+                open.{/if} Some species profiles load photos from credited third-party providers.
                 These providers can see your IP address.
             </p>
             <label class="preference">
@@ -1531,8 +1532,9 @@
               species
             </p>
             <p>
-              Badges describe how often visitors recorded a species on comparable visits. Season, local
-              solar time and available weather affect the order. Selective reporting and camera use can
+              Badges describe how often visitors recorded a species on comparable visits. {secondaryLayers
+                ? 'Season, local solar time and available weather affect the order.'
+                : 'Season and local solar time affect the order.'} Selective reporting and camera use can
               skew results.
             </p>
             <h3>Wildlife records</h3>
@@ -1557,23 +1559,26 @@
               <p>English animal names from the <a href="https://www.inaturalist.org/pages/developers#datasets">iNaturalist taxonomy archive</a> ·
                 {meta.sources['iNaturalist Taxonomy']}.</p>
             {/if}
-            <h3>Map and conditions</h3>
+            <h3>{secondaryLayers ? 'Map and conditions' : 'Map and terrain'}</h3>
             <p>City and ZIP search uses California places and ZIP Code Tabulation Areas from the
               <a href="https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.2026.html">2026 U.S. Census Gazetteer</a>.
               Distances are approximate straight-line distances from the area’s representative point to each trail’s mapped reference point.</p>
-            <p>
+            {#if secondaryLayers}<p>
               Where available, <a href="https://landfire.gov/vegetation">LANDFIRE 2025</a> guides
               plant type, cover and height. NASA EOSDIS <a href="https://www.earthdata.nasa.gov/gibs">GIBS</a>
               provides NOAA-20 VIIRS eight-day greenness and daily snow imagery. Clouds and gaps can
               limit coverage. Seasonal colors and modeled weather fill gaps. Individual plants, rock,
               wind and snow patches are illustrations. Check local trail reports before heading out.
-            </p>
+            </p>{:else}<p>
+              Plants, rock and seasonal snow on the terrain model are illustrations based on mapped land
+              cover. Check local trail reports before heading out.
+            </p>{/if}
             <p>
               Map © OpenStreetMap contributors, OpenMapTiles and OpenFreeMap. Overview relief from <a
                 href="https://registry.opendata.aws/terrain-tiles/"
               >
                 Terrain Tiles
-              </a>. Weather by <a href="https://open-meteo.com/">Open-Meteo</a> · CC BY 4.0.
+              </a>.{#if secondaryLayers} Weather by <a href="https://open-meteo.com/">Open-Meteo</a> · CC BY 4.0.{/if}
             </p>
             <p>
               Terrain model derived from USGS 3DEP and

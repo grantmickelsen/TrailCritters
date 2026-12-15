@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
+import { secondaryLayers } from '../src/features'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -75,7 +76,8 @@ test('third-party content preference survives reload and preserves the local gui
 
   await page.getByRole('textbox', { name: 'Search trails, species, cities or ZIPs' }).fill('Mist Trail')
   await page.locator('.results button').first().click()
-  await expect(page.getByText('Live weather turned off')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Mist Trail', level: 1 })).toBeVisible()
+  if (secondaryLayers) await expect(page.getByText('Live weather turned off')).toBeVisible()
   await expect(page.locator('.legend')).toContainText('ft contours')
   await page.locator('.animal').first().click()
   await page.getByText('Spotted it!').click()

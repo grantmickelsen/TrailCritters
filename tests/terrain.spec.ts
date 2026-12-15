@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { secondaryLayers } from '../src/features'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -130,6 +131,7 @@ test('currents and open water animate independently and respect reduced motion',
 })
 
 test('fresh wind animates dry-land vegetation, then calms when conditions refresh', async ({ page }) => {
+  test.skip(!secondaryLayers, 'Live weather is a secondary layer, off in src/features.ts')
   let time = Date.parse('2026-06-21T17:00Z'),
     speed = 29
   await page.clock.setFixedTime(new Date(time))
@@ -177,6 +179,27 @@ test('fresh wind animates dry-land vegetation, then calms when conditions refres
   await expect(page.locator('.diorama details')).toContainText('Gusts 0 km/h')
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await expect.poll(motion).toBe(false)
+})
+
+test('weather, greenness, snow and vegetation layers stay hidden by default', async ({ page }) => {
+  test.skip(secondaryLayers, 'Secondary layers are switched on in src/features.ts')
+  const requested: string[] = []
+  page.on('request', (request) => {
+    if (/open-meteo\.com|gibs\.earthdata\.nasa\.gov|\/vegetation\//.test(request.url())) requested.push(request.url())
+  })
+  await page.goto('/')
+  await page.getByPlaceholder('Trails, species, cities or ZIPs').fill('Mist Trail')
+  await page.locator('.results button').first().click()
+  await expect(page.getByRole('heading', { name: 'Mist Trail', level: 1 })).toBeVisible()
+  await expect(page.locator('.legend')).toContainText('ft contours')
+  await expect(page.getByText(/Weather unavailable|Checking weather|Live weather turned off|km\/h wind/)).toHaveCount(0)
+  await page.getByText('Scene data', { exact: true }).click()
+  await expect(page.locator('.diorama details div')).toContainText('WorldCover 2021 · Seasonal colors')
+  await expect(page.locator('.diorama details div')).not.toContainText(/greenness|snow index|Weather model|LANDFIRE/)
+  await page.locator('.animal').first().click()
+  await expect(page.getByRole('heading', { name: 'Seasonal records' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Weather · group rule' })).toHaveCount(0)
+  expect(requested).toEqual([])
 })
 
 test('reduced motion, phone sheet, and a missing terrain pack', async ({ page }) => {

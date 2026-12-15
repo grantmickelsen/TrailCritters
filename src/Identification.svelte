@@ -2,6 +2,7 @@
   import ExternalLink from '@lucide/svelte/icons/external-link'
   import { patterns, preferences, months, bands } from './model'
   import type { Species, Trail } from './model'
+  import { secondaryLayers } from './features'
   export let species: Species
   export let trail: Trail | undefined = undefined
   $: profile = patterns(species, trail?.region)
@@ -36,8 +37,8 @@
   </p>
   <h2>Best time</h2>
   <p>{profile.time ? bands[profile.time.best] : 'Too few records to tell.'}</p>
-  <h2>Weather · group rule</h2>
-  <p>{preferences[species.group]}</p>
+  {#if secondaryLayers}<h2>Weather · group rule</h2>
+    <p>{preferences[species.group]}</p>{/if}
   {#if habitat}<h2>Shared habitat</h2>
     <p>{habitat}</p>{/if}
   {#if species.taxon}<a class="text-action" href={species.taxon} target="_blank" rel="noreferrer">

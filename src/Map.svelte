@@ -17,6 +17,7 @@
   import { root } from './data'
   import { reportAnchor, reportColor } from './report-sections'
   import { readTerrain } from './terrain-data'
+  import { secondaryLayers } from './features'
   export let meta: Meta | undefined
   export let now: number
   export let reading: Reading | undefined
@@ -221,6 +222,8 @@
         })),
       ],
     }
+    // Basemap wood, grass and scrub fill is a secondary vegetation layer.
+    if (!secondaryLayers) spec.layers = spec.layers.filter((layer) => layer.id !== 'wood')
     if (!externalContent) {
       delete spec.glyphs
       delete spec.sources.world
@@ -243,7 +246,7 @@
       minzoom: 7.5,
       type: 'raster',
       paint: { 'raster-opacity': 0.57, 'raster-fade-duration': 0 },
-    }, externalContent ? 'wood' : 'overview')
+    }, externalContent ? (secondaryLayers ? 'wood' : 'park') : 'overview')
     map.addSource('relief', { type: 'image', url: root(meta) + 'relief.webp', coordinates })
     map.addLayer({
       id: 'terrain',
