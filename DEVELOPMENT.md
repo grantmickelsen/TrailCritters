@@ -70,7 +70,7 @@ On other platforms, use the virtual environment's Python and the same npm script
 - Trail lists that open on Animals, with counts in descending order.
 - Mist Trail sections under a Whole trail row. Each route's counts must not exceed the whole-trail counts.
 
-The sample run skips this spec. To run it, build the release into `dist-live` with the data and terrain directories that hold it. The build only reads from them. Then set `TRAILCRITTERS_LIVE_E2E=1`. With the variable set, Playwright runs only this spec, in Chrome, against a preview of `dist-live` on port 4174.
+The sample run skips this spec. To run it, build the release into `dist-live` with the data and terrain directories that hold it. The build only reads from them. Then set `TRAILCRITTERS_LIVE_E2E=1`. With the variable set, Playwright runs only this spec, in Chrome, against a preview of `dist-live` on port 4177, which it starts itself.
 
 ```powershell
 $env:TRAILCRITTERS_DATA_DIR = "<snapshot>\site\data"

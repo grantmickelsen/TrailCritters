@@ -1,9 +1,9 @@
 import { defineConfig, devices } from '@playwright/test'
 
 // TRAILCRITTERS_LIVE_E2E=1 runs only tests/live-data.spec.ts, against a build
-// of the real release in dist-live on its own port. See DEVELOPMENT.md.
+// of the real release in dist-live on its own port, 4177. See DEVELOPMENT.md.
 const live = process.env.TRAILCRITTERS_LIVE_E2E === '1'
-const port = live ? 4174 : 4173
+const port = live ? 4177 : 4173
 const origin = `http://localhost:${port}`
 const chrome = {
   channel: process.env.CI ? undefined : 'chrome',
@@ -33,6 +33,7 @@ export default defineConfig({
   webServer: {
     command: `npm run preview -- --port ${port}` + (live ? ' --outDir dist-live' : ''),
     url: origin,
-    reuseExistingServer: !process.env.CI,
+    // A live run never reuses a server: one already on its port may serve another build.
+    reuseExistingServer: !process.env.CI && !live,
   },
 })
