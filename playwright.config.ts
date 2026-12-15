@@ -1,30 +1,38 @@
 import { defineConfig, devices } from '@playwright/test'
+
+// TRAILCRITTERS_LIVE_E2E=1 runs only tests/live-data.spec.ts, against a build
+// of the real release in dist-live on its own port. See DEVELOPMENT.md.
+const live = process.env.TRAILCRITTERS_LIVE_E2E === '1'
+const port = live ? 4174 : 4173
+const origin = `http://localhost:${port}`
+const chrome = {
+  channel: process.env.CI ? undefined : 'chrome',
+  launchOptions: { args: ['--enable-unsafe-swiftshader'] },
+}
 export default defineConfig({
   testDir: './tests',
   testMatch: '*.spec.ts',
   timeout: 45000,
   workers: 1,
   use: {
-    baseURL: 'http://localhost:4173',
+    baseURL: origin,
     storageState: {
       cookies: [],
-      origins: [{ origin: 'http://localhost:4173', localStorage: [{ name: 'trailcritters-welcome', value: 'null' }] }],
+      origins: [{ origin, localStorage: [{ name: 'trailcritters-welcome', value: 'null' }] }],
     },
   },
-  projects: [
-    { name: 'desktop', testIgnore: /mobile\.spec/, use: {
-      channel: process.env.CI ? undefined : 'chrome',
-      launchOptions: { args: ['--enable-unsafe-swiftshader'] },
-    } },
+  projects: live ? [
+    { name: 'live-data', testMatch: /live-data\.spec\.ts$/, use: chrome },
+  ] : [
+    { name: 'desktop', testIgnore: /(?:mobile|live-data)\.spec/, use: chrome },
     { name: 'android-chromium', testMatch: /(?:mobile|welcome)\.spec\.ts$/, use: {
-      ...devices['Pixel 7'], channel: process.env.CI ? undefined : 'chrome',
-      launchOptions: { args: ['--enable-unsafe-swiftshader'] },
+      ...devices['Pixel 7'], ...chrome,
     } },
     { name: 'iphone-webkit', testMatch: /(?:mobile|welcome)\.spec\.ts$/, use: devices['iPhone 13'] },
   ],
   webServer: {
-    command: 'npm run preview -- --port 4173',
-    url: 'http://localhost:4173',
+    command: `npm run preview -- --port ${port}` + (live ? ' --outDir dist-live' : ''),
+    url: origin,
     reuseExistingServer: !process.env.CI,
   },
 })

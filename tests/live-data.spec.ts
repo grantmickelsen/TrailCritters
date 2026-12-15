@@ -1,0 +1,131 @@
+import { expect, test, type Locator, type Page } from '@playwright/test'
+
+// Key product paths on the real statewide release, ca-2026-12-ed874fff2081.
+// Runs only in the live-data project, which needs TRAILCRITTERS_LIVE_E2E=1 and
+// a build of the real data. See DEVELOPMENT.md.
+
+test.use({ serviceWorkers: 'block' })
+
+test.beforeEach(async ({ page }) => {
+  // Keep basemap, weather and imagery requests out of the checks.
+  await page.route(/^https:\/\//, (route) => route.abort())
+  await page.goto('/')
+})
+
+/** Report counts by species ID, in list order. */
+function counts(list: Locator) {
+  return list.locator('.animal').evaluateAll((rows) => rows.map((row) => [
+    row.getAttribute('data-key')!,
+    Number(row.querySelector('.report-count')!.textContent!.replace(/\D/g, '')),
+  ] as [string, number]))
+}
+
+async function openTrail(page: Page, name: string) {
+  // Edgewood Trail opens from the featured list, Mist Trail from search.
+  const featured = page.locator('.trail-row').filter({ has: page.locator('strong', { hasText: new RegExp('^' + name + '$') }) })
+  if (await featured.count()) await featured.click()
+  else {
+    await page.getByRole('textbox', { name: 'Search trails, species, cities or ZIPs' }).fill(name)
+    await page.getByRole('group', { name: 'Trails', exact: true }).getByRole('button')
+      .filter({ has: page.locator('strong', { hasText: new RegExp('^' + name + '$') }) }).click()
+  }
+  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible()
+}
+
+test('home features well-equipped day hikes led by Edgewood Trail', async ({ page }) => {
+  await expect(page.getByRole('heading', { name: 'Featured trails', level: 1 })).toBeVisible()
+  const featured = page.locator('.trail-row')
+  await expect(featured).toHaveCount(3)
+  await expect(featured.first().locator('strong')).toHaveText('Edgewood Trail')
+  await expect(featured.first()).toContainText('Edgewood Park and Nature Preserve')
+  await expect(page.getByRole('button', { name: 'See Steller\'s Jay reports on Mist Trail' })).toBeVisible()
+})
+
+test('searching Mist Trail gives one Yosemite result', async ({ page }) => {
+  await page.getByRole('textbox', { name: 'Search trails, species, cities or ZIPs' }).fill('Mist Trail')
+  await expect(page.locator('search [role=status]')).toHaveText(/\d+ search results\./)
+  const trails = page.getByRole('group', { name: 'Trails', exact: true }).getByRole('button')
+  const mist = trails.filter({ has: page.locator('strong', { hasText: /^Mist Trail$/ }) })
+  await expect(mist).toHaveCount(1)
+  await expect(mist).toContainText('Yosemite National Park')
+  await expect(page.locator('.results button').filter({ hasText: 'Yosemite' })).toHaveCount(1)
+  await mist.click()
+  await expect(page.getByRole('heading', { name: 'Mist Trail', level: 1 })).toBeVisible()
+  await expect(page.locator('.area')).toHaveText('Yosemite National Park')
+})
+
+test('Edgewood Trail names its preserve and the facilities at its trailhead', async ({ page }) => {
+  await page.locator('.trail-row').filter({ hasText: 'Edgewood Trail' }).click()
+  await expect(page.getByRole('heading', { name: 'Edgewood Trail', level: 1 })).toBeVisible()
+  await expect(page.locator('.area')).toHaveText('Edgewood Park and Nature Preserve')
+  await expect(page.getByRole('list', { name: 'Mapped at the trailhead' }).getByRole('listitem'))
+    .toHaveText(['Parking', 'Toilet', 'Water'])
+})
+
+for (const name of ['Edgewood Trail', 'Mist Trail'])
+  test(`${name} lists animals first, most reported first`, async ({ page }) => {
+    await expect(page.getByRole('heading', { name: 'Featured trails', level: 1 })).toBeVisible()
+    await openTrail(page, name)
+    await expect(page.locator('.tabs .active')).toHaveText('Animals')
+    const list = page.getByRole('region', { name: 'Reported on this trail' })
+    await expect(list.locator('.animal').first()).toBeVisible()
+    const animals = (await counts(list)).map(([, count]) => count)
+    expect(animals.length).toBeGreaterThan(5)
+    expect(animals).toEqual([...animals].sort((a, b) => b - a))
+    const more = list.getByRole('button', { name: /^Show \d+ more: bugs, plants & fungi/ })
+    const quiet = Number((await more.textContent())!.match(/\d+/)![0])
+    await more.click()
+    await expect(page.locator('.tabs .active')).toHaveText('All')
+    await expect(list.locator('.animal')).toHaveCount(animals.length + quiet)
+    const all = (await counts(list)).map(([, count]) => count)
+    expect(all).toEqual([...all].sort((a, b) => b - a))
+  })
+
+test('Mist Trail sections sit under a whole-trail row, and routes never exceed the whole trail', async ({ page }) => {
+  await page.getByRole('button', { name: 'See Steller\'s Jay reports on Mist Trail' }).click()
+  await expect(page.getByRole('heading', { name: /^Steller.s Jay$/, level: 1 })).toBeVisible()
+  const key = page.locator('.section-reports')
+  const whole = key.locator('.section-total')
+  await expect(whole).toHaveText(/^Whole trail · Mist Trail\s*[\d,]+ reporting visits?$/)
+  await expect(key.getByRole('list', { name: 'Trail sections' }).getByRole('listitem')).not.toHaveCount(0)
+  const jayVisits = Number((await whole.locator('strong').textContent())!.replace(/\D/g, ''))
+
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Mist Trail', level: 1 })).toBeVisible()
+  await page.getByRole('button', { name: 'All', exact: true }).click()
+  const named = new Map(await counts(page.getByRole('region', { name: 'Reported on this trail' })))
+  // The whole-trail row quotes the species list's own number.
+  const jay = page.getByRole('region', { name: 'Reported on this trail' }).getByRole('button', { name: /Steller.s Jay/ })
+  expect(named.get((await jay.getAttribute('data-key'))!)).toBe(jayVisits)
+
+  const routes = page.getByRole('region', { name: 'Nevada Fall from Happy Isles' }).getByRole('combobox')
+  const options = (await routes.locator('option').evaluateAll((all) => all.map((o) => (o as HTMLOptionElement).value)))
+    .filter(Boolean)
+  expect(options.length).toBeGreaterThanOrEqual(3)
+  let jayRoutes = 0
+  for (const option of options) {
+    await routes.selectOption(option)
+    const along = page.getByRole('region', { name: 'Reported along this route' })
+    await expect(along).toBeVisible()
+    const rest = page.getByRole('region', { name: 'Also reported on the full named trail' })
+    const route = [...await counts(along), ...(await rest.count() ? await counts(rest) : [])]
+    expect(route.length, option).toBeGreaterThan(0)
+    for (const [species, count] of route) {
+      expect(named.has(species), `${option}: ${species} is on the full named trail`).toBe(true)
+      expect(count, `${option}: ${species}`).toBeLessThanOrEqual(named.get(species)!)
+    }
+    // A route's species page keeps the whole-trail figure beside its sections.
+    const routeJay = along.getByRole('button', { name: /Steller.s Jay/ })
+    if (await routeJay.count()) {
+      jayRoutes++
+      await routeJay.click()
+      await expect(page.locator('.section-total')).toHaveText(new RegExp(`Whole trail · Mist Trail\\s*${jayVisits.toLocaleString()} reporting visit`))
+      for (const section of await page.getByRole('list', { name: 'Trail sections' }).getByRole('listitem').all())
+        await expect(section).toHaveText(/[\d,]+ reporting visits?$/)
+      await page.getByRole('button', { name: 'Back', exact: true }).click()
+      await expect(page.getByRole('heading', { name: 'Mist Trail', level: 1 })).toBeVisible()
+    }
+  }
+  // Steller's Jay reports on two stretches, so at least one route lists it.
+  expect(jayRoutes).toBeGreaterThan(0)
+})

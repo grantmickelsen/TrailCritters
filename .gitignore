@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-live/
 .venv/
 __pycache__/
 .inputs/

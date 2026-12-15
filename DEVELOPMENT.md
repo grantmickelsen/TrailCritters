@@ -60,6 +60,30 @@ npm.cmd run preview -- --port 4173
 
 On other platforms, use the virtual environment's Python and the same npm scripts. The browser tests start a preview if needed. Run `node tools/lab.mjs` against a running preview for the 20-run Chrome lab. Reload an online tab to test the latest build.
 
+### Browser tests on real data
+
+`tests/live-data.spec.ts` checks the key paths against the real statewide release, `ca-2026-12-ed874fff2081`. It covers the following:
+
+- Featured trails, led by Edgewood Trail, and the Steller's Jay link to Mist Trail sections.
+- One Yosemite result for "Mist Trail".
+- Edgewood Park and Nature Preserve, with its Parking, Toilet and Water chips.
+- Trail lists that open on Animals, with counts in descending order.
+- Mist Trail sections under a Whole trail row. Each route's counts must not exceed the whole-trail counts.
+
+The sample run skips this spec. To run it, build the release into `dist-live` with the data and terrain directories that hold it. The build only reads from them. Then set `TRAILCRITTERS_LIVE_E2E=1`. With the variable set, Playwright runs only this spec, in Chrome, against a preview of `dist-live` on port 4174.
+
+```powershell
+$env:TRAILCRITTERS_DATA_DIR = "<snapshot>\site\data"
+$env:TRAILCRITTERS_TERRAIN_DIR = "<snapshot>\site\terrain"
+npx.cmd vite build --outDir dist-live
+Remove-Item Env:TRAILCRITTERS_DATA_DIR, Env:TRAILCRITTERS_TERRAIN_DIR
+$env:TRAILCRITTERS_LIVE_E2E = "1"
+npm.cmd run test:e2e
+Remove-Item Env:TRAILCRITTERS_LIVE_E2E
+```
+
+The build copies about 1.6 GB, so delete `dist-live` when you are done. The expected names come from the December release; update them when the release changes. Run `node tools/lab.mjs` against a running preview for the 20-run Chrome lab. Reload an online tab to test the latest build.
+
 ## Data contract
 
 - [Release schema](public/schemas/release.json), [life list schema](public/schemas/life-list.json), [scoring rules](scoring.json) and [source audit](sources.md).
