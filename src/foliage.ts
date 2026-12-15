@@ -1,6 +1,6 @@
 import type { Surface } from './terrain'
 import type { Kind } from './ecology'
-import { blocked, propHeight, propSprite, type Site, type Spot } from './props'
+import { blocked, placeModel, type Placed, type Prop, type Site } from './props'
 type XY = { x: number; y: number }
 type Context = CanvasRenderingContext2D
 
@@ -188,7 +188,9 @@ export function foliage(
   const { size, sun, dark } = model
   const atlas = new Map<string, HTMLCanvasElement>()
   const plants: {
-    img: HTMLCanvasElement
+    img?: HTMLCanvasElement
+    /** A trailhead model, drawn in canvas pixels instead of as a sprite. */
+    draw?: (ctx: Context) => void
     p: XY
     k: number
     flip: number
@@ -283,31 +285,27 @@ export function foliage(
     }
   }
   ctx.restore()
-  // Trailhead props stand among the plants and share their depth order.
-  const spots: Spot[] = []
+  // Trailhead models stand among the plants and share their depth order.
+  const models: { prop: Prop; placed: Placed }[] = []
   for (const prop of site?.props ?? []) {
-    const p = project(prop.u, prop.v, model.height(prop.u, prop.v))
-    const k = (site!.scale * side) / 60
-    plants.push({
-      img: propSprite(prop.kind, dark, prop.glyph),
-      p,
-      k,
-      flip: 1,
-      depth: depth(prop.u, prop.v),
-      along: 0,
-      flex: 0,
-      phase: 0,
-    })
-    const tall = propHeight[prop.kind] * k
-    spots.push({ x: p.x, y: p.y - tall / 2, r: Math.max(tall / 2, 18 * k, 10 * side / 540), label: prop.label })
+    const placed = placeModel(prop, site!.scale, model, project, depth, Math.max(0.7, side * 0.0011))
+    if (!placed) continue
+    placed.shadow(ctx)
+    models.push({ prop, placed })
+    plants.push({ draw: placed.draw, p: placed.top, k: 1, flip: 1, depth: depth(prop.u, prop.v), along: 0, flex: 0, phase: 0 })
   }
   plants.sort((a, b) => a.depth - b.depth)
   return {
-    spots,
+    models,
     moving: plants.length > 0 && wind.peak > 0,
     paint: (target: Context, t: number) => {
       target.save()
-      for (const { img, p, k, flip, along, flex, phase } of plants) {
+      for (const { img, draw, p, k, flip, along, flex, phase } of plants) {
+        if (draw) {
+          target.setTransform(1, 0, 0, 1, 0, 0)
+          draw(target)
+          continue
+        }
         const force = wind.strength(t, along) * flex
         const bend = force * (1 + 0.26 * Math.sin(t * wind.speed * (0.9 + flex) + phase))
         target.setTransform(
@@ -318,7 +316,7 @@ export function foliage(
           p.x,
           p.y,
         )
-        target.drawImage(img, -64, -68)
+        target.drawImage(img!, -64, -68)
       }
       target.restore()
     },

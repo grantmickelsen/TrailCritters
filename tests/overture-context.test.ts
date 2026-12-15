@@ -4,7 +4,10 @@ import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { expect, test } from 'vitest'
 import { contextBucket, contextFlags, facilityLabel, spacesLabel, type Facility } from '../src/context'
-import { blocked, clip, parkedCars, propScale, rimPoint, spotAt, standing, trailhead } from '../src/props'
+import {
+  blocked, clip, glyphFor, groupBadges, layoutBadges, modelHeight, modelReach, parkedCars, placeModel, propScale, rimPoint,
+  spotAt, standing, trailhead, type Badge,
+} from '../src/props'
 import {
   contextFacilities, featuredTrails, readContext, writeTrailContext, type FeaturedCandidate, type TrailContextSource,
 } from '../tools/trail-context'
@@ -69,6 +72,59 @@ test('facilities past the rim become one signpost per kind at the edge', () => {
   expect(blocked(site, 0.4, 0.5)).toBe(true)
   expect(blocked(site, 0.45, 0.43)).toBe(true)
   expect(blocked(site, 0.8, 0.8)).toBe(false)
+})
+
+test('trailhead models are life-size buildings that turn with the terrain', () => {
+  // A restroom is a building a few metres across, taller than an outhouse, and a fountain is waist high.
+  expect(modelHeight('restroom')).toBeCloseTo(3.7)
+  expect(modelHeight('outhouse')).toBeGreaterThan(2.5)
+  expect(modelHeight('spigot')).toBeLessThan(1.1)
+  expect(modelReach('restroom')).toBeGreaterThan(3)
+  expect(modelHeight('sign')).toBe(0)
+  const model = { height: () => 0, dark: false, sun: { east: 0.5, south: 0.5, up: 0.7, direct: 1, daylight: 1 } }
+  // A plain orthographic view: x across, y down the screen with depth and height.
+  const view = (azimuth: number) => {
+    const sin = Math.sin(azimuth), cos = Math.cos(azimuth)
+    const depth = (u: number, v: number) => (u - 0.5) * sin + (v - 0.5) * cos
+    return {
+      depth,
+      project: (u: number, v: number, h: number) => ({ x: 1000 * ((u - 0.5) * cos - (v - 0.5) * sin), y: 1000 * (depth(u, v) * 0.6 - h) }),
+    }
+  }
+  const prop = { kind: 'restroom' as const, u: 0.5, v: 0.5, label: 'Restroom' }
+  const widths = [0, Math.PI / 2].map((azimuth) => {
+    const { project, depth } = view(azimuth)
+    const placed = placeModel(prop, 0.03, model as never, project, depth, 1)!
+    const calls: number[] = []
+    placed.draw({
+      save() {}, restore() {}, beginPath() {}, closePath() {}, fill() {}, stroke() {},
+      lineTo: (x: number) => calls.push(x),
+    } as unknown as CanvasRenderingContext2D)
+    expect(placed.top.y).toBeLessThan(project(0.5, 0.5, 0).y)
+    return Math.max(...calls) - Math.min(...calls)
+  })
+  // Seen side-on, then end-on after a quarter turn, the building's width on screen changes.
+  expect(widths[0]).toBeGreaterThan(widths[1] * 1.2)
+  expect(placeModel({ ...prop, kind: 'sign' }, 0.03, model as never, view(0).project, view(0).depth, 1)).toBeUndefined()
+})
+
+test('badges use the trail page pictograms, merge crowded neighbours and never overlap', () => {
+  expect(glyphFor({ kind: 'restroom' })).toBe('toilet')
+  expect(glyphFor({ kind: 'spigot' })).toBe('water')
+  expect(glyphFor({ kind: 'kiosk' })).toBe('info')
+  expect(glyphFor({ kind: 'sign', glyph: 'P' })).toBe('parking')
+  const at = (x: number, y: number) => ({ x, y })
+  const badge = (glyph: Badge['glyph'], x: number, label: string): Badge => ({ ground: at(x, 100), top: at(x, 90), glyph, label })
+  const groups = groupBadges([badge('parking', 0, 'Lot A'), badge('parking', 20, 'Lot B'), badge('parking', 300, 'Lot C'),
+    badge('toilet', 10, 'Outhouse')], 40)
+  expect(groups.map((g) => g.label)).toEqual(['Lot A; Lot B', 'Lot C', 'Outhouse'])
+  expect(groups[0].members).toHaveLength(2)
+  const laid = layoutBadges(groups, 10, 6)
+  for (const [i, a] of laid.entries()) {
+    for (const b of laid.slice(i + 1)) expect(Math.hypot(a.at.x - b.at.x, a.at.y - b.at.y)).toBeGreaterThanOrEqual(23)
+    // Badges float above what they mark.
+    expect(a.at.y).toBeLessThan(a.top.y)
+  }
 })
 
 test('parked cars are life size and never fill a lot', () => {

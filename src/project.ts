@@ -3,7 +3,7 @@ import { foliage } from './foliage'
 import { atmosphere } from './atmosphere'
 import { waterBuffers, waterLayer } from './water'
 import { sharedRouteColor } from './model'
-import { drawLots, type Site, type Spot } from './props'
+import { drawBadges, drawLots, glyphFor, type Badge, type Site, type Spot } from './props'
 
 type Vertex = Surface['vertices'][number] & { x: number; y: number }
 type XY = { x: number; y: number }
@@ -266,7 +266,7 @@ export function draw(canvas: HTMLCanvasElement, model: Surface, camera: Camera, 
   const plants = foliage(screen, model, project, depth, side, sunRight, windRight, windNear, site)
   const spots: Spot[] = [
     ...lots,
-    ...plants.spots.map((s) => ({ x: s.x / ratio, y: s.y / ratio, r: s.r / ratio, label: s.label })),
+    ...plants.models.map(({ prop, placed: { spot } }) => ({ x: spot.x / ratio, y: spot.y / ratio, r: spot.r / ratio, label: prop.label })),
   ]
   const paint = (seconds: number) => {
     water?.(screen, seconds)
@@ -322,6 +322,28 @@ export function draw(canvas: HTMLCanvasElement, model: Surface, camera: Camera, 
     ctx.stroke(section)
   })
   ctx.globalAlpha = 1
+  if (site) {
+    // Map badges name each facility from any orbit and sit above the trail line.
+    const badges: Badge[] = []
+    const ground = (u: number, v: number) => project(u, v, model.height(u, v))
+    for (const lot of site.lots) {
+      const [u, v] = lot.center
+      if (u < 0 || u > 1 || v < 0 || v > 1) continue
+      const at = ground(u, v)
+      badges.push({ ground: at, top: at, glyph: 'parking', label: lot.label })
+    }
+    for (const { prop, placed } of plants.models) {
+      badges.push({ ground: ground(prop.u, prop.v), top: placed.top, glyph: glyphFor(prop), label: prop.label })
+    }
+    for (const prop of site.props) {
+      if (prop.kind !== 'sign') continue
+      const at = ground(prop.u, prop.v)
+      const centre = ground(0.5, 0.5)
+      badges.push({ ground: at, top: at, glyph: glyphFor(prop), label: prop.label,
+        beyond: { x: at.x - centre.x, y: at.y - centre.y } })
+    }
+    spots.unshift(...drawBadges(ctx, badges, ratio, dark))
+  }
   reports.forEach(({ anchor, color }, index) => {
     const { x, y } = project(...anchor)
     ctx.save()

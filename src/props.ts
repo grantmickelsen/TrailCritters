@@ -3,9 +3,10 @@ import type { Point } from './model'
 import type { Surface } from './terrain'
 
 // Trailhead facilities from Overture, drawn in the same cut-paper style as the
-// plants. Lots and parked cars lie on the ground at their true size. Standing
-// props share one scale: never smaller than life, and on wider cutouts about
-// as tall as a young tree, so an outhouse still reads at the default zoom.
+// plants. Lots and parked cars lie on the ground at their true size. Buildings
+// and fixtures are small 3D models that share one scale: never smaller than
+// life, and on wider cutouts about as tall as a young tree, so an outhouse
+// still reads at the default zoom. A map badge above each one names it.
 
 type XY = { x: number; y: number }
 type UV = [u: number, v: number]
@@ -28,8 +29,6 @@ export function spotAt(spots: Spot[], x: number, y: number) {
   return spots.find((spot) => spot.outline && within(spot.outline.map((p): UV => [p.x, p.y]), x, y))
 }
 
-/** Sprite pixels per meter. The sprites are 128 by 72 and stand on (64, 68). */
-const PX = 20
 /** Square meters per parking space, the median for tagged trailhead lots. */
 const STALL = 32
 const INSIDE = 0.015
@@ -148,8 +147,8 @@ function within(ring: UV[], x: number, y: number) {
 
 /** Whether a plant at (u, v) would stand on a lot or crowd a prop. */
 export function blocked(site: Site, u: number, v: number) {
-  const reach = site.scale * 0.9
-  if (site.props.some((p) => Math.hypot(p.u - u, p.v - v) < reach)) return true
+  const reach = (p: Prop) => Math.max(site.scale * 0.9, (modelReach(p.kind) * site.scale) / 3 + site.scale * 0.5)
+  if (site.props.some((p) => p.kind !== 'sign' && Math.hypot(p.u - u, p.v - v) < reach(p))) return true
   // Leave a margin around each lot, about one eighth of its size.
   return site.lots.some(({ ring, center: [cu, cv] }) => within(ring, cu + (u - cu) / 1.15, cv + (v - cv) / 1.15))
 }
@@ -306,125 +305,378 @@ function longest(ring: UV[]): [UV, UV] {
 }
 
 type Context = CanvasRenderingContext2D
-const cache = new Map<string, HTMLCanvasElement>()
+type V3 = [u: number, v: number, h: number]
 
-/** A standing prop, 128 by 72 sprite pixels, 20 to the meter, standing on (64, 68). */
-export function propSprite(kind: Standing, dark: boolean, glyph?: Prop['glyph']) {
-  const key = kind + Number(dark) + (glyph ?? '')
-  const found = cache.get(key)
-  if (found) return found
-  const c = document.createElement('canvas')
-  c.width = 128
-  c.height = 72
-  const ctx = c.getContext('2d')!
-  ctx.lineJoin = 'round'
-  ctx.lineCap = 'round'
-  const ink = '#2c2219'
-  ctx.lineWidth = 1.6
-  ctx.strokeStyle = ink
-  const shape = (fill: string, points: [number, number][]) => {
-    ctx.beginPath()
-    for (const [x, y] of points) ctx.lineTo(x, y)
-    ctx.closePath()
-    ctx.fillStyle = fill
-    ctx.fill()
-    ctx.stroke()
-  }
-  const box = (fill: string, x: number, y: number, w: number, h: number) =>
-    shape(fill, [[x, y], [x + w, y], [x + w, y + h], [x, y + h]])
-  // A soft contact shadow keeps props planted on slopes.
-  ctx.fillStyle = '#1b2a2a38'
-  ctx.beginPath()
-  ctx.ellipse(66, 68, kind === 'restroom' ? 54 : 20, 3.4, 0, 0, Math.PI * 2)
-  ctx.fill()
-  if (kind === 'outhouse') {
-    // 1.3 m wide, 2.6 m to the top of the vent.
-    box('#a8733f', 51, 30, 26, 38)
-    box('#8a5a32', 70, 30, 7, 38)
-    shape('#5a3b27', [[47, 31], [64, 21], [81, 31]])
-    box('#7c5130', 56, 38, 11, 30)
-    ctx.fillStyle = '#f3dfa7'
-    ctx.beginPath()
-    ctx.arc(61.5, 43, 2.4, 0.4, Math.PI * 1.6)
-    ctx.fill()
-    box('#454a4e', 71, 16, 3.4, 12)
-  } else if (kind === 'restroom') {
-    // A concrete block about 5 m wide and 3 m tall.
-    box('#d9c39a', 16, 32, 96, 36)
-    box('#bca47c', 90, 32, 22, 36)
-    shape('#5e5148', [[10, 33], [26, 20], [102, 20], [118, 33]])
-    box('#6c7f74', 30, 42, 14, 26)
-    box('#6c7f74', 58, 42, 14, 26)
-    ctx.fillStyle = '#f4ecd7'
-    ctx.font = '700 7px sans-serif'
-    ctx.textAlign = 'center'
-    ctx.fillText('WC', 51, 39)
-  } else if (kind === 'portable') {
-    // A plastic unit 1.2 m wide and 2.3 m tall.
-    shape('#4f93a1', [[52, 68], [52, 30], [64, 22], [76, 30], [76, 68]])
-    box('#3a7684', 69, 30, 7, 38)
-    box('#3a7684', 56, 36, 10, 30)
-    box('#e9e2c9', 58, 32, 6, 2)
-  } else if (kind === 'kiosk') {
-    // An information board under a small gable, 1.8 m wide and 2.4 m tall.
-    box('#6b4a2f', 47, 40, 4, 28)
-    box('#6b4a2f', 77, 40, 4, 28)
-    box('#f1e6c8', 45, 28, 38, 20)
-    ctx.strokeStyle = '#7f8c6a'
-    ctx.lineWidth = 1.2
-    ctx.beginPath()
-    ctx.moveTo(49, 42)
-    ctx.bezierCurveTo(56, 32, 64, 44, 72, 34)
-    ctx.lineTo(79, 31)
-    ctx.stroke()
-    ctx.strokeStyle = ink
-    ctx.lineWidth = 1.6
-    shape('#5a3b27', [[41, 29], [64, 19], [87, 29]])
-  } else if (kind === 'spigot') {
-    // A drinking water post about 1 m tall.
-    box('#6f7f86', 60, 48, 7, 20)
-    shape('#8a9aa0', [[58, 48], [69, 48], [69, 51], [58, 51]])
-    box('#4b5a60', 66, 52, 6, 3)
-    ctx.fillStyle = '#4fa7d8'
-    ctx.beginPath()
-    ctx.moveTo(74, 57)
-    ctx.quadraticCurveTo(78, 63, 74, 64)
-    ctx.quadraticCurveTo(70, 63, 74, 57)
-    ctx.fill()
-  } else {
-    // A brown Forest Service style sign pointing to a facility past the rim.
-    box('#6b4a2f', 62, 36, 4, 32)
-    box('#6b4a2f', 46, 18, 36, 20)
-    ctx.fillStyle = '#f3e2b3'
-    ctx.strokeStyle = '#f3e2b3'
-    if (glyph === 'water') {
-      ctx.beginPath()
-      ctx.moveTo(64, 21)
-      ctx.quadraticCurveTo(71, 31, 64, 34)
-      ctx.quadraticCurveTo(57, 31, 64, 21)
-      ctx.fill()
-    } else {
-      ctx.font = glyph === 'WC' ? '800 12px sans-serif' : '800 16px sans-serif'
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.fillText(glyph ?? 'P', 64, 29)
-    }
-  }
-  if (dark) {
-    ctx.globalCompositeOperation = 'source-atop'
-    ctx.fillStyle = '#0a203470'
-    ctx.fillRect(0, 0, 128, 72)
-  }
-  cache.set(key, c)
-  return c
+/**
+ * One box of a trailhead model, in metres from the facility's point. Models
+ * line up with the cutout's grid and turn with it, so the same wall faces the
+ * same way from every orbit. Mapped facilities carry no building orientation.
+ */
+type Part = {
+  x?: number
+  y?: number
+  w: number
+  d: number
+  /** Bottom above the ground, and height. Parts on the ground reach down to the slope. */
+  z?: number
+  h: number
+  color: string
+  /** A pitched roof whose ridge runs along u or v, or a flat top in its own colour. */
+  roof?: { along: 'u' | 'v'; rise: number; eave: number; color: string }
+  top?: string
+  /** Doors on the +v wall, by offset along it in metres. */
+  doors?: { at: number; w: number; h: number; color: string }[]
 }
 
-/** Height in sprite pixels of each prop, for hover targets. */
-export const propHeight: Record<Standing, number> = {
-  outhouse: 2.6 * PX,
-  restroom: 2.4 * PX,
-  portable: 2.3 * PX,
-  kiosk: 2.45 * PX,
-  spigot: 1 * PX,
-  sign: 2.5 * PX,
+// Real sizes in metres; the scene enlarges them all by the same factor as the trees.
+const models: Record<Exclude<Standing, 'sign'>, Part[]> = {
+  restroom: [{
+    w: 5.2, d: 3.4, h: 2.7, color: '#d9c39a', roof: { along: 'u', rise: 1, eave: 0.3, color: '#6a5a4e' },
+    doors: [{ at: -1.2, w: 0.9, h: 2, color: '#5f7a6f' }, { at: 1.2, w: 0.9, h: 2, color: '#5f7a6f' }],
+  }],
+  outhouse: [
+    { w: 1.5, d: 1.5, h: 2.2, color: '#a8733f', roof: { along: 'v', rise: 0.45, eave: 0.2, color: '#5a3b27' },
+      doors: [{ at: 0, w: 0.75, h: 1.8, color: '#74492b' }] },
+    { x: 0.45, y: -0.45, w: 0.16, d: 0.16, z: 2.2, h: 0.8, color: '#4d5357' },
+  ],
+  portable: [{
+    w: 1.25, d: 1.25, h: 2.3, color: '#4f93a1', top: '#e6e2d3',
+    doors: [{ at: 0, w: 0.8, h: 1.95, color: '#3a7684' }],
+  }],
+  kiosk: [
+    { x: -0.85, w: 0.14, d: 0.14, h: 2.3, color: '#6b4a2f' },
+    { x: 0.85, w: 0.14, d: 0.14, h: 2.3, color: '#6b4a2f' },
+    { w: 1.9, d: 0.12, z: 0.9, h: 1.25, color: '#efe3c2' },
+    { w: 2.1, d: 0.5, z: 2.3, h: 0.04, color: '#5a3b27', roof: { along: 'u', rise: 0.35, eave: 0.1, color: '#5a3b27' } },
+  ],
+  // A pedestal drinking fountain.
+  spigot: [
+    { w: 0.34, d: 0.34, h: 0.85, color: '#7f8d92' },
+    { w: 0.62, d: 0.48, z: 0.85, h: 0.14, color: '#a7b6ba', top: '#4fa7d8' },
+  ],
+}
+
+/** The height of a prop's model in metres, for its badge and hover target. */
+export function modelHeight(kind: Standing) {
+  if (kind === 'sign') return 0
+  return Math.max(...models[kind].map((p) => (p.z ?? 0) + p.h + (p.roof?.rise ?? 0)))
+}
+
+/** Half the widest span of a prop's model in metres, to keep plants off it. */
+export function modelReach(kind: Standing) {
+  if (kind === 'sign') return 0
+  return Math.max(...models[kind].map((p) => Math.hypot(Math.abs(p.x ?? 0) + p.w / 2, Math.abs(p.y ?? 0) + p.d / 2)))
+}
+
+const ink = '#2c2219'
+
+function shade(hex: string, light: number, dark: boolean) {
+  const n = parseInt(hex.slice(1), 16)
+  const night = [10, 32, 52]
+  return '#' + [16, 8, 0].map((bit, i) => {
+    let c = ((n >> bit) & 255) * light
+    if (dark) c = c * 0.56 + night[i] * 0.44
+    return Math.round(Math.max(0, Math.min(255, c))).toString(16).padStart(2, '0')
+  }).join('')
+}
+
+function hull(points: XY[]) {
+  const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y)
+  const cross = (o: XY, a: XY, b: XY) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+  const half = (list: XY[]) => {
+    const out: XY[] = []
+    for (const p of list) {
+      while (out.length >= 2 && cross(out[out.length - 2], out[out.length - 1], p) <= 0) out.pop()
+      out.push(p)
+    }
+    out.pop()
+    return out
+  }
+  return [...half(sorted), ...half([...sorted].reverse())]
+}
+
+export type Placed = {
+  /** Draws the model, back faces first, in canvas pixels. */
+  draw: (ctx: Context) => void
+  /** A soft shadow cast away from the sun, drawn on the ground beneath the plants. */
+  shadow: (ctx: Context) => void
+  /** The top of the model, where its badge stem starts, and a hover target. */
+  top: XY
+  spot: { x: number; y: number; r: number }
+}
+
+/**
+ * A trailhead model in true 3D. Walls facing the camera are drawn, lit by the
+ * sun like the terrain, so it turns with the scene instead of a flat card
+ * turning to face the viewer.
+ */
+export function placeModel(
+  prop: Prop,
+  scale: number,
+  model: Pick<Surface, 'height' | 'sun' | 'dark'>,
+  project: (u: number, v: number, h: number) => XY,
+  depth: (u: number, v: number) => number,
+  line: number,
+): Placed | undefined {
+  if (prop.kind === 'sign') return undefined
+  const { sun, dark } = model
+  // Cutout units per metre, matching the trees: 3 m spans `scale`.
+  const m = scale / 3
+  const ground = model.height(prop.u, prop.v)
+  const facing = (nu: number, nv: number) => depth(prop.u + nu, prop.v + nv) - depth(prop.u, prop.v) > 1e-12
+  const light = ([nu, nv, nh]: V3) => {
+    const length = Math.hypot(nu, nv, nh) || 1
+    const lit = Math.max(0, (nu * sun.east + nv * sun.south + nh * sun.up) / length)
+    return 0.66 + 0.4 * lit * sun.direct + 0.08 * sun.daylight
+  }
+  // Faces in painting order. A box's camera-facing walls never overlap one another.
+  const polys: { points: XY[]; fill: string }[] = []
+  const at = (x: number, y: number, z: number | 'ground'): V3 => {
+    const u = prop.u + x * m,
+      v = prop.v + y * m
+    return [u, v, z === 'ground' ? Math.min(model.height(u, v), ground) : ground + z * m]
+  }
+  const face = (corners: V3[], color: string, normal: V3) =>
+    polys.push({ points: corners.map((c) => project(...c)), fill: shade(color, light(normal), dark) })
+  const footprints: V3[] = []
+  let height = 0
+  for (const part of models[prop.kind]) {
+    const x0 = (part.x ?? 0) - part.w / 2, x1 = (part.x ?? 0) + part.w / 2
+    const y0 = (part.y ?? 0) - part.d / 2, y1 = (part.y ?? 0) + part.d / 2
+    const z0 = part.z ?? 0, z1 = z0 + part.h
+    height = Math.max(height, z1 + (part.roof?.rise ?? 0))
+    const xy: [number, number][] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+    const bottom = xy.map(([x, y]) => at(x, y, z0 ? z0 : 'ground'))
+    const top = xy.map(([x, y]) => at(x, y, z1))
+    if (!z0) footprints.push(...bottom)
+    footprints.push(...top)
+    // Walls: -v, +u, +v, -u. Parts are drawn in list order, bottom to top.
+    const normals: [number, number][] = [[0, -1], [1, 0], [0, 1], [-1, 0]]
+    const ridge = part.roof && (part.roof.along === 'u' ? [0, 2] : [1, 3])
+    for (let i = 0; i < 4; i++) {
+      const [nu, nv] = normals[i]
+      if (!facing(nu, nv)) continue
+      const j = (i + 1) % 4
+      const wall = [bottom[i], bottom[j], top[j], top[i]]
+      // Gable ends rise to the ridge.
+      if (part.roof && !ridge!.includes(i)) {
+        const mid = at((xy[i][0] + xy[j][0]) / 2, (xy[i][1] + xy[j][1]) / 2, z1 + part.roof.rise)
+        wall.splice(3, 0, mid)
+      }
+      face(wall, part.color, [nu, nv, 0])
+      for (const door of i === 2 ? part.doors ?? [] : []) {
+        const a = (part.x ?? 0) + door.at - door.w / 2, b = a + door.w
+        const corners = [at(a, y1, z0 || 'ground'), at(b, y1, z0 || 'ground'), at(b, y1, z0 + door.h), at(a, y1, z0 + door.h)]
+        face(corners, door.color, [0, 1, 0])
+      }
+    }
+    if (part.roof) {
+      const { along, rise, eave, color } = part.roof
+      const e = eave
+      const peak = z1 + rise
+      // Two slopes meeting at the ridge, the one further from the camera first.
+      const slopes: [V3[], V3][] = along === 'u'
+        ? [
+            [[at(x0 - e, y0 - e, z1), at(x1 + e, y0 - e, z1), at(x1 + e, (y0 + y1) / 2, peak), at(x0 - e, (y0 + y1) / 2, peak)],
+              [0, -rise, part.d / 2]],
+            [[at(x0 - e, y1 + e, z1), at(x1 + e, y1 + e, z1), at(x1 + e, (y0 + y1) / 2, peak), at(x0 - e, (y0 + y1) / 2, peak)],
+              [0, rise, part.d / 2]],
+          ]
+        : [
+            [[at(x0 - e, y0 - e, z1), at(x0 - e, y1 + e, z1), at((x0 + x1) / 2, y1 + e, peak), at((x0 + x1) / 2, y0 - e, peak)],
+              [-rise, 0, part.w / 2]],
+            [[at(x1 + e, y0 - e, z1), at(x1 + e, y1 + e, z1), at((x0 + x1) / 2, y1 + e, peak), at((x0 + x1) / 2, y0 - e, peak)],
+              [rise, 0, part.w / 2]],
+          ]
+      slopes.sort((a, b) => (facing(a[1][0], a[1][1]) ? 1 : 0) - (facing(b[1][0], b[1][1]) ? 1 : 0))
+      for (const [corners, normal] of slopes) face(corners, color, normal)
+    } else face(top, part.top ?? part.color, [0, 0, 1])
+  }
+  const base = project(prop.u, prop.v, ground)
+  const crown = project(prop.u, prop.v, ground + height * m)
+  const screenPoints = polys.flatMap((p) => p.points)
+  const radius = Math.max(...screenPoints.map((p) => Math.hypot(p.x - (base.x + crown.x) / 2, p.y - (base.y + crown.y) / 2)))
+  return {
+    top: crown,
+    spot: { x: (base.x + crown.x) / 2, y: (base.y + crown.y) / 2, r: radius },
+    draw(ctx) {
+      ctx.save()
+      ctx.lineJoin = 'round'
+      ctx.lineWidth = line
+      ctx.strokeStyle = dark ? '#0b1620' : ink
+      for (const { points, fill } of polys) {
+        ctx.beginPath()
+        for (const p of points) ctx.lineTo(p.x, p.y)
+        ctx.closePath()
+        ctx.fillStyle = fill
+        ctx.fill()
+        ctx.stroke()
+      }
+      ctx.restore()
+    },
+    shadow(ctx) {
+      if (sun.up <= 0.02 || sun.direct <= 0.05) return
+      const cast = footprints.map(([u, v, h]) => {
+        const rise = Math.max(0, h - ground)
+        const length = Math.min(rise / sun.up, 0.088)
+        const a = u - sun.east * length,
+          b = v - sun.south * length
+        return project(a, b, model.height(Math.min(1, Math.max(0, a)), Math.min(1, Math.max(0, b))))
+      })
+      const outline = hull(cast)
+      if (outline.length < 3) return
+      ctx.save()
+      ctx.globalAlpha = sun.direct * 0.29
+      ctx.fillStyle = '#142f37'
+      ctx.beginPath()
+      for (const p of outline) ctx.lineTo(p.x, p.y)
+      ctx.closePath()
+      ctx.fill()
+      ctx.restore()
+    },
+  }
+}
+
+// Map badges use the same pictograms as the trailhead chips on the trail page
+// (Lucide circle-parking, toilet, droplet and info, ISC licence), on a brown
+// recreation-sign disc. They always face the reader, like labels on a map.
+type Glyph = 'parking' | 'toilet' | 'water' | 'info'
+const glyphPaths: Record<Glyph, string[]> = {
+  parking: ['M9 17V7h4a3 3 0 0 1 0 6H9'],
+  toilet: [
+    'M7 12h13a1 1 0 0 1 1 1 5 5 0 0 1-5 5h-.598a.5.5 0 0 0-.424.765l1.544 2.47a.5.5 0 0 1-.424.765H5.402a.5.5 0 0 1-.424-.765L7 18',
+    'M8 18a5 5 0 0 1-5-5V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8',
+  ],
+  water: ['M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5S5 13 5 15a7 7 0 0 0 7 7'],
+  info: ['M12 16v-4', 'M12 8h.01'],
+}
+const compiled = new Map<Glyph, Path2D[]>()
+
+export function glyphFor(prop: Pick<Prop, 'kind' | 'glyph'>): Glyph {
+  if (prop.kind === 'sign') return prop.glyph === 'P' ? 'parking' : prop.glyph === 'WC' ? 'toilet' : 'water'
+  return prop.kind === 'spigot' ? 'water' : prop.kind === 'kiosk' ? 'info' : 'toilet'
+}
+
+/** A facility to mark: its ground point, where its stem starts (a model's top), and an outward direction past the rim. */
+export type Badge = { ground: XY; top: XY; glyph: Glyph; label: string; beyond?: XY }
+type Group = { members: Badge[]; glyph: Glyph; label: string; top: XY; ground: XY; beyond?: XY }
+
+/**
+ * Facilities of one kind that crowd together share a badge, with a stem to
+ * each, so three neighbouring lots read as parking rather than as a stack.
+ */
+export function groupBadges(badges: Badge[], reach: number): Group[] {
+  const groups: Group[] = []
+  for (const badge of badges) {
+    const group = groups.find((g) => g.glyph === badge.glyph && !g.beyond === !badge.beyond
+      && g.members.some((m) => Math.hypot(m.ground.x - badge.ground.x, m.ground.y - badge.ground.y) < reach))
+    if (group) group.members.push(badge)
+    else groups.push({ members: [badge], glyph: badge.glyph, label: '', top: badge.top, ground: badge.ground, beyond: badge.beyond })
+  }
+  for (const group of groups) {
+    const { members } = group
+    group.label = members.map((m) => m.label).join('; ')
+    group.top = { x: members.reduce((s, m) => s + m.top.x, 0) / members.length, y: Math.min(...members.map((m) => m.top.y)) }
+    group.ground = { x: group.top.x, y: Math.max(...members.map((m) => m.ground.y)) }
+  }
+  return groups
+}
+
+/**
+ * Lays badges out above their facilities, sliding a crowded one sideways and
+ * then up so none overlap. Each keeps its stems to the spots it marks.
+ */
+export function layoutBadges(groups: Group[], radius: number, stem: number) {
+  const placed: XY[] = []
+  const step = radius * 2.35
+  return [...groups].sort((a, b) => b.ground.y - a.ground.y).map((group) => {
+    const y0 = group.top.y - stem - radius
+    let at = { x: group.top.x, y: y0 }
+    search: for (let row = 0; row < 6; row++) {
+      for (const shift of [0, 1, -1, 2, -2]) {
+        const candidate = { x: group.top.x + shift * step, y: y0 - row * step }
+        if (placed.every((p) => Math.hypot(p.x - candidate.x, p.y - candidate.y) >= step - 0.5)) {
+          at = candidate
+          break search
+        }
+      }
+    }
+    placed.push(at)
+    return { ...group, at }
+  })
+}
+
+export function drawBadges(ctx: Context, badges: Badge[], ratio: number, dark: boolean): Spot[] {
+  const radius = 9.5 * ratio
+  const laid = layoutBadges(groupBadges(badges, radius * 3.2), radius, 7 * ratio)
+  ctx.save()
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  const stemColor = dark ? '#f3e2b3d9' : '#2c2219d9'
+  // Stems first, so no stem crosses a badge. A stem starts on the ground for
+  // lots and rim signs, with a dot, and on the roof for buildings.
+  for (const { members, at } of laid) {
+    for (const { ground, top } of members) {
+      ctx.beginPath()
+      ctx.moveTo(top.x, top.y)
+      ctx.lineTo(at.x, at.y + radius * 0.9)
+      ctx.strokeStyle = stemColor
+      ctx.lineWidth = 1.3 * ratio
+      ctx.stroke()
+      if (ground.x === top.x && ground.y === top.y) {
+        ctx.beginPath()
+        ctx.ellipse(ground.x, ground.y, 2.6 * ratio, 1.5 * ratio, 0, 0, Math.PI * 2)
+        ctx.fillStyle = stemColor
+        ctx.fill()
+      }
+    }
+  }
+  for (const { at, glyph, beyond } of laid) {
+    ctx.save()
+    ctx.translate(at.x, at.y)
+    ctx.shadowColor = '#0000004d'
+    ctx.shadowBlur = 3 * ratio
+    ctx.shadowOffsetY = 1 * ratio
+    ctx.beginPath()
+    ctx.arc(0, 0, radius, 0, Math.PI * 2)
+    ctx.fillStyle = '#5a3d27'
+    ctx.fill()
+    ctx.shadowColor = 'transparent'
+    ctx.lineWidth = 1.4 * ratio
+    ctx.strokeStyle = '#f6ecd2'
+    if (beyond) ctx.setLineDash([2.4 * ratio, 1.9 * ratio])
+    ctx.beginPath()
+    ctx.arc(0, 0, radius - 2 * ratio, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.setLineDash([])
+    ctx.lineWidth = 1 * ratio
+    ctx.strokeStyle = '#2c2219'
+    ctx.beginPath()
+    ctx.arc(0, 0, radius, 0, Math.PI * 2)
+    ctx.stroke()
+    if (beyond) {
+      // A notch on the rim points past the edge of the view.
+      const angle = Math.atan2(beyond.y, beyond.x)
+      ctx.rotate(angle)
+      ctx.beginPath()
+      ctx.moveTo(radius + 6 * ratio, 0)
+      ctx.lineTo(radius + 0.5 * ratio, -4.5 * ratio)
+      ctx.lineTo(radius + 0.5 * ratio, 4.5 * ratio)
+      ctx.closePath()
+      ctx.fillStyle = '#5a3d27'
+      ctx.fill()
+      ctx.stroke()
+      ctx.rotate(-angle)
+    }
+    if (!compiled.has(glyph)) compiled.set(glyph, glyphPaths[glyph].map((d) => new Path2D(d)))
+    const size = (radius * 1.12) / 24
+    ctx.scale(size, size)
+    ctx.translate(-12, -12)
+    ctx.strokeStyle = '#f6ecd2'
+    ctx.lineWidth = glyph === 'parking' ? 3 : 2.3
+    for (const path of compiled.get(glyph)!) ctx.stroke(path)
+    ctx.restore()
+  }
+  ctx.restore()
+  return laid.map(({ at, label }) => ({ x: at.x / ratio, y: at.y / ratio, r: (radius + 3 * ratio) / ratio, label }))
 }

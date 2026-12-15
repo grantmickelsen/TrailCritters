@@ -13,7 +13,7 @@ A park checklist tells me what lives in Yosemite. I wanted to know where to look
 1. Open [trailcritters.pages.dev](https://trailcritters.pages.dev/) and choose **Skip** on the welcome guide.
 2. Under **Featured trails**, choose **Edgewood Trail**. **View all** lists all 24 featured trails.
 3. Under the trail name, find the area, **Edgewood Park and Nature Preserve**, with its other name below it. The **Parking**, **Toilet** and **Water** chips show what is mapped at a trail end. **Before you go** opens the park's official page.
-4. On the 3D terrain, zoom in with **+** and hover over the small props near the trail. They name the parking lots, with estimated spaces and surface, and the outhouse, restroom, information boards and drinking water. Drag to rotate the model.
+4. On the 3D terrain, look for the round badges near the trail: parking, toilets, drinking water and information boards, each pointing at a small building or lot. Hover over one to name it, with a lot's estimated spaces and surface. Drag to rotate the model; the buildings turn with the terrain.
 5. Choose **Map** for the 2D map. **3D terrain** brings the model back.
 6. In the **Field guide**, choose **Mammals**, then a species, to see its seasonal records and **Spotted it!**, which adds it to your life list.
 7. Search for **Tuolumne Meadows** to see trails near that gateway town. Search also takes trails, species such as **Bobcat**, and ZIP codes.
