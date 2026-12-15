@@ -48,13 +48,15 @@
     score,
     solar,
     state,
-    tabFor,
-    tabs,
   } from './model'
   import type { Aliases, Box, Guide, Hit, Meta, Point, Posting, Report, ReportSection, Species, Weather } from './model'
   import type { NearbyGroup } from './place-search'
   import { bootstrap, guide, reportsForSpecies, root, sectionReports, taxon } from './data'
   import { reportColor } from './report-sections'
+  import {
+    commonName, defaultFilter, displayName, filters, inFilter, leads, rankReports, reportCounts, scientificName,
+    type Filter, type Ranked,
+  } from './species-list'
   import { cancelForecasts, forecast } from './weather'
   import { clearSavedGuides, download, life, merge, remember, remove, saved, validate } from './storage'
   import type { Entry, Saved } from './storage'
@@ -72,7 +74,7 @@
     book?: Guide
     animal?: Species
     nearbyDetail: boolean
-    tab: number
+    tab: Filter
     scroll: number
     origin?: HTMLElement
     height: number
@@ -87,7 +89,7 @@
   let book: Guide | undefined,
     animal: Species | undefined,
     nearbyDetail = false,
-    tab = -1
+    tab: Filter = defaultFilter
   let namedSections: ReportSection[] = [], sectionRequest = 0, showSections = false, revealOnLoad = false
   let hikeOptionId = ''
   let focusedReport: number | undefined, reportHeading: HTMLHeadingElement | undefined
@@ -384,26 +386,43 @@
     return rows.map((row) => {
       const s = guide.taxa[row.species_id]
       return { ...row, s, value: score(row.base, s, guide.trail, time, weather, clock) }
-    }).sort((a, b) => b.value - a.value || b.k - a.k || a.s.name.localeCompare(b.s.name))
+    })
   }
   $: scored = scoreReports(book, book?.trail.rows ?? [], now, reading)
   $: nearbyScored = scoreReports(book, book?.nearby ?? [], now, reading)
-  $: reportTabs = new Set([...scored, ...nearbyScored].map((row) => tabFor(row.s.group)))
-  $: shown = tab === -1 ? scored : scored.filter((row) => tabFor(row.s.group) === tab)
-  $: shownNearby = tab === -1 ? nearbyScored : nearbyScored.filter((row) => tabFor(row.s.group) === tab)
+  // With a route chosen, the list counts that route's sections. Species
+  // without section reports follow under the full named trail.
+  $: routeSections = hike && hikeOption
+    ? segmentKeys.flatMap((key) => hike.segments[key]?.report ? [hike.segments[key].report!] : [])
+    : undefined
+  $: trailCounts = reportCounts(book?.trail.rows ?? [], routeSections)
+  $: rankedTrail = rankReports(scored, trailCounts)
+  $: rankedRest = routeSections
+    ? rankReports(scored.filter((row) => !trailCounts.get(row.species_id)), reportCounts(book?.trail.rows ?? []))
+    : []
+  $: rankedNearby = rankReports(nearbyScored, reportCounts(book?.nearby ?? []))
+  $: available = new Set(filters.filter((f) => f.id === 'animals' || f.id === 'all' ||
+    [...scored, ...nearbyScored].some((row) => f.match(row.s.group)) ||
+    personalReports.some((entry) => book?.taxa[entry.speciesId] && f.match(book.taxa[entry.speciesId].group)))
+    .map((f) => f.id))
+  $: shown = rankedTrail.filter((row) => inFilter(tab, row.s.group))
+  $: shownRest = rankedRest.filter((row) => inFilter(tab, row.s.group))
+  $: shownNearby = rankedNearby.filter((row) => inFilter(tab, row.s.group))
+  $: hiddenTrail = tab === 'animals' ? [...rankedTrail, ...rankedRest].filter((row) => !leads(row.s.group)).length : 0
+  $: hiddenNearby = tab === 'animals' ? rankedNearby.filter((row) => !leads(row.s.group)).length : 0
   $: previous = historyStack.at(-1)
   $: fromSearch =
     page === 'trail' && previous?.page === 'species' && !previous.book
-      ? scored.find((r) => r.species_id === previous?.animal?.id)
+      ? [...rankedTrail, ...rankedRest].find((r) => r.species_id === previous?.animal?.id)
       : undefined
   $: pair = (nearbyDetail ? nearbyScored : scored).find((r) => r.species_id === animal?.id)
   $: trailSightings = new globalThis.Map(entries.filter((entry) => entry.trailId === trail?.id)
     .reverse().map((entry) => [entry.speciesId, entry]))
   $: reportedSpecies = new Set(scored.map((row) => row.species_id))
   $: personalReports = [...trailSightings.values()].filter((entry) => !reportedSpecies.has(entry.speciesId))
-  $: shownPersonal = tab === -1 ? personalReports : personalReports.filter((entry) => {
+  $: shownPersonal = personalReports.filter((entry) => {
     const species = book?.taxa[entry.speciesId]
-    return species && tabFor(species.group) === tab
+    return !species || inFilter(tab, species.group)
   })
   $: stamps = new Set(entries.map((e) => e.speciesId))
   $: savedQuery = fold(query)
@@ -429,7 +448,7 @@
     home: 'California field guide',
     browse: 'Explore trails',
     trail: trail?.name ?? 'Trail',
-    species: animal?.name ?? 'Species',
+    species: animal ? displayName(animal) : 'Species',
     life: 'Life list',
     about: 'About the data',
     privacy: 'Privacy',
@@ -710,7 +729,7 @@
       if (token !== navigation) return
       book = opened
       loading = false
-      if (!retry) tab = -1
+      if (!retry) tab = defaultFilter
       if (featuredSpecies) await openSpecies(featuredSpecies, true, false, true)
       else heading()
       await tick()
@@ -900,22 +919,30 @@
   </span>
 {/snippet}
 
-{#snippet reportRow(row: ScoredReport, nearby: boolean)}
+{#snippet rankHeading()}
+  <div class="rank-head" aria-hidden="true"><span>Species</span><span>Reports</span></div>
+{/snippet}
+
+{#snippet reportRow(row: Ranked<ScoredReport>, nearby: boolean)}
   <button class="row animal" data-key={nearby ? 'nearby-' + row.s.id : row.s.id}
     onclick={() => openSpecies(row.s.id, nearby ? 'nearby' : true)}>
     {@render speciesArt(row.s)}
     <span class="grow">
-      <span class="report-name">
-        <strong>{row.s.name}</strong>
-        {#if row.value >= minimum}{@render reportStar()}{/if}
-      </span>
-      <small>{row.k.toLocaleString()} {row.k === 1 ? 'reporting visit' : 'reporting visits'}{#if row.recent}
-          · Reported {months[Number(row.recent.slice(5)) - 1]} {row.recent.slice(0, 4)}{/if}</small>
+      <strong class:scientific-only={row.scientificOnly}>{row.name}</strong>
+      {#if row.recent}<small>Last reported {months[Number(row.recent.slice(5)) - 1].slice(0, 3)} {row.recent.slice(0, 4)}</small>{/if}
       {#if !nearby && trailSightings.has(row.s.id)}
         <small class="stamped">✓ You spotted this {dateLabel(trailSightings.get(row.s.id)!.localDate)}</small>
       {/if}
-    </span><ChevronRight size={17} />
+    </span>
+    <span class="report-count">{row.count.toLocaleString()}<span class="visually-hidden">{row.count === 1 ? ' report' : ' reports'}</span></span>
+    <ChevronRight size={17} />
   </button>
+{/snippet}
+
+{#snippet showQuiet(count: number)}
+  {#if count}<button class="text-action quiet-toggle" onclick={() => (tab = 'all')}>
+      Show {count} more: bugs, plants & fungi <ChevronDown size={17} />
+    </button>{/if}
 {/snippet}
 
 <svelte:window
@@ -1216,7 +1243,8 @@
               >
                 {@render speciesArt(fromSearch.s)}
                 <span class="grow">
-                  <strong>{fromSearch.s.name}</strong><Badge value={fromSearch.value} />
+                  <strong class:scientific-only={fromSearch.scientificOnly}>{fromSearch.name}</strong>
+                  <small>{fromSearch.count.toLocaleString()} {fromSearch.count === 1 ? 'report' : 'reports'}{routeSections && !trailCounts.get(fromSearch.species_id) ? ' on the full named trail' : ''}</small>
                   {#if trailSightings.has(fromSearch.s.id)}<small class="stamped">
                       ✓ You spotted this {dateLabel(trailSightings.get(fromSearch.s.id)!.localDate)}
                     </small>{/if}
@@ -1228,40 +1256,58 @@
               <div role="status">{message}</div>
             {/if}
             <h2>Field guide</h2>
-            <div class="tabs">
-              <button class:active={tab === -1} aria-pressed={tab === -1} onclick={() => (tab = -1)}>All</button>
-              {#each tabs as title, i}<button
-                  class:active={tab === i}
-                  aria-pressed={tab === i}
-                  disabled={!reportTabs.has(i)}
-                  onclick={() => (tab = i)}
+            <div class="tabs" role="group" aria-label="Show species">
+              {#each filters as filter (filter.id)}<button
+                  class:active={tab === filter.id}
+                  aria-pressed={tab === filter.id}
+                  disabled={!available.has(filter.id)}
+                  onclick={() => (tab = filter.id)}
                 >
-                  {title}
+                  {filter.label}
                 </button>{/each}
             </div>
-            {#if scored.length || nearbyScored.length}
-              <p class="report-note"><Star size={14} fill="currentColor" aria-hidden="true" /> Meets the guide’s reporting threshold</p>
-            {/if}
             <section aria-labelledby="trail-reports-heading" class="report-list">
-              <h3 id="trail-reports-heading">{hikeOption ? 'Reported on the full named trail' : 'Reported on this trail'}</h3>
-              {#each shownPersonal as entry (entry.speciesId)}
-                <button class="row" data-key={'personal-' + entry.speciesId}
-                  onclick={() => openSpecies(entry.speciesId, true)}>
-                  <span class="grow">
-                    <strong>{book.taxa[entry.speciesId]?.name ?? entry.speciesName}</strong>
-                    <small class="stamped">✓ You spotted this {dateLabel(entry.localDate)}</small>
-                  </span><ChevronRight size={17} />
-                </button>
-              {/each}
+              <h3 id="trail-reports-heading">{routeSections ? 'Reported on this route' : 'Reported on this trail'}</h3>
+              {#if shown.length}
+                <p class="report-note">Most reported first. A report is one visit, an observer’s day or a checklist,
+                  that recorded the species {routeSections ? 'on this route’s sections' : 'on this trail'}.</p>
+                {@render rankHeading()}
+              {/if}
               {#each shown as row (row.s.id)}
                 {@render reportRow(row, false)}
               {:else}
                 {#if !shownPersonal.length}
                   <p>{meta.baseline ? 'Wildlife data pending for the statewide preview.'
-                    : tab === -1 ? 'No eligible wildlife records yet.' : 'No trail reports in this group yet.'}</p>
+                    : !scored.length ? 'No eligible wildlife records yet.'
+                    : routeSections ? 'No species in this group have section reports on this route.'
+                    : tab === 'animals' ? 'No animal reports on this trail yet.' : 'No trail reports in this group yet.'}</p>
                 {/if}
               {/each}
+              {#each shownPersonal as entry (entry.speciesId)}
+                {@const species = book.taxa[entry.speciesId]}
+                <button class="row" data-key={'personal-' + entry.speciesId}
+                  onclick={() => openSpecies(entry.speciesId, true)}>
+                  <span class="grow">
+                    <strong class:scientific-only={species && !commonName(species)}>{species ? displayName(species) : entry.speciesName}</strong>
+                    <small class="stamped">✓ You spotted this {dateLabel(entry.localDate)}</small>
+                  </span><ChevronRight size={17} />
+                </button>
+              {/each}
+              {#if !rankedRest.length}{@render showQuiet(hiddenTrail)}{/if}
             </section>
+            {#if rankedRest.length}
+              <section aria-labelledby="rest-reports-heading" class="report-list">
+                <h3 id="rest-reports-heading">Also reported on the full named trail</h3>
+                <p class="report-note">No section count on this route, so these counts cover the full named trail.</p>
+                {#if shownRest.length}{@render rankHeading()}{/if}
+                {#each shownRest as row (row.s.id)}
+                  {@render reportRow(row, false)}
+                {:else}
+                  <p>No other trail reports in this group.</p>
+                {/each}
+                {@render showQuiet(hiddenTrail)}
+              </section>
+            {/if}
             {#if book.nearby || book.nearbyFailed}
               <section aria-labelledby="nearby-reports-heading" class="report-list">
                 <h3 id="nearby-reports-heading">Reported nearby</h3>
@@ -1269,12 +1315,15 @@
                   <p>Nearby reports are unavailable.</p>
                   {#if !offline}<button class="text-action" onclick={() => openTrail(trail!.id, true)}>Retry nearby reports</button>{/if}
                 {:else}
-                  <p class="report-note">Off-trail reports from an area about 6 miles across around the trail midpoint.</p>
+                  <p class="report-note">Off-trail reports from an area about 6 miles across around the trail midpoint, most reported first.</p>
+                  {#if shownNearby.length}{@render rankHeading()}{/if}
                   {#each shownNearby as row (row.s.id)}
                     {@render reportRow(row, true)}
                   {:else}
-                    <p>{tab === -1 ? 'No nearby reports yet.' : 'No nearby reports in this group yet.'}</p>
+                    <p>{!nearbyScored.length ? 'No nearby reports yet.'
+                      : tab === 'animals' ? 'No nearby animal reports yet.' : 'No nearby reports in this group yet.'}</p>
                   {/each}
+                  {@render showQuiet(hiddenNearby)}
                 {/if}
               </section>
             {/if}
@@ -1292,7 +1341,7 @@
             {#if trail}<small>{nearbyDetail ? 'Reported near ' : ''}{trail.name}</small>{/if}
             {#if hike && !nearbyDetail}<HikeOptions {hike} option={hikeOption} select={chooseHike} details={false} />{/if}
             {#if reportsOnMap}
-              <h1 class="report-map-heading" tabindex="-1" bind:this={reportHeading}>{animal.name}</h1>
+              <h1 class="report-map-heading" tabindex="-1" bind:this={reportHeading}>{displayName(animal)}</h1>
               {@render reportSectionList(true)}
             {/if}
             <div class="profile">
@@ -1304,7 +1353,7 @@
                 </figure>
               {:else if externalContent && animal.media && !brokenPhoto}
                 <figure>
-                  <img src={animal.media.url} alt={animal.name} width="96" height="96"
+                  <img src={animal.media.url} alt={displayName(animal)} width="96" height="96"
                     decoding="async" referrerpolicy="no-referrer" onerror={() => (brokenPhoto = true)} />
                   <figcaption>
                     <a href={animal.media.source}>{animal.media.creator}</a> ·
@@ -1314,15 +1363,16 @@
                 </figure>
               {:else}{@render speciesArt(animal)}{/if}
               <div>
-                {#if !reportsOnMap}<h1 tabindex="-1">{animal.name}</h1>{/if}
+                {#if !reportsOnMap}<h1 tabindex="-1" class:scientific-only={!commonName(animal)}>{displayName(animal)}</h1>{/if}
+                {#if commonName(animal)}<p class="scientific"><i>{scientificName(animal)}</i></p>{/if}
                 {#if nearbyDetail && pair}
                   <span class="report-name">
-                    <small>{pair.k.toLocaleString()} nearby {pair.k === 1 ? 'reporting visit' : 'reporting visits'}</small>
+                    <small>{pair.k.toLocaleString()} nearby {pair.k === 1 ? 'report' : 'reports'}</small>
                     {#if pair.value >= minimum}{@render reportStar()}{/if}
                   </span>
                 {:else if pair}<Badge value={pair.value} />{#if pair.few}<small>
                       Few records
-                    </small>{/if}{:else}<i>{animal.scientific}</i>{/if}
+                    </small>{/if}{/if}
                 {#if trailSightings.has(animal.id)}<div class="stamped">
                     ✓ You spotted this {dateLabel(trailSightings.get(animal.id)!.localDate)}
                   </div>{:else if stamps.has(animal.id)}<div class="stamped">

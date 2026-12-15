@@ -378,6 +378,38 @@ main > * {
   font-size: 13px;
   color: var(--muted);
 }
+.rank-head {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 29px 4px 0;
+  border-bottom: 1px solid var(--edge);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.report-count {
+  flex-shrink: 0;
+  min-width: 2.5ch;
+  text-align: right;
+  font-size: 17px;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+}
+.row strong.scientific-only,
+h1.scientific-only {
+  font-style: italic;
+  font-weight: 700;
+}
+.scientific {
+  margin: -2px 0 6px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.quiet-toggle {
+  margin-top: 8px;
+}
 .report-name {
   display: inline-flex;
   align-items: baseline;
