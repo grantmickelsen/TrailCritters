@@ -4,7 +4,8 @@ from types import SimpleNamespace
 from shapely.geometry import LineString, box
 
 from pipeline.curation import (
-    BRIDGE, MIN_LENGTH, Network, join, meaningful, motor_road, route_is_road, trail_way, trim, usgs_trail,
+    BRIDGE, MIN_LENGTH, NETWORK_MIN_LENGTH, Network, join, meaningful, motor_road, name_words, route_is_road,
+    similar, trail_way, trim, usgs_trail,
 )
 from pipeline.geometry import catalog, project, read_osm, unproject
 
@@ -144,6 +145,53 @@ class JoinTest(unittest.TestCase):
         self.assertEqual(set(joined["osm-r-6451906"]["members"]), {"osm-r-6451906", "usgs-mist"})
         self.assertEqual(joined["osm-r-6451906"]["geom"].length, 2000)
         self.assertNotIn("fragments", joined["osm-r-6451906"])
+
+    def test_a_park_network_under_one_name_splits_into_end_to_end_runs(self):
+        rows = [row("usgs-e", "Mission Trails", (0, 0), (800, 0)),
+                row("usgs-w", "Mission Trails", (0, 0), (-800, 0)),
+                row("usgs-n", "Mission Trails", (0, 0), (0, 800)),
+                row("usgs-s1", "Mission Trails", (0, 0), (0, -800)),
+                row("usgs-s2", "Mission Trails", (0, -800), (0, -1600)),
+                row("usgs-spur", "Mission Trails", (0, 0), (300, 300)),
+                row("osm-w-copy", "Mission Trails", (0, -805), (0, -1590))]
+        kept = sorted((round(r["geom"].length), sorted(r["members"])) for r in trim(join(rows)))
+        self.assertEqual(kept, [(800, ["usgs-e"]), (800, ["usgs-n"]), (800, ["usgs-w"]),
+                                (1600, ["osm-w-copy", "usgs-s1", "usgs-s2"])])
+        self.assertLess(NETWORK_MIN_LENGTH, 800)
+
+    def test_a_trail_with_a_spur_stays_one_entry(self):
+        rows = [row("osm-w-1", "Lake Trail", (0, 0), (800, 0)),
+                row("osm-w-2", "Lake Trail", (800, 0), (1600, 0)),
+                row("osm-w-3", "Lake Trail", (800, 0), (800, 400))]
+        joined, = trim(join(rows))
+        self.assertEqual(round(joined["geom"].length), 2000)
+
+    def test_similar_names_compare_their_distinctive_words(self):
+        self.assertEqual(name_words("NST - Pacific Crest"), {"pacific", "crest"})
+        self.assertEqual(name_words("PCT - California Section B"), {"pacific", "crest", "california", "b"})
+        self.assertTrue(similar(name_words("Bay Trail"), name_words("San Francisco Bay Trail")))
+        self.assertFalse(similar(name_words("John Muir Trail"), name_words("Pacific Crest Trail")))
+        self.assertFalse(similar(name_words("Skyline Trail"), name_words("Bay Area Ridge Trail")))
+        self.assertFalse(similar(name_words("16049"), name_words("16049: Temblor Ridge")))
+
+    def test_similarly_named_copies_fold_into_the_route_or_longer_entry_they_follow(self):
+        rows = [row("osm-r-1246901", "PCT - California Section B", (0, 0), (20000, 0)),
+                row("usgs-nst", "NST - Pacific Crest", (100, 60), (15000, 60)),
+                row("osm-r-1244828", "John Muir Trail", (0, 5), (9000, 5)),
+                row("usgs-jmt", "John Muir Trail", (9000, 5), (12000, 5), reviewed=True),
+                row("osm-w-sf", "San Francisco Bay Trail", (0, 5000), (5000, 5000)),
+                row("usgs-bay", "Bay Trail", (1000, 5010), (3000, 5010)),
+                row("osm-w-ridge", "Bay Area Ridge Trail", (0, 9000), (5000, 9000)),
+                row("usgs-skyline", "Skyline Trail", (1000, 9010), (3000, 9010)),
+                row("usgs-far", "Bay Trail", (1000, 5300), (3000, 5300))]
+        joined = {r["id"]: r for r in join(rows)}
+        self.assertEqual(set(joined), {"osm-r-1246901", "osm-r-1244828", "usgs-jmt", "osm-w-sf", "osm-w-ridge",
+                                       "usgs-skyline", "usgs-far"})
+        self.assertIn("usgs-nst", joined["osm-r-1246901"]["members"])
+        self.assertEqual(joined["osm-r-1246901"]["aliases"], ["NST - Pacific Crest"])
+        self.assertEqual(joined["osm-r-1246901"]["geom"].length, 20000)
+        self.assertIn("usgs-bay", joined["osm-w-sf"]["members"])
+        self.assertEqual(joined["osm-w-sf"]["aliases"], ["Bay Trail"])
 
     def test_stubs_that_join_nothing_are_dropped(self):
         rows = [row("osm-r-6451906", "Mist Trail", (0, 0), (2000, 0)),
