@@ -81,7 +81,8 @@
                 {:else}<Leaf size={19} />{/if}
               <span>
                 <strong>{hit.name}</strong><small>{#if kind === 'trail'}<AreaLabel {meta} id={hit.id}
-                  area={hit.area || hit.group} />{:else}{hit.area || hit.group}{/if}</small>
+                  area={hit.area || hit.group} before={hit.length_m ? (hit.length_m / 1609.344).toFixed(1) + ' mi' : ''}
+                />{:else}{hit.area || hit.group}{/if}</small>
               </span><ChevronRight size={17} />
             </button>
           {/each}

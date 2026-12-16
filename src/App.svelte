@@ -27,7 +27,7 @@
   import { center, dateLabel, fold, fresh, grid, localDate, solar, state } from './model'
   import type { Aliases, Box, Guide, Hit, Meta, Point, Posting, ReportSection, Species, Weather } from './model'
   import type { NearbyGroup } from './place-search'
-  import { bootstrap, guide, parentTrail, reportsForSpecies, sectionReports, taxon } from './data'
+  import { bootstrap, guide, loadAliases, MissingRecord, parentTrail, reportsForSpecies, sectionReports, taxon, withAlias } from './data'
   import { defaultFilter, displayName, type Filter } from './species-list'
   import { chooseSighting } from './featured-sighting'
   import { cancelForecasts, forecast } from './weather'
@@ -35,8 +35,8 @@
   import type { Entry, Saved } from './storage'
   import { secondaryLayers } from './features'
   import {
-    pageTitles, savedStart, scoreReports, searchStatus as statusText, unionBounds,
-    type Page, type Rank, type Screen,
+    pageTitles, parseRoute, routePath, savedStart, scoreReports, searchStatus as statusText, unionBounds,
+    type Page, type Rank, type Route, type Screen,
   } from './app-helpers'
 
   let page: Page = 'home',
@@ -54,14 +54,17 @@
   let searchBox: HTMLElement
   let width = window.innerWidth,
     height = window.innerHeight,
-    snap = 0
+    // Phones open at half height so the guide shows featured content beside the map, not a closed bar.
+    snap = window.innerWidth < 768 ? 1 : 0
   let view: Box = state,
     now = Date.now(),
     mode: boolean | undefined
   let systemDark = matchMedia('(prefers-color-scheme: dark)').matches
   let offline = !navigator.onLine
   const welcomeKey = 'trailcritters-welcome'
-  let showWelcome = true
+  // A shared link opens straight to what it names; the welcome waits for a visit to the home page.
+  const startRoute = parseRoute(location.pathname)
+  let showWelcome = location.pathname === '/'
   let startCenter: Point | undefined
   let welcomeOrigin: HTMLButtonElement | undefined
   let brand: HTMLButtonElement, mobileBrand: HTMLButtonElement
@@ -104,7 +107,7 @@
     busy = false,
     searchError = false
   let loading = false,
-    failed = false,
+    failed: boolean | 'missing' = false,
     failedAction: () => void = initialize
   let bootstrapError = false
   let entries: Entry[] = [],
@@ -190,8 +193,9 @@
     try {
       const response = await bootstrap()
       meta = response.meta
-      aliases = response.aliases
+      const firstStart = !started
       started = true
+      if (firstStart) openStartRoute()
       if (meta.sample && !offline)
         fetch('/data/baseline.json', { method: 'HEAD' })
           .then((r) => (hasBaseline = r.ok && !!r.headers.get('Content-Type')?.includes('json')))
@@ -244,7 +248,10 @@
     if (!worker) connectWorker()
     const token = ++job
     pending.set(token, callback)
-    worker!.postMessage({ ...data, token, meta: { release: meta.release, manifest: meta.manifest, searchLookup: meta.searchLookup, trailFragments: meta.trailFragments }, view, now, weather })
+    worker!.postMessage({ ...data, token, meta: {
+      release: meta.release, manifest: meta.manifest, manifestParts: meta.manifestParts, manifestKinds: meta.manifestKinds,
+      searchIndex: meta.searchIndex, trailFragments: meta.trailFragments,
+    }, view, now, weather })
     return token
   }
   $: mobile = width < 768
@@ -428,7 +435,67 @@
     suggesting = false
     lookupToken = 0
   }
-  function push(next: Page) {
+  // Each screen pushes one browser history entry whose state records its depth
+  // in historyStack, so browser Back and Forward walk the same history as the
+  // in-app Back button. Restoring from the URL opens screens without pushing.
+  let restoring = false
+  const withSearch = (path: string) => path + location.search
+  function quietly<T>(open: () => T) {
+    restoring = true
+    try {
+      return open()
+    } finally {
+      restoring = false
+    }
+  }
+  function screenRoute(screen: Pick<Screen, 'page' | 'book' | 'animal' | 'nearbyDetail'>): Route {
+    return {
+      page: screen.page,
+      trail: screen.book?.trail.id,
+      species: screen.page === 'species' ? screen.animal?.id : undefined,
+      nearby: screen.page === 'species' && screen.book ? screen.nearbyDetail : undefined,
+    }
+  }
+  function openStartRoute() {
+    if (!startRoute || startRoute.page === 'home') {
+      history.replaceState({ tc: 0 }, '', withSearch('/'))
+      return
+    }
+    // Back from a shared link lands on the home page rather than leaving the site.
+    history.replaceState({ tc: 0 }, '', withSearch('/'))
+    void openRoute(startRoute)
+  }
+  async function openRoute(route: Route, quiet = false) {
+    const run = <T>(open: () => T) => (quiet ? quietly(open) : open())
+    if (route.page === 'home') run(home)
+    else if (route.trail) {
+      await run(() => openTrail(route.trail!))
+      if (route.species && book) await run(() => openSpecies(route.species!, route.nearby ? 'nearby' : true))
+    } else if (route.species) await run(() => openSpecies(route.species!))
+    else run(() => push(route.page))
+  }
+  function popState(event: PopStateEvent) {
+    if (!started) return
+    const depth = typeof event.state?.tc === 'number' ? event.state.tc : 0
+    const target = historyStack[depth]
+    if (target && routePath(screenRoute(target)) === location.pathname) {
+      historyStack = historyStack.slice(0, depth + 1)
+      suggesting = false
+      back()
+      return
+    }
+    // Forward, or a history entry this visit can no longer restore: open it from its URL.
+    void openRoute(parseRoute(location.pathname) ?? { page: 'home' }, true).finally(() => {
+      history.replaceState({ tc: historyStack.length }, '', location.href)
+    })
+  }
+  /** The Back button and Escape: browser history drives the in-app stack. */
+  function goBack() {
+    if (suggesting || !historyStack.length) back()
+    else history.back()
+  }
+  function push(next: Page, route: Route = { page: next }) {
+    if (!restoring) history.pushState({ tc: historyStack.length + 1 }, '', withSearch(routePath(route)))
     journey = undefined
     rankError = false
     returnRow = undefined
@@ -536,6 +603,8 @@
   }
   function home() {
     journey = undefined
+    if (!restoring && (historyStack.length || location.pathname !== '/'))
+      history.pushState({ tc: 0 }, '', withSearch('/'))
     historyStack = []
     page = 'home'
     navigation++
@@ -566,7 +635,7 @@
     if (showWelcome) return
     const target = event.target
     if (target instanceof Node && searchBox?.contains(target)) searchKey(event)
-    if (!event.defaultPrevented && !event.isComposing && event.key === 'Escape') back()
+    if (!event.defaultPrevented && !event.isComposing && event.key === 'Escape') goBack()
   }
   function searchKey(event: KeyboardEvent) {
     if (!suggesting || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
@@ -600,12 +669,11 @@
       const latest = await bootstrap()
       if (latest.meta.release === meta.release) throw error
       meta = latest.meta
-      aliases = latest.aliases
       return get(meta)
     }
   }
   async function openTrail(id: string, retry = false, featuredSpecies?: string) {
-    if (!retry) push('trail')
+    if (!retry) push('trail', { page: 'trail', trail: id })
     const token = ++navigation
     loading = true
     failed = false
@@ -618,18 +686,20 @@
         map?.prepareRelief(cached.trail.id, cached.trail.version)
       } else if (offline) throw Error()
       else
-        opened = await current((m) => {
-          const trailId = aliases.trail[id] ?? id
+        opened = await current((m) => withAlias(m, 'trail', id, (trailId) => {
           const data = guide(m, trailId)
           map?.prepareRelief(trailId, m.release)
           return data
-        }).catch((error) => {
+        })).catch((error) => {
           if (cached) return cached
           throw error
         })
       if (token !== navigation) return
       book = opened
       loading = false
+      // Aliased and retired trail ids settle on the id the release uses now.
+      if (opened.trail.id !== id && location.pathname === routePath({ page: 'trail', trail: id }))
+        history.replaceState(history.state, '', withSearch(routePath({ page: 'trail', trail: opened.trail.id })))
       if (!retry) tab = defaultFilter
       if (featuredSpecies) await openSpecies(featuredSpecies, true, false, true)
       else heading()
@@ -643,16 +713,19 @@
         .then(saved)
         .then((items) => (recent = items))
         .catch(() => {})
-    } catch {
+    } catch (error) {
       if (token === navigation) {
-        failed = true
+        failed = error instanceof MissingRecord ? 'missing' : true
         loading = false
         failedAction = () => openTrail(id, true, featuredSpecies)
       }
     }
   }
   async function openSpecies(id: string, context: boolean | 'nearby' = false, retry = false, reveal = false) {
-    if (!retry) push('species')
+    if (!retry)
+      push('species', context && book
+        ? { page: 'species', trail: book.trail.id, species: id, nearby: context === 'nearby' }
+        : { page: 'species', species: id })
     nearbyDetail = context === 'nearby'
     if (!context) {
       book = undefined
@@ -663,16 +736,20 @@
     loading = true
     failed = false
     try {
-      const item = book?.taxa[id] ?? (await current((m) => taxon(m, aliases.species[id] ?? id)))
+      const item = book?.taxa[id] ?? (await current((m) => withAlias(m, 'species', id, async (speciesId) => {
+        const found = await taxon(m, speciesId)
+        if (!found) throw new MissingRecord('species ' + speciesId)
+        return found
+      })))
       if (token !== navigation) return
       animal = item
       revealOnLoad = reveal
       loading = false
       heading()
-    } catch {
+    } catch (error) {
       if (token === navigation) {
         loading = false
-        failed = true
+        failed = error instanceof MissingRecord ? 'missing' : true
         failedAction = () => openSpecies(id, context, true, reveal)
       }
     }
@@ -726,7 +803,7 @@
     removed = undefined
     try {
       if (item.size > 10485760) throw Error('Choose a file up to 10 MiB.')
-      const rows = validate(JSON.parse(await item.text()), aliases)
+      const rows = validate(JSON.parse(await item.text()), aliases = await loadAliases(meta))
       const added = await merge(rows)
       await refreshList()
       const duplicates = rows.length - added
@@ -762,6 +839,7 @@
   bind:innerWidth={width}
   bind:innerHeight={height}
   on:keydown={key}
+  on:popstate={popState}
   on:pointerdown={(event) => {
     const target = event.target
     if (suggesting && target instanceof Node && !searchBox?.contains(target)) dismissSearch()
@@ -794,7 +872,7 @@
       <button class="brand" bind:this={brand} onclick={home}>
         <PawPrint size={29} fill="currentColor" strokeWidth={1.5} />Trailcritters
       </button>
-      <button class="life" onclick={() => (page === 'life' ? back() : push('life'))}>
+      <button class="life" onclick={() => (page === 'life' ? goBack() : push('life'))}>
         <BookOpen size={19} /> Life list{entries.length ? ' · ' + entries.length : ''}
       </button>
     </header>
@@ -859,13 +937,13 @@
         <button class="mobile-brand" bind:this={mobileBrand} onclick={home}>
           <PawPrint size={18} fill="currentColor" />Trailcritters
         </button>
-        <button class="mobile-life" onclick={() => (page === 'life' ? back() : push('life'))}>
+        <button class="mobile-life" onclick={() => (page === 'life' ? goBack() : push('life'))}>
           <BookOpen size={18} /> Life list
         </button>
       </div>
       <main id="field-guide" tabindex="-1" bind:this={scroll} inert={mobile && snap === 0}>
         {#if page !== 'home'}<nav>
-            <button onclick={back}><ArrowLeft size={18} /> Back</button>
+            <button onclick={goBack}><ArrowLeft size={18} /> Back</button>
             <button onclick={home} aria-label="Close field guide"><X size={19} /></button>
           </nav>{/if}
         {#if meta?.localReview}<div class="notice">December wildlife review · Selected trails</div>{/if}
@@ -875,7 +953,15 @@
         {#if offline}<div class="notice">
             <WifiOff size={16} /> Offline {book ? ' · ' + dateLabel(book.cutoff) : ''}
           </div>{/if}
-        {#if failed || (needsCatalog && bootstrapError)}
+        {#if failed === 'missing'}
+          <div class="block">
+            <h1 tabindex="-1">
+              {page === 'species' ? 'This species isn’t' : 'This trail isn’t'} in the current field guide.
+            </h1>
+            <p>The link may be mistyped, or the entry was removed in a newer release.</p>
+            <button class="primary" onclick={home}>Go to the home page</button>
+          </div>
+        {:else if failed || (needsCatalog && bootstrapError)}
           <div class="block">
             <h1 tabindex="-1">
               {offline ? 'Open this trail online to save it here.' : 'Couldn’t load the field guide.'}
@@ -911,10 +997,10 @@
           <AboutPage {meta} />
         {/if}
         <footer>
-            {#if meta}<button onclick={() => (page === 'about' ? back() : push('about'))}>
+            {#if meta}<button onclick={() => (page === 'about' ? goBack() : push('about'))}>
               <Info size={15} /> About the data
             </button>{/if}
-            <button onclick={() => (page === 'privacy' ? back() : push('privacy'))}>Privacy</button>
+            <button onclick={() => (page === 'privacy' ? goBack() : push('privacy'))}>Privacy</button>
             {#if page === 'home'}
               <button onclick={(event) => {
                 welcomeOrigin = event.currentTarget

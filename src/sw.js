@@ -65,9 +65,13 @@ self.addEventListener('fetch',event=>{
     const {release}=await response.clone().json()
     if(typeof release!=='string'||!/^[a-z0-9-]+$/.test(release))throw Error('Invalid release ID')
     const base='/data/'+release+'/'
-    const data=await releaseJSON(cache,base+'meta.json',data=>
+    const pointer=await response.clone().json()
+    // Builds name a slim copy of meta.json without the publication file hashes.
+    const client=typeof pointer.clientMeta==='string'&&pointer.clientMeta.startsWith('/client-meta-v1/'+release+'/')
+    const data=await releaseJSON(cache,client?pointer.clientMeta:base+'meta.json',data=>
      data?.schema===1&&data.release===release&&typeof data.aliases==='string'&&data.aliases.length>0)
-    await releaseJSON(cache,base+data.aliases,data=>data?.trail&&data.species)
+    // Renamed ids are only needed for old links and life lists: keep them for offline use without waiting.
+    event.waitUntil(releaseJSON(cache,base+data.aliases,data=>data?.trail&&data.species).catch(()=>{}))
     await cache.put(event.request,response.clone())
     return response
    }catch{return await cache.match(event.request,{ignoreVary:true})||Response.error()}

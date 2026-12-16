@@ -132,3 +132,45 @@ export function unionBounds(boxes: Box[]): Box {
     Math.max(...boxes.map((x) => x[3])),
   ]
 }
+
+/** What a URL names: a page, plus the trail and species it shows. */
+export type Route = { page: Page; trail?: string; species?: string; nearby?: boolean }
+
+const plainPages: Partial<Record<Page, string>> = { browse: 'trails', life: 'life', about: 'about', privacy: 'privacy' }
+const segment = (value: string) => encodeURIComponent(value)
+
+/** The shareable path for a screen. */
+export function routePath(route: Route): string {
+  if (route.page === 'species' && route.species) {
+    return route.trail
+      ? `/trail/${segment(route.trail)}/${route.nearby ? 'nearby' : 'species'}/${segment(route.species)}`
+      : `/species/${segment(route.species)}`
+  }
+  if (route.page === 'trail' && route.trail) return `/trail/${segment(route.trail)}`
+  const plain = plainPages[route.page]
+  return plain ? '/' + plain : '/'
+}
+
+/** Reads a path back into a route, or undefined when it names nothing the app shows. */
+export function parseRoute(path: string): Route | undefined {
+  let parts: string[]
+  try {
+    parts = path.split('/').filter(Boolean).map(decodeURIComponent)
+  } catch {
+    return undefined
+  }
+  const [first, id, kind, species] = parts
+  if (!parts.length) return { page: 'home' }
+  if (first === 'trail' && id) {
+    if (parts.length === 2) return { page: 'trail', trail: id }
+    if (parts.length === 4 && (kind === 'species' || kind === 'nearby') && species)
+      return { page: 'species', trail: id, species, nearby: kind === 'nearby' }
+    return undefined
+  }
+  if (first === 'species' && id && parts.length === 2) return { page: 'species', species: id }
+  if (parts.length === 1) {
+    const page = (Object.keys(plainPages) as Page[]).find((key) => plainPages[key] === first)
+    if (page) return { page }
+  }
+  return undefined
+}

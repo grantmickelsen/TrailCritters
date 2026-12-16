@@ -1,0 +1,86 @@
+// Lookups the build writes beside a release (tools/release-index.ts): manifest
+// entries bucketed by id, and one compact search index searched in the browser.
+import { searchBucket } from './search-bucket'
+import { distance, fold, type Box, type Hit, type Point } from './model'
+
+export const manifestBuckets = 16
+export const manifestBucket = (id: string) => searchBucket(id) % manifestBuckets
+
+/** [id, name, area index, lon, lat, length in meters, species with records, extra search terms] */
+export type CompactTrail = [string, string, number, number, number, number, number, string[]]
+/** [id, name, group, thumbnail, 1° areas with records, extra search terms] */
+export type CompactSpecies = [string, string, string, string, Box[], string[]]
+export type CompactSearch = { areas: string[]; trails: CompactTrail[]; species: CompactSpecies[] }
+
+/** A search entry with its folded terms ready to match. */
+export type Entry = { hit: Hit; terms: string[] }
+
+export function searchEntries(index: CompactSearch): Entry[] {
+  const trails = index.trails.map(([id, name, area, lon, lat, length_m, records, extra]): Entry => {
+    const hit: Hit = {
+      id, name, kind: 'trail', area: index.areas[area] ?? '', anchor: [lon, lat], rich: false, count: records,
+      group: '', areas: [], terms: [], length_m, records,
+    }
+    return { hit, terms: [fold(name), ...extra] }
+  })
+  const species = index.species.map(([id, name, group, thumbnail, areas, extra]): Entry => {
+    const hit: Hit = {
+      id, name, kind: 'species', area: '', anchor: [0, 0], rich: false, count: 0, group, areas, terms: [],
+      ...(thumbnail ? { thumbnail } : {}),
+    }
+    return { hit, terms: [fold(name), ...extra] }
+  })
+  return [...trails, ...species]
+}
+
+/** 0 for an exact name, 1 for a name or word that starts with the query, 2 for a match inside a word. */
+export function matchTier(terms: string[], q: string) {
+  let tier = 3
+  for (const term of terms) {
+    if (term === q) return 0
+    if (term.startsWith(q) || term.includes(' ' + q)) tier = 1
+    else if (tier > 2 && term.includes(q)) tier = 2
+  }
+  return tier
+}
+
+/** Below a quarter mile, or with no wildlife records, a trail is a weaker result than a real hike with records. */
+export const stubMeters = 400
+export function trailQuality(hit: Pick<Hit, 'length_m' | 'records'>) {
+  return (hit.length_m !== undefined && hit.length_m < stubMeters ? 1 : 0) + (hit.records === 0 ? 1 : 0)
+}
+
+const covers = (outer: Box, inner: Box) =>
+  outer[0] <= inner[0] && outer[1] <= inner[1] && outer[2] >= inner[2] && outer[3] >= inner[3]
+const touches = (a: Box, b: Box) => a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
+
+/** 0 when a 1° area with records lies inside the map view, 1 when one overlaps it, 2 otherwise. */
+export function speciesNearView(hit: Pick<Hit, 'areas'>, view: Box) {
+  if (hit.areas.some((area) => covers(view, area))) return 0
+  return hit.areas.some((area) => touches(view, area)) ? 1 : 2
+}
+
+/**
+ * The best trail and species matches for a folded query: trails by match,
+ * then real hikes before stubs, then distance from the map center; species by
+ * match, then whether they are reported in view.
+ */
+export function rankSearch(entries: Entry[], q: string, view: Box, origin: Point, limit = 5) {
+  type Match = { hit: Hit; key: number[] }
+  const trails: Match[] = [], species: Match[] = []
+  for (const { hit, terms } of entries) {
+    const tier = matchTier(terms, q)
+    if (tier === 3) continue
+    if (hit.kind === 'species') species.push({ hit, key: [tier, speciesNearView(hit, view)] })
+    else trails.push({ hit, key: [tier, trailQuality(hit), distance(origin, [[hit.anchor]])] })
+  }
+  const order = (a: Match, b: Match) => {
+    for (let i = 0; i < a.key.length; i++) if (a.key[i] !== b.key[i]) return a.key[i] - b.key[i]
+    return a.hit.name.localeCompare(b.hit.name) || a.hit.id.localeCompare(b.hit.id)
+  }
+  const top = (matches: Match[]) => {
+    const seen = new Set<string>()
+    return matches.sort(order).filter(({ hit }) => !seen.has(hit.id) && !!seen.add(hit.id)).slice(0, limit).map((m) => m.hit)
+  }
+  return [...top(trails), ...top(species)]
+}

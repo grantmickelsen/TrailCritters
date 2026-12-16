@@ -1,3 +1,5 @@
+import { rangedUrl } from './byte-range'
+
 const maxPackBytes = 8 * 1024 ** 2
 const known = new Map<string, ArrayBuffer | null>()
 const pending = new Map<string, Promise<ArrayBuffer | null>>()
@@ -13,8 +15,21 @@ function slice(data: ArrayBuffer, offset: number, length: number) {
   return data.slice(offset, offset + length)
 }
 
+// Set once the /r/ byte-range path fails, so later packs go straight to the plain path.
+let rangeless = false
+
 async function request(url: string, offset: number, length: number) {
-  const response = await fetch(url, { headers: { Range: `bytes=${offset}-${offset + length - 1}` } })
+  const headers = { Range: `bytes=${offset}-${offset + length - 1}` }
+  const ranged = rangeless ? undefined : rangedUrl(url)
+  if (ranged) {
+    const response = await fetch(ranged, { headers }).catch(() => undefined)
+    if (response?.status === 206) {
+      const data = await response.arrayBuffer()
+      if (data.byteLength === length) return { bytes: data, whole: null }
+    } else void response?.body?.cancel()
+    rangeless = true
+  }
+  const response = await fetch(url, { headers })
   if (!response.ok) throw Error('Posting download failed')
   if (Number(response.headers.get('Content-Length')) > maxPackBytes) {
     void response.body?.cancel()

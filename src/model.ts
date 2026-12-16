@@ -104,7 +104,16 @@ export type Guide = {
   nearbyFailed?: boolean
 }
 export type Posting = Line & Pair
-export type Hit = Basic & { kind: 'species' | 'trail'; terms: string[]; group: string; areas: Box[]; thumbnail?: string }
+export type Hit = Basic & {
+  kind: 'species' | 'trail'
+  terms: string[]
+  group: string
+  areas: Box[]
+  thumbnail?: string
+  /** Trail length and the number of species with records, from the compact search index. */
+  length_m?: number
+  records?: number
+}
 export type Aliases = {
   trail: Record<string, string>
   species: Record<string, string>
@@ -121,7 +130,13 @@ export type Meta = {
   aliases: string
   tiles: { path: string; min: number; max: number; bounds: Box }[]
   manifest: string
-  searchLookup?: string
+  /** The manifest's lookups bucketed by id (src/release-index.ts), and which lookups it has. */
+  manifestParts?: string
+  manifestKinds?: string[]
+  /** One compact index of trail and species names, searched in the browser. */
+  searchIndex?: string
+  /** meta.json without the publication file hashes. */
+  clientMeta?: string
   /** Buckets of species names corrected after the release was built; see src/species-names.ts. */
   speciesNames?: string
   trailGuides?: string

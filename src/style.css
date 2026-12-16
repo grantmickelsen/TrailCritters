@@ -808,6 +808,22 @@ svg.outline {
 .map-error {
   margin: 80px;
 }
+.map-status {
+  position: absolute;
+  z-index: 3;
+  top: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 7px 14px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: var(--paper);
+  box-shadow: 0 2px 4px #342b1833;
+  font-size: 13px;
+  font-weight: 750;
+  pointer-events: none;
+}
 .map-tools {
   position: absolute;
   right: 22px;

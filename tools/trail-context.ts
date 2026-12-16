@@ -1,3 +1,4 @@
+import { hikeName } from './featured-sightings'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
@@ -85,7 +86,7 @@ export function featuredTrails(candidates: FeaturedCandidate[], data: TrailConte
   const eligible = candidates.filter((t) => {
     const context = data.trails[t.id]
     const flags = contextFlags(context?.x ?? [])
-    return context?.a !== undefined && t.rich && t.length_m >= mile && t.length_m <= 12 * mile
+    return context?.a !== undefined && hikeName(t.name) && t.rich && t.length_m >= mile && t.length_m <= 12 * mile
       && [...'ptw'].every((flag) => flags.includes(flag))
   })
   eligible.sort((a, b) => b.visits - a.visits || b.species - a.species || a.id.localeCompare(b.id))

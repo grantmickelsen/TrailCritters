@@ -3,6 +3,7 @@ import argparse
 import gzip
 import json
 from pathlib import Path
+import re
 import sys
 from urllib.parse import urljoin
 
@@ -11,6 +12,12 @@ import requests
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from pipeline.build import MAX_SITE_FILES, validate
 from pipeline.thumbnails import PHOTO_NAME
+
+# Match tools/release-index.ts and src/release-index.ts.
+MANIFEST_BUCKETS=16
+CLIENT_META=re.compile(r"/client-meta-v1/[a-z0-9-]+/[0-9a-f]{12}/meta\.json")
+MANIFEST_PARTS=re.compile(r"/manifest-v1/[a-z0-9-]+/[0-9a-f]{12}")
+SEARCH_INDEX=re.compile(r"/search-v2/[a-z0-9-]+/[0-9a-f]{12}/index\.json")
 
 
 def search_bucket(term):
@@ -68,26 +75,44 @@ def check(root,preview=None):
                 fixes[sid]=fix
         if not fixes:
             raise ValueError("Species name corrections are empty")
-        copies={p.name for p in name_dir.iterdir()} - {f"{i}.json" for i in range(64)}
-        if not copies <= {entry["path"] for entry in manifest["search"]}:
+        if {p.name for p in name_dir.iterdir()} != {f"{i}.json" for i in range(64)}:
             raise ValueError("Unexpected file among species name corrections")
-        listed={item["id"]: item["name"] for name in copies
-                for item in json.loads((name_dir/name).read_bytes()) if item["kind"] == "species"}
-        if any(listed.get(sid) != fix["name"] for sid,fix in fixes.items()):
-            raise ValueError("Search does not carry every corrected species name")
-    lookup=pointer.get("searchLookup")
-    if lookup:
-        if lookup != "/search-v1/" + release:
-            raise ValueError("Invalid search index location")
-        parts=root/"search-v1"/release
-        if {p.name for p in parts.iterdir()} != {f"{i}.json" for i in range(64)}:
-            raise ValueError("Incomplete search index")
-        referenced={path for i in range(64) for paths in json.loads((parts/f"{i}.json").read_bytes()).values()
-                    for path in paths}
-        if not all((root/path.lstrip("/") if path.startswith("/") else folder/path).is_file() for path in referenced):
-            raise ValueError("Search index names a missing file")
-        if fixes and not any(path.startswith(names + "/") for path in referenced):
-            raise ValueError("Search index ignores the corrected species names")
+    # Small lookups beside the release (tools/release-index.ts), all content-addressed.
+    client_meta=pointer.get("clientMeta")
+    if not client_meta or not CLIENT_META.fullmatch(client_meta) or not client_meta.startswith(f"/client-meta-v1/{release}/"):
+        raise ValueError("Missing or misplaced client metadata")
+    if json.loads((root/client_meta.lstrip("/")).read_bytes()) != {k: v for k,v in meta.items() if k != "hashes"}:
+        raise ValueError("Client metadata does not match the release")
+    parts_dir=pointer.get("manifestParts")
+    kinds=pointer.get("manifestKinds")
+    expected_kinds=sorted(k for k,v in manifest.items() if k != "search" and isinstance(v, dict))
+    if (not parts_dir or not MANIFEST_PARTS.fullmatch(parts_dir) or not parts_dir.startswith(f"/manifest-v1/{release}/")
+            or kinds != expected_kinds):
+        raise ValueError("Missing or misplaced manifest parts")
+    parts=root/parts_dir.lstrip("/")
+    if {p.name for p in parts.iterdir()} != {f"{kind}-{i}.json" for kind in kinds for i in range(MANIFEST_BUCKETS)}:
+        raise ValueError("Incomplete manifest parts")
+    for kind in kinds:
+        merged={}
+        for i in range(MANIFEST_BUCKETS):
+            bucket=json.loads((parts/f"{kind}-{i}.json").read_bytes())
+            if any(search_bucket(key) % MANIFEST_BUCKETS != i for key in bucket):
+                raise ValueError(f"Manifest {kind} entry in the wrong bucket")
+            merged.update(bucket)
+        if merged != manifest[kind]:
+            raise ValueError(f"Manifest parts for {kind} do not match the release")
+    search_path=pointer.get("searchIndex")
+    if not search_path or not SEARCH_INDEX.fullmatch(search_path) or not search_path.startswith(f"/search-v2/{release}/"):
+        raise ValueError("Missing or misplaced search index")
+    search=json.loads((root/search_path.lstrip("/")).read_bytes())
+    if (len(search["trails"]) < len(manifest["trail"]) // 2
+            or any(row[0] not in manifest["trail"] or not 0 <= row[2] < len(search["areas"]) for row in search["trails"])):
+        raise ValueError("Search index trails do not match the release")
+    species_names={row[0]: row[1] for row in search["species"]}
+    if species_names.keys() != manifest["species"].keys():
+        raise ValueError("Search index species do not match the release")
+    if any(species_names[sid] != fix["name"] for sid,fix in fixes.items() if sid in species_names):
+        raise ValueError("Search does not carry every corrected species name")
     guides=pointer.get("trailGuides")
     if guides:
         if guides != "/trail-guides-v1/" + release:
@@ -150,8 +175,9 @@ def check(root,preview=None):
     for asset in place_assets:
         if get("/"+asset.relative_to(root).as_posix()).content != asset.read_bytes():
             raise ValueError("Preview place search index mismatch")
-    if lookup and get(lookup+"/0.json").content!=(parts/"0.json").read_bytes():
-        raise ValueError("Preview search index mismatch")
+    for path in (client_meta, search_path, parts_dir + "/species-0.json"):
+        if get(path).content != (root/path.lstrip("/")).read_bytes():
+            raise ValueError("Preview release lookup mismatch: " + path)
     if fragments and get(fragments+"/0.json").content!=(fragment_dir/"0.json").read_bytes():
         raise ValueError("Preview trail fragment index mismatch")
     if guides:
@@ -176,21 +202,19 @@ def check(root,preview=None):
         with (folder/path).open("rb") as stream:
             stream.seek(offset)
             expected = stream.read(length)
-        result = get(f"/data/{release}/{path}", {"Range": f"bytes={offset}-{offset + length - 1}"})
-        actual = result.content if result.status_code == 206 else result.content[offset:offset + length]
-        if actual != expected:
+        # Pages sends static files whole; the /r/ function (functions/r) must answer with the range.
+        result = get(f"/r/data/{release}/{path}", {"Range": f"bytes={offset}-{offset + length - 1}"})
+        if result.status_code != 206 or result.content != expected:
             raise ValueError("Preview posting byte range failed")
     for tile in meta["tiles"]:
         path=folder/tile["path"]
         if path.stat().st_size>4*1024**2:
             raise ValueError("Oversize trail archive")
-        response=get("/data/"+release+"/"+tile["path"],{"Range":"bytes=0-126"})
-        expected=path.read_bytes()
-        if response.status_code==206 and response.content==expected[:127]:
-            continue
-        if response.status_code!=200 or response.content!=expected:
+        response=get("/r/data/"+release+"/"+tile["path"],{"Range":"bytes=0-126"})
+        with path.open("rb") as stream:
+            expected=stream.read(127)
+        if response.status_code!=206 or response.content!=expected:
             raise ValueError("Archive byte range failed")
-        print("Server uses bounded full-archive fallback",path.name)
 
 
 if __name__=="__main__":

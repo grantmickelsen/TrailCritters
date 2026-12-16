@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { gzipSync } from 'node:zlib'
 import { createHash } from 'node:crypto'
-import { writeSearchIndex } from './tools/search-index'
+import { clientMetaFile, writeClientMeta, writeManifestParts, writeSearchIndex } from './tools/release-index'
 import { buildPlaceIndex, placeKeys, zipCenters } from './tools/place-index'
 import { placeSearchPath, zipCentersAsset } from './src/place-search'
 import { writeTrailGuides } from './tools/trail-guides'
@@ -22,12 +22,23 @@ const catalogs = ['current.json', 'baseline.json']
 const placeAssets = new Map([['places', placeKeys], [zipCentersAsset, zipCenters]])
 if (process.env.TRAILCRITTERS_OVERTURE_PREVIEW === '1') catalogs.push('overture.json')
 
+// In production a Pages Function serves /r/ byte ranges (src/byte-range.ts).
+// Vite's static server honors Range itself, so locally /r/ just drops its prefix.
+function servePlainRanges(request: { url?: string }, _response: unknown, next: () => void) {
+  if (request.url?.startsWith('/r/data/')) request.url = request.url.slice(2)
+  next()
+}
+
 export default defineConfig({
   plugins: [
     svelte(),
     {
       name: 'offline-shell',
+      configurePreviewServer(server) {
+        server.middlewares.use(servePlainRanges)
+      },
       configureServer(server) {
+        server.middlewares.use(servePlainRanges)
         const indexes = new Map<string, Buffer>()
         // Serve Overture context in development the way the build writes it.
         const contexts = new Map<string, string | undefined>()
@@ -75,10 +86,12 @@ export default defineConfig({
           response.end(index)
         })
       },
-      transformIndexHtml(html) {
+      transformIndexHtml(html, context) {
         const pointer = JSON.parse(readFileSync(join(dataDir, 'current.json'), 'utf8'))
         const base = '/data/' + pointer.release + '/'
-        const tags = ['/data/current.json', base + 'meta.json', base + 'aliases.json'].map((href) => ({
+        // Builds preload the slim client copy of meta.json that bootstrap reads.
+        const meta = context.server ? base + 'meta.json' : clientMetaFile(pointer.release, dataDir).path
+        const tags = ['/data/current.json', meta].map((href) => ({
           tag: 'link',
           attrs: { rel: 'preload', href, as: 'fetch', crossorigin: 'anonymous' },
         }))
@@ -108,16 +121,22 @@ export default defineConfig({
           const fixes = loadNameFixes(release)
           const speciesNames = writeNameFixes(release, fixes, target)
           console.log('Species name corrections', fixes.size)
-          const searchLookup = writeSearchIndex(release, dataDir, target, fixes)
+          const clientMeta = writeClientMeta(release, dataDir, target)
+          const { manifestParts, manifestKinds } = writeManifestParts(release, dataDir, target)
           const count = () =>
             readdirSync(target, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).length
           const context = readContext(release)
           // Leave space for the pointer and service worker, the place index and
           // fragment buckets written below, and the Overture area files.
-          const reserved = 3 + 64 + (context ? contextBuckets + 1 : 0)
+          const reserved = 4 + 64 + (context ? contextBuckets + 1 : 0)
           const candidates: FeaturedCandidate[] = []
+          const trailStats = new Map<string, { length_m: number; rows: unknown[] }>()
           const { fragments, ...guides } = writeTrailGuides(release, dataDir, target, 18000 - count() - reserved,
-            contextFacilities(context), (trail) => candidates.push(featuredCandidate(trail)), fixes)
+            contextFacilities(context), (trail) => {
+              candidates.push(featuredCandidate(trail))
+              trailStats.set(trail.id, { length_m: trail.length_m, rows: trail.rows })
+            }, fixes)
+          const searchIndex = writeSearchIndex(release, dataDir, target, trailStats as never, fragments, fixes)
           if (guides.featuredSightings.length) {
             console.log('Featured sightings', guides.featuredSightings.length + ':',
               guides.featuredSightings.slice(0, 3).map((f) => f.speciesName + ' on ' + f.trailName).join(', '))
@@ -131,7 +150,8 @@ export default defineConfig({
           if (context && !guides.trailGuides && !detail) console.log('No room for Overture facility detail')
           const trailContext = writeTrailContext(context, target, detail)
           writeFileSync(join(target, 'data', name),
-            JSON.stringify({ ...JSON.parse(contents), searchLookup, speciesNames, ...guides, trailFragments, trailContext, featured }))
+            JSON.stringify({ ...JSON.parse(contents), clientMeta, manifestParts, manifestKinds, searchIndex, speciesNames,
+              ...guides, trailFragments, trailContext, featured }))
         }
         const assets = Object.keys(bundle).filter((p) => p.startsWith('assets/')).map((p) => '/' + p)
         const art = ['valley', 'guide', 'parks', 'day', 'night', 'day-overview', 'night-overview']

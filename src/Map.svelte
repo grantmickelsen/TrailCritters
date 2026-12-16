@@ -15,6 +15,7 @@
   import { state, overlaps, sharedRouteColor } from './model'
   import type { Box, Point, Meta, Line, ReportSection, Trail, Reading } from './model'
   import { root } from './data'
+  import { rangedUrl } from './byte-range'
   import { reportAnchor, reportColor } from './report-sections'
   import { readTerrain } from './terrain-data'
   import { secondaryLayers } from './features'
@@ -261,6 +262,14 @@
   }
   const boundLayers = new Set<string>()
   let lastClick: MouseEvent | undefined
+  // True while trail tiles for the view are still downloading, so an empty map
+  // reads as loading rather than as a place with no trails.
+  let trailsLoading = false
+  function checkTrails() {
+    if (!map || !meta) return
+    const loaded = map
+    trailsLoading = meta.tiles.some((_, i) => !!loaded.getSource('trails' + i) && !loaded.isSourceLoaded('trails' + i))
+  }
   function addTrails() {
     if (!map || !meta) return false
     let added = false
@@ -275,16 +284,25 @@
         continue
       const url = new URL(root(meta) + tile.path, location.href).href
       added = true
+      // Read just the tiles in view through the /r/ byte-range path; a host
+      // without it gets the archive once, whole.
+      let ranged = rangedUrl(url)
       let whole: ArrayBuffer | undefined
       protocol.add(
         new PMTiles({
           getKey: () => url,
           async getBytes(offset, length, signal) {
-            if (!whole) {
-              const r = await fetch(url, {
-                signal,
-                headers: { Range: 'bytes=' + offset + '-' + (offset + length - 1) },
+            const headers = { Range: 'bytes=' + offset + '-' + (offset + length - 1) }
+            if (!whole && ranged) {
+              const r = await fetch(ranged, { signal, headers }).catch((error) => {
+                if (signal?.aborted) throw error
               })
+              if (r?.status === 206) return { data: await r.arrayBuffer() }
+              void r?.body?.cancel()
+              ranged = undefined
+            }
+            if (!whole) {
+              const r = await fetch(url, { signal, headers })
               if (!r.ok) throw Error('Archive unavailable')
               if (r.status === 206) return { data: await r.arrayBuffer() }
               whole = await r.arrayBuffer()
@@ -600,6 +618,8 @@
           moved()
         })
         map.once('style.load', load)
+        map.on('sourcedata', checkTrails)
+        map.on('idle', () => (trailsLoading = false))
         map.on('render', () => {
           if (
             map &&
@@ -732,6 +752,7 @@
     <div class="north" aria-hidden="true">
       <strong>N</strong><Compass size={46} strokeWidth={1.2} />
     </div>
+    {#if trailsLoading && painted}<p class="map-status" role="status">Loading trails…</p>{/if}
   {/if}
   {#if selected}
     <button

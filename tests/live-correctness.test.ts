@@ -60,7 +60,7 @@ test('section counts sit beside the whole-trail count with the same unit', () =>
   const trail = { rows: [{ species_id: '8080937', k: 26 }] } as never
   const shared = sectionTotals(trail, { id: '8080937' }, [{ visits: 59 }])
   expect(shared).toEqual({ visits: 26, sections: 1, exceeded: true })
-  expect(sectionCountNote(shared)).toMatch(/whole-trail count includes iNaturalist and eBird.*within 100 m.*can exceed the whole trail/)
+  expect(sectionCountNote(shared)).toMatch(/whole-trail count includes iNaturalist reports.*within 100 m.*can exceed the whole trail/)
   const split = sectionTotals(trail, { id: '8080937' }, [{ visits: 20 }, { visits: 15 }])
   expect(sectionCountNote(split)).toMatch(/need not add up/)
   expect(sectionCountNote(split)).not.toMatch(/exceed/)
@@ -83,11 +83,9 @@ test('search lists a trail once when its USGS pieces match too', async () => {
     terms: ['mist trail'] }))
   const root = '/data/fragment-test/'
   const base = 'https://trailcritters.test' + root
-  const lookup = '/search-v1/fragment-test'
   const fragments = '/trail-fragments-v1/fragment-test'
   const assets = new Map<string, unknown>([
-    [lookup + '/' + searchBucket('mist') + '.json', { mist: ['search-0.json'] }],
-    [lookup + '/' + searchBucket('rail') + '.json', { rail: ['search-0.json'] }],
+    [root + 'index.json', { search: [{ path: 'search-0.json', grams: [] }] }],
     [base + 'search-0.json', hits],
   ])
   for (const id of ['osm-r-1', 'usgs-{a}', 'usgs-{b}']) {
@@ -110,7 +108,7 @@ test('search lists a trail once when its USGS pieces match too', async () => {
   async function search(trailFragments?: string) {
     await worker.onmessage(new MessageEvent('message', { data: {
       token: 1, view: [-1, -1, 1, 1], query: 'Mist Trail',
-      meta: { release: 'fragment-test', manifest: 'index.json', searchLookup: lookup, trailFragments },
+      meta: { release: 'fragment-test', manifest: 'index.json', trailFragments },
     } }))
     return worker.postMessage.mock.lastCall?.[0].result.hits.map((hit) => hit.id)
   }

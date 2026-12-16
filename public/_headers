@@ -19,3 +19,36 @@
 
 /sw.js
   Cache-Control: no-cache
+
+# Release files are addressed by release id and never change; the new lookups
+# are also content-addressed. The pointer, /data/current.json, stays no-cache.
+/data/:release/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/terrain/:release/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/client-meta-v1/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/manifest-v1/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/search-v2/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Built from a release by the app build, so a rebuild can change them in place.
+/trail-guides-v1/*
+  Cache-Control: public, max-age=3600
+
+/trail-context-v1/*
+  Cache-Control: public, max-age=3600
+
+/trail-fragments-v1/*
+  Cache-Control: public, max-age=3600
+
+/species-names-v1/*
+  Cache-Control: public, max-age=3600
+
+/place-trails-v1/*
+  Cache-Control: public, max-age=3600

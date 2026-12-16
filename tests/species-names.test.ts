@@ -3,10 +3,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { Meta } from '../src/model'
-import { searchBucket } from '../src/search-bucket'
+import { rankSearch, searchEntries } from '../src/release-index'
 import { withName, type NameFix } from '../src/species-names'
 import { taxon } from '../src/data'
-import { writeSearchIndex } from '../tools/search-index'
+import { writeSearchIndex } from '../tools/release-index'
 import { loadNameFixes, writeNameFixes } from '../tools/species-names'
 
 const elk: NameFix = { name: 'Elk', scientific: 'Cervus canadensis', aliases: ['Red Deer', 'Cervus elaphus', 'Tule Elk'] }
@@ -50,15 +50,19 @@ test('search finds a corrected species by new and old names without touching rel
   const original = JSON.stringify([{ id: '7', kind: 'species', name: 'Red Deer', terms: ['cervus elaphus', 'red deer'] }])
   writeFileSync(join(source, 'search-3.json'), original)
 
-  expect(writeSearchIndex('r1', data, output, new Map([['7', elk]]))).toBe('/search-v1/r1')
+  const trails = new Map([['t1', { length_m: 3200, rows: [] }]])
+  writeFileSync(join(source, 'search-4.json'), JSON.stringify([
+    { id: 't1', kind: 'trail', name: 'Elk Trail', area: 'Elk Park', anchor: [-122.123456, 38.5], terms: ['elk trail'] },
+  ]))
+  const path = writeSearchIndex('r1', data, output, trails, {}, new Map([['7', elk]]))
+  expect(path).toMatch(/^\/search-v2\/r1\/[0-9a-f]{12}\/index\.json$/)
   expect(readFileSync(join(source, 'search-3.json'), 'utf8')).toBe(original)
-  const [item] = JSON.parse(readFileSync(join(output, 'species-names-v1/r1/search-3.json'), 'utf8'))
-  expect(item.name).toBe('Elk')
-  expect(item.terms).toEqual(['cervus canadensis', 'cervus elaphus', 'elk', 'red deer', 'tule elk'])
-  const bucket = (gram: string) =>
-    JSON.parse(readFileSync(join(output, 'search-v1/r1', searchBucket(gram) + '.json'), 'utf8'))[gram]
-  expect(bucket('tule')).toEqual(['/species-names-v1/r1/search-3.json'])
-  expect(bucket('red ')).toEqual(['/species-names-v1/r1/search-3.json'])
+  const index = JSON.parse(readFileSync(join(output, path), 'utf8'))
+  expect(index.species).toEqual([['7', 'Elk', '', '', [], ['cervus canadensis', 'cervus elaphus', 'red deer', 'tule elk']]])
+  expect(index.trails).toEqual([['t1', 'Elk Trail', 0, -122.1235, 38.5, 3200, 0, []]])
+  const entries = searchEntries(index)
+  expect(rankSearch(entries, 'tule', [-180, -90, 180, 90], [0, 0]).map((hit) => hit.name)).toEqual(['Elk'])
+  expect(rankSearch(entries, 'red deer', [-180, -90, 180, 90], [0, 0]).map((hit) => hit.name)).toEqual(['Elk'])
 })
 
 test('species pages read from the release show the corrected name', async () => {

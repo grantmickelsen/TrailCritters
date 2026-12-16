@@ -1,10 +1,16 @@
 import { art, type FeaturedSighting, type Point, type ReportArea, type Species, type Trail } from '../src/model'
-import { reportAnchor } from '../src/report-sections'
+import { reportAnchor, stretchLabel } from '../src/report-sections'
 import { displayName, leads } from '../src/species-list'
 
 const mile = 1609.344
 /** Section and segment names ("ADT - Seg 8", "Crosstown Trail - Section 4") are pieces of longer routes, not hikes. */
 const pieceName = /\b(?:seg|segment|section|stage)\b/i
+/**
+ * Names a featured card or list can lead with: not a piece of a longer route,
+ * not a road or a signed route ("Pole Road", "HikANation Historical Route"),
+ * and starting with a letter rather than a route number ("1.38 route").
+ */
+export const hikeName = (name: string) => /^\p{L}/u.test(name) && !pieceName.test(name) && !/\b(?:road|route|rd)\b/i.test(name)
 
 /**
  * Candidates for the home page's featured sighting card: for each day hike
@@ -27,7 +33,7 @@ export function featuredSightings(
   for (const [trailId, areas] of Object.entries(sections)) {
     if (pieces[trailId]) continue
     const t = trail(trailId)
-    if (!t || pieceName.test(t.name) || t.length_m < mile || t.length_m > 12 * mile) continue
+    if (!t || !hikeName(t.name) || t.length_m < mile || t.length_m > 12 * mile) continue
     const totals = new Map<string, { stretches: number; visits: number }>()
     for (const { reports } of areas) {
       for (const [id, [visits]] of Object.entries(reports)) {
@@ -56,7 +62,9 @@ export function featuredSightings(
       anchor: t.anchor,
       wholeVisits: whole.get(speciesId)!,
       months: profile ? profile.factors.map((f) => Math.round(f * 100) / 100) : Array(12).fill(1),
-      sections: stretches.map(({ label, reports }) => ({ label, visits: reports[speciesId][0] })),
+      sections: stretches.map(({ label, lines, reports }) => ({
+        label: stretchLabel(label, t.lines, lines), visits: reports[speciesId][0],
+      })),
       map: miniMap(t.lines, stretches),
     })
   }

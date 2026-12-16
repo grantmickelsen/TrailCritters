@@ -2,6 +2,8 @@ import type { Aliases, Box, Credit, Guide, Meta, Point, Report, ReportArea, Repo
 import { searchBucket } from './search-bucket'
 import type { Facility } from './context'
 import { speciesNamesPath, withName, type NameFix } from './species-names'
+import { manifestBucket } from './release-index'
+import { stretchLabel } from './report-sections'
 export type Manifest = {
   trail: Record<string, string>
   species: Record<string, string>
@@ -30,6 +32,24 @@ export async function json<T>(url: string): Promise<T> {
 }
 export const root = (m: Pick<Meta, 'release'>) => '/data/' + m.release + '/'
 export const manifest = (m: Pick<Meta, 'release' | 'manifest'>) => json<Manifest>(root(m) + m.manifest)
+type Keyed = Exclude<keyof Manifest, 'search'>
+type ManifestSource = Pick<Meta, 'release' | 'manifest' | 'manifestParts' | 'manifestKinds'>
+/** Whether the release has this kind of lookup at all, such as nearby reports. */
+export async function hasManifestKind(m: ManifestSource, kind: Keyed) {
+  return m.manifestParts ? !!m.manifestKinds?.includes(kind) : !!(await manifest(m))[kind]
+}
+/** One manifest entry, read from its small bucket when the build wrote them. */
+export async function manifestEntry<K extends Keyed>(m: ManifestSource, kind: K, id: string)
+  : Promise<NonNullable<Manifest[K]>[string] | undefined> {
+  if (m.manifestParts) {
+    if (!m.manifestKinds?.includes(kind)) return undefined
+    const bucket = await json<Record<string, NonNullable<Manifest[K]>[string]>>(
+      `${m.manifestParts}/${kind}-${manifestBucket(id)}.json`)
+    return Object.hasOwn(bucket, id) ? bucket[id] : undefined
+  }
+  const lookup = (await manifest(m))[kind] as Record<string, NonNullable<Manifest[K]>[string]> | undefined
+  return lookup && Object.hasOwn(lookup, id) ? lookup[id] : undefined
+}
 export function catalogUrl() {
   const catalog = new URLSearchParams(location.search).get('catalog')
   return catalog === 'california' ? '/data/baseline.json'
@@ -38,15 +58,30 @@ export function catalogUrl() {
 export async function bootstrap() {
   const url = catalogUrl()
   memo.delete(url)
-  const { release, searchLookup, speciesNames, trailGuides, trailContext, featuredSightings, featured, trailFragments } = await json<
-    Pick<Meta, 'release' | 'searchLookup' | 'speciesNames' | 'trailGuides' | 'trailContext' | 'featuredSightings' | 'featured' | 'trailFragments'>
-  >(url)
-  const meta = await json<Meta>('/data/' + release + '/meta.json')
+  const pointer = await json<Pick<Meta, 'release' | 'speciesNames' | 'trailGuides' | 'trailContext' | 'featuredSightings'
+    | 'featured' | 'trailFragments' | 'manifestParts' | 'manifestKinds' | 'searchIndex' | 'clientMeta'>>(url)
+  const { release, featured, clientMeta, ...extras } = pointer
+  // The client copy leaves out the publication file hashes, 98% of meta.json.
+  const metaPath = clientMeta?.startsWith('/client-meta-v1/' + release + '/') ? clientMeta : root({ release }) + 'meta.json'
+  const meta = await json<Meta>(metaPath)
   if (meta.schema !== 1 || meta.release !== release) throw Error('Unsupported release')
   const overview = featured && featured.length >= 3 ? featured : meta.overview
-  return {
-    meta: { ...meta, overview, searchLookup, speciesNames, trailGuides, trailContext, featuredSightings, trailFragments },
-    aliases: await json<Aliases>(root(meta) + meta.aliases),
+  return { meta: { ...meta, overview, ...extras } }
+}
+/**
+ * Renamed and retired trail and species ids (4 MB). Only links and life lists
+ * from older releases need them, so nothing waits on them at startup.
+ */
+export const loadAliases = (m: Pick<Meta, 'release' | 'aliases'>) => json<Aliases>(root(m) + m.aliases)
+/** Runs open with the id, and again with its current id if it was renamed since an older release. */
+export async function withAlias<T>(m: Pick<Meta, 'release' | 'aliases'>, kind: 'trail' | 'species', id: string,
+  open: (id: string) => Promise<T>): Promise<T> {
+  try {
+    return await open(id)
+  } catch (error) {
+    const renamed = (await loadAliases(m).catch(() => undefined))?.[kind]
+    if (!renamed || !Object.hasOwn(renamed, id) || renamed[id] === id) throw error
+    return open(renamed[id])
   }
 }
 /**
@@ -62,9 +97,11 @@ export async function parentTrail(m: Pick<Meta, 'release' | 'trailFragments'>, i
     return id
   }
 }
+/** An id the release doesn't have, such as a mistyped or very old shared link: retrying won't help. */
+export class MissingRecord extends Error {}
 async function lookup<T>(meta: Meta, kind: 'species' | 'trail' | 'credits', id: string) {
-  const path = (await manifest(meta))[kind][id]
-  if (!path) throw Error('Missing record')
+  const path = await manifestEntry(meta, kind, id)
+  if (!path) throw new MissingRecord(kind + ' ' + id)
   return (await json<Record<string, T>>(root(meta) + path))[id]
 }
 export async function taxon(m: Meta, id: string) {
@@ -84,7 +121,8 @@ export async function sectionReports(m: Meta, guide: Guide, species: string): Pr
   const path = guide.sectionPath
   if (!path || !/^sections-\d+\.json$/.test(path)) return []
   const areas = (await json<Record<string, ReportArea[]>>(root(m) + path))[guide.trail.id] ?? []
-  return reportsForSpecies(areas, species)
+  return reportsForSpecies(areas.map((area) => ({ ...area, label: stretchLabel(area.label, guide.trail.lines, area.lines) })),
+    species)
 }
 export function reportsForSpecies(areas: ReportArea[], species: string): ReportSection[] {
   return areas.flatMap(({ label, lines, reports }) => {
@@ -161,23 +199,23 @@ export async function guide(m: Meta, id: string): Promise<Guide> {
       // Keep the original shards readable if a cached build's bundles are missing.
     }
   }
-  const index = await manifest(m)
   const trail = await lookup<Trail>(m, 'trail', id)
   const area = nearbyArea(trail.anchor)
-  const nearbyPath = index.nearby?.[area]
+  const [nearbyPath, hasNearby, creditPath, sectionPath] = await Promise.all([manifestEntry(m, 'nearby', area),
+    hasManifestKind(m, 'nearby'), manifestEntry(m, 'credits', id), manifestEntry(m, 'sections', id)])
   const local = new Set(trail.rows.map((row) => row.species_id))
   const [items, credits, nearbyData] = await Promise.all([
     Promise.all([...local].map((sid) => taxon(m, sid))),
-    index.credits[id] ? lookup<Credit[]>(m, 'credits', id) : [],
+    creditPath ? lookup<Credit[]>(m, 'credits', id) : [],
     nearbyPath ? json<Record<string, Report[]>>(root(m) + nearbyPath).then(async (shard) => {
       const rows = shard[area]
       const taxa = await Promise.all(rows.filter((row) => !local.has(row.species_id))
         .map((row) => taxon(m, row.species_id)))
       if (taxa.some((item) => !item)) throw Error('Missing nearby species')
       return { rows, taxa }
-    }).catch(() => undefined) : { rows: index.nearby ? [] : undefined, taxa: [] },
+    }).catch(() => undefined) : { rows: hasNearby ? [] : undefined, taxa: [] },
   ])
   return { trail, taxa: Object.fromEntries([...items, ...(nearbyData?.taxa ?? [])].map((s) => [s.id, s])),
-    credits, cutoff: m.cutoff, sectionPath: index.sections?.[id],
+    credits, cutoff: m.cutoff, sectionPath,
     nearby: nearbyData?.rows, nearbyFailed: !nearbyData }
 }
