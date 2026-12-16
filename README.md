@@ -32,6 +32,7 @@ Overture is the hike-planning layer around each trail, from release `2026-11-18.
 
 ## Cuts and trade-offs
 
+- **Fewer, real trails.** The catalog lists 21,540 trails, down from 53,600 in the first statewide release. Roads, sidewalks, placeholder names and stubs are dropped, and pieces of one trail are joined. [Curation rules](DEVELOPMENT.md#which-entries-count-as-trails).
 - **Mapped is not the same as present.** A missing toilet icon is not a promise that there is no toilet.
 - **Links appear only after review.** Overture places propose an official website for each area, but a link ships only after a person has reviewed it.
 - **The whole-trail guide comes first.** Section-level reports qualify on 476 of 21,540 trails. Counts are reporting visits, which reflect effort, not abundance.
