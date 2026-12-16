@@ -1,45 +1,52 @@
 # TrailCritters
 
-**[trailcritters.pages.dev](https://trailcritters.pages.dev/)** · California trails · no account needed
+A wildlife and trail guide for California hikers: live conditions, reported animal sightings and trailhead details, all on an interactive 3D model of each trail.
 
-A wildlife field guide for California hikers: pick a trail and see what people have reported along it, where on the trail, and what is waiting at the trailhead.
+**Live:** [trailcritters.pages.dev](https://trailcritters.pages.dev/), no account needed. Try [Edgewood Trail](https://trailcritters.pages.dev/trail/osm-w-235394508), or search for a bobcat, a park or a ZIP code.
+
+![Edgewood Trail: the guide on the left, a 3D model of the trail with its parking lots and toilet on the right](docs/images/trail-3d.jpg)
 
 ## Why I built it
 
-A park checklist tells me what lives in Yosemite. I wanted to know where to look on the hike I was actually taking, and whether I could park, find a toilet and fill a bottle before I set off. So the guide works at the level of a single trail, and for some trails, a single stretch of it. The [research memo](docs/research.md) explains the choices behind the counts.
+Data has never been more abundant, and map data is a good example: it's everything we can connect to a physical place. To me the product is in what you filter out and what you amplify.
 
-## Try it in two minutes
+I've used AllTrails, iNaturalist and the rest, and I was always let down by how little they connect. One app is about trails, the way we move through the outdoors. The other is about the animals we share it with. TrailCritters puts the two together. You can search and browse trails by what's been seen on them, see where along a hike an animal tends to show up and in which months, and check the trailhead before you drive there. The 3D view adds live weather, foliage drawn from vegetation data, and sun and wind that match the actual time and forecast.
 
-1. Open [trailcritters.pages.dev](https://trailcritters.pages.dev/) and choose **Skip** on the welcome guide.
-2. Under **Featured trails**, choose **Edgewood Trail**. Every page has its own link, so you can share it: [/trail/osm-w-235394508](https://trailcritters.pages.dev/trail/osm-w-235394508).
-3. Under the trail name, **Edgewood Park and Nature Preserve** comes from Overture. The **East end** lists mapped parking, toilets, and water. The **West end** has no amenities in the map data. **Before you go** opens San Mateo County’s park page.
-4. On the 3D terrain, the round badges mark parking lots and toilets. Hover to see a lot's estimated spaces and surface. Drag to rotate. **Map** switches to the 2D map.
-5. In the **Field guide**, choose **Mammals**, then a species, to see its seasonal records, and **Spotted it!** to add it to your life list. The browser's Back button returns to the trail.
-6. Search for **Bobcat** and the animal comes first. Search **Lands End** and the 3.9-mile hike through that park comes first, though its name doesn't say Lands End, ahead of the short spurs that do. **Tuolumne Meadows** or a ZIP code lists trails nearby.
-7. On the home page, the sighting card shows where on one hike an animal is reported, by mile along the trail. **See where** opens those stretches on the trail.
+<p>
+  <img src="docs/images/search-area.jpg" width="66%" alt="Search this area: Yosemite Valley trails ranked by species reported">
+  <img src="docs/images/phone-home.jpg" width="31%" alt="Phone home screen with a featured sighting card">
+</p>
 
-## How it uses Overture
+## Trade-offs
 
-Overture is the hike-planning layer around each trail, from release `2026-11-18.0`:
+**One trail at a time, and fewer trails.** Park checklists already exist. I wanted the answer for the hike you're actually taking, so everything hangs off a single trail, and on 476 trails off a single stretch of it. The cost is that per-trail data is thin, so I cut the catalog hard rather than pad it. The first statewide build had 53,600 "trails". After dropping roads, sidewalks, placeholder names and short stubs, and joining pieces of the same trail, 21,540 are left. Some real trails went with them, but search and the map stopped returning junk. The numbers are reporting visits (people who reported a species there), which says more about how busy a trail is than how many animals live on it.
 
-- **Where the trail is.** Base land use names the protected area for 16,193 of 21,540 trails. The app shows the area's current name and keeps its other names, so John Wayne National Forest is still recognizable to anyone who knows it as San Bernardino National Forest.
-- **What is at the trailhead.** Base infrastructure and road surfaces map parking, toilets, or drinking water near trail ends. The guide lists facilities by end. The 3D terrain draws lots with estimated spaces and surfaces, plus outhouses, information boards, and water posts.
-- **Which trails to feature.** Featured trails are 1–12 mile day hikes with parking, a toilet, and water mapped near the same end, one per area, ranked by wildlife reports.
-- **How to get there.** Divisions add 3,159 gateway towns, such as Tuolumne Meadows, to place search.
-- **Where the wildlife was.** Transportation segments check which stretches of a named trail can carry section-level wildlife reports.
+**Overture is the planning layer, not the wildlife source.** Overture doesn't have animals; those come from iNaturalist through GBIF. So I used Overture (release `2026-11-18.0`) for the things a hiker checks before leaving:
 
-[Extraction and export scripts](tools/overture/) · [Hike-planning methods](DEVELOPMENT.md#overture-hike-planning-context) · [Section findings](reports/2026-12/overture/findings.md)
+- the protected area each trail is in (16,193 of 21,540 trails), with old names kept, so John Wayne National Forest still matches "San Bernardino"
+- parking, toilets and drinking water at each trail end, with lot size and surface on the 3D model
+- 3,159 small towns and gateways, like Tuolumne Meadows, for place search
 
-## Cuts and trade-offs
+![Hovering the parking chip lists each lot with its estimated spaces and surface](docs/images/amenities.jpg)
 
-- **Fewer, real trails.** The catalog lists 21,540 trails, down from 53,600 in the first statewide release. Roads, sidewalks, placeholder names and stubs are dropped, and pieces of one trail are joined. [Curation rules](DEVELOPMENT.md#which-entries-count-as-trails).
-- **Mapped is not the same as present.** A missing toilet icon is not a promise that there is no toilet.
-- **Links appear only after review.** Overture places propose an official website for each area, but a link ships only after a person has reviewed it.
-- **The whole-trail guide comes first.** Section-level reports qualify on 476 of 21,540 trails. Counts are reporting visits, which reflect effort, not abundance.
-- **Static hosting, plus one small function.** Sightings stay in the browser, and guides you have opened work offline. Large nearby wildlife lists load when requested and are stored with the guide after opening. A Cloudflare Pages Function serves byte ranges of the trail tile and species archives.
-- **eBird is left out.** Its GBIF release has no point accuracy, so its sightings can’t be tied to a trail. See [sources](sources.md).
-- **California only.** Next: driving directions to the lot, closures and conditions, and more states.
+A lot of the work went into not overstating the data. Lot surface comes from the lot's own tag, or else from an access road within 30 m. I tried using any nearby road first, and it called 40% of dirt lots paved, because the highway next to the lot is paved. A missing toilet icon means nobody mapped one, not that there isn't one. Overture also suggests an official website for each park, but a link only ships after I've checked it.
 
-## Run it locally
+**No server.** It's a static site on Cloudflare Pages plus one small function that serves byte ranges from the big tile and species files. It's cheap and fast, guides you've opened work offline, and your life list never leaves the browser. The cost is that everything except the weather is a snapshot, rebuilt per release, and a full statewide build is a few gigabytes of processing.
 
-With Node 22.13 or later, run `npm ci` and then `npm run dev` to open the included sample. For production builds, see [DEVELOPMENT.md](DEVELOPMENT.md). Data sources and licenses are in [sources.md](sources.md).
+**Scope.** AI makes building fast enough that I overshot what a take-home needs: 3D terrain with foliage, sun and wind, a life list, offline guides, a walking critter. With that much output, the real skill is pulling it back into one product that feels coherent, and I spent a lot of the time doing exactly that. Things I cut along the way:
+
+- eBird, because its GBIF copy has no location accuracy, so a sighting can't be tied to a trail
+- a photo-thumbnail experiment
+- about 32,000 catalog entries that were roads, stubs or pieces of another trail
+- section miles on trails whose pieces don't join into one path
+
+Not built yet: driving directions to the lot, closures and conditions, and states other than California.
+
+## What's in the repo
+
+- [`tools/overture/`](tools/overture/): Overture extraction and export (land use, infrastructure, road surfaces, divisions)
+- [`pipeline/`](pipeline/): the GBIF and iNaturalist pipeline, trail curation ([`curation.py`](pipeline/curation.py)), terrain and the release build
+- [`src/`](src/): the Svelte app
+- [DEVELOPMENT.md](DEVELOPMENT.md) explains the methods and production builds, [sources.md](sources.md) lists data sources and licenses, and [docs/research.md](docs/research.md) explains how the counts work.
+
+To run it locally with the included sample data, use Node 22.13 or later: `npm ci`, then `npm run dev`.
