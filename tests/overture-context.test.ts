@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { expect, test } from 'vitest'
-import { contextBucket, contextFlags, facilityLabel, spacesLabel, trailheads, type Facility } from '../src/context'
+import { chipDetail, contextBucket, contextFlags, facilityLabel, spacesLabel, trailEnds, trailheads, type Facility } from '../src/context'
 import {
   badged, blocked, clip, glyphFor, groupBadges, layoutBadges, modelHeight, modelReach, parkedCars, placeModel, propScale, rimPoint,
   spotAt, standing, trailhead, type Badge,
@@ -233,11 +233,44 @@ test('featured trails are well-equipped day hikes with the most sightings, one p
   expect(featuredTrails(candidates, undefined)).toBeUndefined()
 })
 
-test('trailhead chips keep amenities at opposite ends separate and skip interior junctions', () => {
+test('trailhead chips keep amenities at opposite ends separate and list junction amenities along the trail', () => {
   const west: Point = [-122.29, 37.47], junction: Point = [-122.285, 37.47], east: Point = [-122.28, 37.47]
   const parking: Facility = { k: 'parking', c: west, a: 1 }
   const toilet: Facility = { k: 'toilet', c: east, a: 1 }
   const water: Facility = { k: 'water', c: junction, a: 1 }
-  expect(trailheads([[west, junction], [junction, east], [east, junction]], [parking, toilet, water]))
-    .toEqual([{ name: 'West end', flags: 'p' }, { name: 'East end', flags: 't' }])
+  expect(trailheads([[west, junction], [junction, east], [east, junction]], [parking, toilet, water])
+    .map(({ name, flags }) => ({ name, flags })))
+    .toEqual([{ name: 'West end', flags: 'p' }, { name: 'East end', flags: 't' }, { name: 'Along the trail', flags: 'w' }])
+})
+
+// About 88 m per 0.001 degree of longitude at 37.5 degrees north.
+const at = (meters: number, north = 0): Point => [-122.3 + meters / 88_000, 37.5 + north / 111_000]
+
+test('pieces that stop short of each other and short copies beside the trail are not trail ends', () => {
+  // One 2 km trail stored as two lines with a 20 m gap, plus a 60 m copy 25 m to the side.
+  const lines: Point[][] = [[at(0), at(1000)], [at(1020), at(2000)], [at(500, 25), at(560, 25)]]
+  expect(trailEnds(lines)).toEqual([at(0), at(2000)])
+  // A real branch keeps its own end.
+  expect(trailEnds([...lines, [at(1000), at(1000, 800)]])).toHaveLength(3)
+  // A loop has none.
+  expect(trailEnds([[at(0), at(500), at(500, 500), at(0, 30)]])).toEqual([])
+})
+
+test('a branched trail lists only the ends with amenities, by compass direction', () => {
+  const lines: Point[][] = [[at(0), at(2000)], [at(1000), at(1000, 2000)]]
+  const parking: Facility = { k: 'parking', c: at(2000), a: 1 }
+  const toilet: Facility = { k: 'toilet', c: at(1000, 2000), a: 1 }
+  expect(trailheads(lines, [parking, toilet]).map(({ name, flags }) => ({ name, flags })))
+    .toEqual([{ name: 'North end', flags: 't' }, { name: 'Southeast end', flags: 'p' }])
+})
+
+test('chip readouts count and describe the facilities they stand for', () => {
+  const lots: Facility[] = [
+    { k: 'parking', c: at(0), a: 1, n: [12, 12], s: 'paved' },
+    { k: 'parking', c: at(10), a: 1 },
+    { k: 'toilet', c: at(0), a: 1, t: 'restroom' },
+  ]
+  expect(chipDetail('p', lots)).toEqual(['2 parking lots', 'Parking · 12 spaces · paved', 'Parking'])
+  expect(chipDetail('t', lots)).toEqual(['Restroom'])
+  expect(chipDetail('w', lots)).toEqual([])
 })

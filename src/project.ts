@@ -5,7 +5,7 @@ import { waterBuffers, waterLayer } from './water'
 import { sharedRouteColor } from './model'
 import { badged, drawBadges, drawLots, glyphFor, type Badge, type Site, type Spot } from './props'
 
-type Vertex = Surface['vertices'][number] & { x: number; y: number }
+type Vertex = Surface['vertices'][number] & { x: number; y: number; d: number }
 type XY = { x: number; y: number }
 export type Camera = { azimuth: number; elevation: number; zoom: number }
 export type TerrainReport = { lines: TerrainPoint[][]; anchor: TerrainPoint; color: string }
@@ -26,6 +26,7 @@ function triangle(
   dark: boolean,
   weight: number,
   buffers: ReturnType<typeof waterBuffers>,
+  nearness: Float32Array,
 ) {
   const bx = b.x - a.x,
     by = b.y - a.y,
@@ -53,6 +54,7 @@ function triangle(
         ? Math.min(1, Math.max(0, 0.5 + width * weight - Math.abs(level - nearest) / grad))
         : 0
       const offset = (y * image.width + x) * 4
+      nearness[offset / 4] = a.d * (1 - u - v) + b.d * u + c.d * v
       if (buffers.elevation) buffers.elevation[offset / 4] = a.h * (1 - u - v) + b.h * u + c.h * v
       if (buffers.lake) {
         const water = buffers.waterAt
@@ -165,10 +167,18 @@ export function draw(canvas: HTMLCanvasElement, model: Surface, camera: Camera, 
       y: canvas.height * 0.525 + side * (depth(u, v) * ground - (h - pivot) * vertical),
     }
   }
-  const points = vertices.map((p) => ({ ...p, ...project(p.u, p.v, p.h) }))
+  const points = vertices.map((p) => ({ ...p, ...project(p.u, p.v, p.h), d: depth(p.u, p.v) }))
   const last = size - 1
   const image = screen.createImageData(canvas.width, canvas.height)
   const buffers = waterBuffers(model, image.width * image.height)
+  // How near the camera the visible ground is at each pixel, so trees and
+  // props behind a ridge stay hidden instead of painting over it.
+  const nearness = new Float32Array(image.width * image.height).fill(-Infinity)
+  const hidden = (u: number, v: number, at: XY) => {
+    const x = Math.round(at.x), y = Math.round(at.y)
+    if (x < 0 || y < 0 || x >= image.width || y >= image.height) return false
+    return nearness[y * image.width + x] > depth(u, v) + 0.02
+  }
   // Traverse from the back corner towards the camera for correct ridge occlusion.
   for (let j = 0; j < last; j++) {
     const y = cos >= 0 ? j : last - j - 1
@@ -179,8 +189,8 @@ export function draw(canvas: HTMLCanvasElement, model: Surface, camera: Camera, 
         b = points[k + 1],
         c = points[k + size],
         d = points[k + size + 1]
-      triangle(image, a, b, c, dark, unit, buffers)
-      triangle(image, b, d, c, dark, unit, buffers)
+      triangle(image, a, b, c, dark, unit, buffers, nearness)
+      triangle(image, b, d, c, dark, unit, buffers, nearness)
     }
   }
   screen.putImageData(image, 0, 0)
@@ -263,7 +273,7 @@ export function draw(canvas: HTMLCanvasElement, model: Surface, camera: Camera, 
 
   const lots = site ? drawLots(ctx, site, model, project, ratio, dark) : []
   const projected = routes.map((route) => route.map(([x, y, h]) => project(x, y, h)))
-  const plants = foliage(screen, model, project, depth, side, sunRight, windRight, windNear, site)
+  const plants = foliage(screen, model, project, depth, hidden, side, sunRight, windRight, windNear, site)
   const spots: Spot[] = [
     ...lots,
     ...plants.models.map(({ prop, placed: { spot } }) => ({ x: spot.x / ratio, y: spot.y / ratio, r: spot.r / ratio, label: prop.label })),

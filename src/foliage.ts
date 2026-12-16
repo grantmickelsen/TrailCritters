@@ -178,6 +178,8 @@ export function foliage(
   model: Surface,
   project: (u: number, v: number, h: number) => XY,
   depth: (u: number, v: number) => number,
+  /** True when the ground at a point is behind a nearer ridge on screen. */
+  hidden: (u: number, v: number, at: XY) => boolean,
   side: number,
   sunRight: number,
   windRight: number,
@@ -240,6 +242,7 @@ export function foliage(
                 ? 0.035
                 : 0.018 + Math.min(45, cell.height) * 0.00085)
       const p = project(u, v, model.height(u, v))
+      if (hidden(u, v, p)) continue
       const direct = model.vertices[index].direct
       if (direct > 0.05) {
         const length = Math.min(h / sun.up, 0.088)
@@ -288,6 +291,7 @@ export function foliage(
   // Trailhead models stand among the plants and share their depth order.
   const models: { prop: Prop; placed: Placed }[] = []
   for (const prop of site?.props ?? []) {
+    if (hidden(prop.u, prop.v, project(prop.u, prop.v, model.height(prop.u, prop.v)))) continue
     const placed = placeModel(prop, site!.scale, model, project, depth, Math.max(0.7, side * 0.0011))
     if (!placed) continue
     placed.shadow(ctx)

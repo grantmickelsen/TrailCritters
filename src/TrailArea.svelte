@@ -4,7 +4,7 @@
   import Toilet from '@lucide/svelte/icons/toilet'
   import Droplet from '@lucide/svelte/icons/droplet'
   import ExternalLink from '@lucide/svelte/icons/external-link'
-  import { trailContext, trailFacilities, trailheads, type Facility, type TrailContext } from './context'
+  import { chipDetail, trailContext, trailFacilities, trailheads, type Facility, type TrailContext } from './context'
   import type { Meta, Point } from './model'
 
   // The open trail's area, its other names, a reviewed official page and the
@@ -48,18 +48,25 @@
   <div class="trailhead">
     {#if entrances.length}
       <div class="trailhead-entrances" aria-label="Mapped trailhead facilities">
-        {#each entrances as { name, flags }}
+        {#each entrances as { name, flags, facilities: here }, e}
           <div class="trailhead-entrance">
             {#if entrances.length > 1}<span>{name}</span>{/if}
             {#if flags}
-              <ul class="facility-chips" aria-label={entrances.length === 1 ? 'Mapped at the trailhead' : 'Mapped near the ' + name.toLowerCase()}>
+              <ul class="facility-chips" aria-label={entrances.length === 1 ? 'Mapped at the trailhead'
+                : name === 'Along the trail' ? 'Mapped along the trail' : 'Mapped near the ' + name.toLowerCase()}>
                 {#each [...flags] as flag}
-                  <li>
+                  {@const detail = chipDetail(flag as 'p' | 't' | 'w', here)}
+                  <!-- Focusable so touch and keyboard users can open the same readout as a hover. -->
+                  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+                  <li tabindex="0" data-detail={detail.join('\n')} aria-describedby={`facility-${e}-${flag}`}>
                     {#if flag === 'p'}<CircleParking size={15} />{:else if flag === 't'}<Toilet size={15} />{:else}<Droplet size={15} />{/if}
                     {short[flag as keyof typeof short]}
                   </li>
                 {/each}
               </ul>
+              {#each [...flags] as flag}
+                <span class="visually-hidden" id={`facility-${e}-${flag}`}>{chipDetail(flag as 'p' | 't' | 'w', here).join('. ')}</span>
+              {/each}
             {:else}
               <small>No amenities mapped here</small>
             {/if}

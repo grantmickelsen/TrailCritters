@@ -1,6 +1,6 @@
 import { json, manifest, manifestEntry, parentTrail } from './data'
 import type { Manifest } from './data'
-import { rankSearch, searchEntries, type CompactSearch, type Entry } from './release-index'
+import { rankArea, rankSearch, searchEntries, type CompactSearch, type Entry } from './release-index'
 import { postingBytes } from './posting-bytes'
 import { nearbyGroups, placeAsset, placeQuery } from './place-search'
 import type { PlaceIndex } from './place-search'
@@ -17,6 +17,8 @@ type Job = {
   weather: Weather
   now: number
   nearest?: boolean
+  /** List recommended trails in this box. */
+  area?: Box
 }
 let latestSearch = 0
 type PostingShard = Posting[] | Record<string, Posting[]>
@@ -142,6 +144,16 @@ async function run(job: Job) {
     }
     // rankSearch puts species first when one is named exactly.
     return ranked[0]?.kind === 'species' ? [...wildlife, ...trails] : [...trails, ...wildlife]
+  }
+  if (job.area) {
+    const entries = await (meta.searchIndex ? loadSearchIndex(meta.searchIndex) : shardEntries())
+    const ranked = rankArea(entries, job.area, 40)
+    // Release shards list pieces of one trail separately; show each trail once.
+    const parents = meta.searchIndex || !meta.trailFragments ? ranked.map((hit) => hit.id)
+      : await Promise.all(ranked.map((hit) => parentTrail(meta, hit.id)))
+    const listed = new Set<string>()
+    return ranked.flatMap((hit, i) => listed.has(parents[i]) || !listed.add(parents[i]) ? [] : [{ ...hit, id: parents[i] }])
+      .slice(0, 20)
   }
   if (query !== undefined) {
     latestSearch = job.token

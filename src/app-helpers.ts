@@ -1,10 +1,10 @@
 // Pure helpers and shared types for the app shell and its pages.
 import { months, score, solar, state } from './model'
-import type { Box, Guide, Hike, Point, Posting, Reading, Report, ReportArea, Species } from './model'
+import type { Box, Guide, Hike, Hit, Point, Posting, Reading, Report, ReportArea, Species } from './model'
 import type { Filter } from './species-list'
 import type { Entry } from './storage'
 
-export type Page = 'home' | 'browse' | 'trail' | 'species' | 'life' | 'about' | 'privacy'
+export type Page = 'home' | 'browse' | 'area' | 'trail' | 'species' | 'life' | 'about' | 'privacy'
 export type ScoredReport = Report & { s: Species; value: number; recent?: string | null }
 export type Rank = {
   rows: (Posting & { value: number })[]
@@ -25,12 +25,16 @@ export type Screen = {
   view: Box
   query: string
   hikeOptionId: string
+  area?: AreaList
 }
+/** A "Search this area" list: the map box and the trails found in it. */
+export type AreaList = { box: Box; trails?: Hit[]; failed?: boolean }
 export type Photo = NonNullable<Species['media']>
 
 export const pageTitles: Record<Page, string> = {
   home: 'California field guide',
   browse: 'Explore trails',
+  area: 'Trails in this area',
   trail: 'Trail',
   species: 'Species',
   life: 'Life list',
@@ -132,7 +136,7 @@ export function unionBounds(boxes: Box[]): Box {
 }
 
 /** What a URL names: a page, plus the trail and species it shows. */
-export type Route = { page: Page; trail?: string; species?: string; nearby?: boolean }
+export type Route = { page: Page; trail?: string; species?: string; nearby?: boolean; area?: Box }
 
 const plainPages: Partial<Record<Page, string>> = { browse: 'trails', life: 'life', about: 'about', privacy: 'privacy' }
 const segment = (value: string) => encodeURIComponent(value)
@@ -145,6 +149,7 @@ export function routePath(route: Route): string {
       : `/species/${segment(route.species)}`
   }
   if (route.page === 'trail' && route.trail) return `/trail/${segment(route.trail)}`
+  if (route.page === 'area' && route.area) return '/trails/area/' + route.area.map((v) => v.toFixed(4)).join(',')
   const plain = plainPages[route.page]
   return plain ? '/' + plain : '/'
 }
@@ -166,6 +171,11 @@ export function parseRoute(path: string): Route | undefined {
     return undefined
   }
   if (first === 'species' && id && parts.length === 2) return { page: 'species', species: id }
+  if (first === 'trails' && id === 'area' && parts.length === 3) {
+    const box = kind.split(',').map(Number)
+    const valid = box.length === 4 && box.every(Number.isFinite) && box[0] < box[2] && box[1] < box[3]
+    return valid ? { page: 'area', area: box as Box } : undefined
+  }
   if (parts.length === 1) {
     const page = (Object.keys(plainPages) as Page[]).find((key) => plainPages[key] === first)
     if (page) return { page }

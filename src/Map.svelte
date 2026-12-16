@@ -11,6 +11,7 @@
   import Compass from '@lucide/svelte/icons/compass'
   import MapIcon from '@lucide/svelte/icons/map'
   import BoxIcon from '@lucide/svelte/icons/box'
+  import Search from '@lucide/svelte/icons/search'
   import type Diorama from './Diorama.svelte'
   import { state, overlaps, sharedRouteColor } from './model'
   import type { Box, Point, Meta, Line, ReportSection, Trail, Reading } from './model'
@@ -38,6 +39,11 @@
   export let externalContent: boolean
   export let covered: boolean
   export let toggle: () => void
+  /** Whether this screen offers "Search this area" after the person moves the map. */
+  export let searchable = false
+  export let onSearchArea: (view: Box) => void = () => {}
+  // Set by the person's own pans and zooms, not by the app fitting a trail.
+  let movedByPerson = false
   let container: HTMLDivElement
   let model: Diorama | undefined
   let terrainModule: Promise<typeof import('./Diorama.svelte')> | undefined
@@ -487,7 +493,10 @@
       maxZoom: 17,
     })
   }
+  // A box asked for before the map exists, such as a shared "Search this area" link.
+  let pendingBox: Box | undefined
   export function fit(bounds: Box = state, instant = false) {
+    if (!map) pendingBox = bounds
     if (!map || inRelief) return
     const margin = container.clientWidth < 520 ? 24 : 58
     const top = container.clientWidth < 520 ? 102 : margin
@@ -609,6 +618,9 @@
         })
         map.getCanvas().setAttribute('aria-label', 'Interactive California trail map')
         map.getCanvas().setAttribute('aria-describedby', 'map-keyboard-help')
+        map.on('movestart', (event) => {
+          if (event.originalEvent) movedByPerson = true
+        })
         map.on('move', () => {
           frame++
           zoom = map!.getZoom()
@@ -632,7 +644,9 @@
             overviewLoaded()
           }
         })
-        if (detailBounds || !startCenter) fit(detailBounds ?? state, true)
+        const first = detailBounds ?? pendingBox
+        pendingBox = undefined
+        if (first || !startCenter) fit(first ?? state, true)
         frame++
       })
       .catch(() => (failed = true))
@@ -753,6 +767,12 @@
       <strong>N</strong><Compass size={46} strokeWidth={1.2} />
     </div>
     {#if trailsLoading && painted}<p class="map-status" role="status">Loading trails…</p>{/if}
+    {#if searchable && movedByPerson && !covered}
+      <button class="search-area" onclick={() => {
+        movedByPerson = false
+        onSearchArea(view)
+      }}><Search size={16} />Search this area</button>
+    {/if}
   {/if}
   {#if selected}
     <button
@@ -779,10 +799,10 @@
       </button>
       {#if !inRelief}
         <div>
-          <button aria-label="Zoom in" disabled={!map} onclick={() => map?.zoomIn({ duration: duration() })}>
+          <button aria-label="Zoom in" disabled={!map} onclick={() => { movedByPerson = true; map?.zoomIn({ duration: duration() }) }}>
             <Plus />
           </button>
-          <button aria-label="Zoom out" disabled={!map} onclick={() => map?.zoomOut({ duration: duration() })}>
+          <button aria-label="Zoom out" disabled={!map} onclick={() => { movedByPerson = true; map?.zoomOut({ duration: duration() }) }}>
             <Minus />
           </button>
         </div>

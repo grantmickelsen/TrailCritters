@@ -2,15 +2,10 @@ import { art, type FeaturedSighting, type Point, type ReportArea, type Species, 
 import { reportAnchor, stretchLabel } from '../src/report-sections'
 import { displayName, leads } from '../src/species-list'
 
+import { hikeName } from '../src/release-index'
+export { hikeName }
+
 const mile = 1609.344
-/** Section and segment names ("ADT - Seg 8", "Crosstown Trail - Section 4") are pieces of longer routes, not hikes. */
-const pieceName = /\b(?:seg|segment|section|stage)\b/i
-/**
- * Names a featured card or list can lead with: not a piece of a longer route,
- * not a road or a signed route ("Pole Road", "HikANation Historical Route"),
- * and starting with a letter rather than a route number ("1.38 route").
- */
-export const hikeName = (name: string) => /^\p{L}/u.test(name) && !pieceName.test(name) && !/\b(?:road|route|rd)\b/i.test(name)
 
 /**
  * Candidates for the home page's featured sighting card: for each day hike

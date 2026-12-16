@@ -17,6 +17,7 @@
   import Welcome from './Welcome.svelte'
   import SearchResults from './SearchResults.svelte'
   import HomePage from './HomePage.svelte'
+  import AreaTrails from './AreaTrails.svelte'
   import TrailPage from './TrailPage.svelte'
   import SpeciesPage from './SpeciesPage.svelte'
   import LifeList from './LifeList.svelte'
@@ -35,7 +36,7 @@
   import { secondaryLayers } from './features'
   import {
     pageTitles, parseRoute, routePath, savedStart, scoreReports, searchStatus as statusText, unionBounds,
-    type Page, type Rank, type Route, type Screen,
+    type AreaList, type Page, type Rank, type Route, type Screen,
   } from './app-helpers'
 
   let page: Page = 'home',
@@ -49,6 +50,14 @@
   let loadingNearby: Guide | undefined
   let namedSections: ReportSection[] = [], sectionRequest = 0, showSections = false, revealOnLoad = false
   let hikeOptionId = ''
+  let area: AreaList | undefined
+  // An area opened from its link: frame it once the map component exists.
+  let areaToFit: Box | undefined
+  $: if (map && areaToFit) {
+    const box = areaToFit
+    areaToFit = undefined
+    tick().then(() => map?.fit(box, true))
+  }
   let focusedReport: number | undefined, reportHeading: HTMLHeadingElement | undefined
   let map: Map, scroll: HTMLElement, input: HTMLInputElement, panel: HTMLElement
   let searchBox: HTMLElement
@@ -452,9 +461,10 @@
       restoring = false
     }
   }
-  function screenRoute(screen: Pick<Screen, 'page' | 'book' | 'animal' | 'nearbyDetail'>): Route {
+  function screenRoute(screen: Pick<Screen, 'page' | 'book' | 'animal' | 'nearbyDetail' | 'area'>): Route {
     return {
       page: screen.page,
+      area: screen.page === 'area' ? screen.area?.box : undefined,
       trail: screen.book?.trail.id,
       species: screen.page === 'species' ? screen.animal?.id : undefined,
       nearby: screen.page === 'species' && screen.book ? screen.nearbyDetail : undefined,
@@ -477,6 +487,10 @@
       if (route.nearby && book?.nearbyPath) await showNearby()
       if (route.species && book) await run(() => openSpecies(route.species!, route.nearby ? 'nearby' : true))
     } else if (route.species) await run(() => openSpecies(route.species!))
+    else if (route.page === 'area' && route.area) {
+      run(() => searchArea(route.area!))
+      areaToFit = route.area
+    }
     else run(() => push(route.page))
   }
   function popState(event: PopStateEvent) {
@@ -518,6 +532,7 @@
         view,
         query,
         hikeOptionId,
+        area,
       },
     ]
     navigation++
@@ -539,7 +554,7 @@
       book = undefined
       hikeOptionId = ''
     }
-    snap = next === 'home' || next === 'browse' || next === 'trail' ? 1 : 2
+    snap = next === 'home' || next === 'browse' || next === 'area' || next === 'trail' ? 1 : 2
     scroll.scrollTop = 0
     input.blur()
     heading()
@@ -573,6 +588,7 @@
     page = old.page
     book = old.book
     hikeOptionId = old.hikeOptionId
+    area = old.area
     animal = old.animal
     nearbyDetail = old.nearbyDetail
     revealOnLoad = false
@@ -588,7 +604,7 @@
     suggesting = !!query.trim()
     busy = suggesting
     tick().then(() => {
-      if (page === 'home' || page === 'browse' || (page === 'species' && !book)) map?.restore(old.view)
+      if (page === 'home' || page === 'browse' || page === 'area' || (page === 'species' && !book)) map?.restore(old.view)
       else if (book) fitTrail()
       scroll.scrollTop = old.scroll
       if (suggesting) {
@@ -604,6 +620,23 @@
         if (target) target.focus({ preventScroll: true })
         else heading()
       }
+    })
+  }
+  /** "Search this area": list recommended trails in the map's current box. */
+  function searchArea(box: Box) {
+    const route: Route = { page: 'area', area: box }
+    // A new search from the list replaces it, so Back returns to where the search began.
+    if (page === 'area' && historyStack.length) {
+      if (!restoring) history.replaceState(history.state, '', withSearch(routePath(route)))
+    } else push('area', route)
+    loadArea(box)
+  }
+  function loadArea(box: Box) {
+    const target: AreaList = { box }
+    area = target
+    ask({ area: box }, (data) => {
+      if (area !== target) return
+      area = data.error ? { box, failed: true } : { box, trails: data.result }
     })
   }
   function home() {
@@ -995,6 +1028,8 @@
         {:else if loading || needsCatalog}<div class="block" role="status">
             Loading field guide…
           </div>
+        {:else if page === 'area'}
+          <AreaTrails {meta} list={area} openTrail={(id) => openTrail(id)} retry={() => area && loadArea(area.box)} />
         {:else if page === 'home' || page === 'browse'}
           <HomePage {page} {meta} {offline} {recent} {hasBaseline} browse={() => push('browse')}
             sighting={offline ? undefined : chooseSighting(meta?.featuredSightings, now, startCenter)}
@@ -1060,6 +1095,8 @@
         matching={page === 'species' && !trail ? rank?.matching : undefined}
         {sheet}
         onSelect={async (id) => openTrail(meta && !offline ? await parentTrail(meta, id) : id)}
+        searchable={!offline && (page === 'home' || page === 'browse' || page === 'area' || (page === 'species' && !trail))}
+        onSearchArea={searchArea}
         onView={(b) => {
           if (b.some((v, i) => v !== view[i])) view = b
         }}

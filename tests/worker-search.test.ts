@@ -55,3 +55,19 @@ test('search reads one compact index, ranks longer hikes and area matches, and s
   expect(fetchAsset.mock.calls.map(([url]) => url).filter((url) => url !== '/place-trails-v1/places.bin'))
     .toEqual([searchIndex])
 })
+
+test('the area list ranks named day hikes with wildlife records first, inside the box only', async () => {
+  const { rankArea, searchEntries } = await import('../src/release-index')
+  const entries = searchEntries({
+    areas: ['Park'],
+    trails: [
+      ['stub', 'Stub', 0, 0.1, 0.1, 150, 40, []],
+      ['quiet', 'Quiet Loop', 0, 0.2, 0.2, 3000, 0, []],
+      ['busy', 'Busy Ridge', 0, 0.3, 0.3, 4000, 90, []],
+      ['short', 'Short Walk', 0, 0.4, 0.4, 800, 120, []],
+      ['far', 'Far Away', 0, 5, 5, 9000, 500, []],
+    ],
+    species: [['1', 'Bobcat', 'Mammals', '', [[0, 0, 1, 1]], []]],
+  })
+  expect(rankArea(entries, [0, 0, 1, 1]).map((hit) => hit.id)).toEqual(['busy', 'short', 'stub', 'quiet'])
+})

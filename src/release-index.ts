@@ -98,3 +98,41 @@ export function rankSearch(entries: Entry[], q: string, view: Box, origin: Point
   }
   return species.some((m) => m.key[0] === 0) ? [...top(species), ...top(trails)] : [...top(trails), ...top(species)]
 }
+
+/** Section and segment names ("ADT - Seg 8", "Crosstown Trail - Section 4") are pieces of longer routes, not hikes. */
+const pieceName = /\b(?:seg|segment|section|stage)\b/i
+/**
+ * Names a featured card or list can lead with: not a piece of a longer route,
+ * not a road or a signed route ("Pole Road", "HikANation Historical Route"),
+ * and starting with a letter rather than a route number ("1.38 route").
+ */
+export const hikeName = (name: string) => /^\p{L}/u.test(name) && !pieceName.test(name) && !/\b(?:road|route|rd)\b/i.test(name)
+
+/**
+ * Recommended trails whose anchor lies in a map box. Named day hikes of 1 to
+ * 12 miles with wildlife records come first, as on the featured list; then
+ * other trails with records, such as long routes; then stubs and trails with
+ * none. Within each, the most species reported first. Long routes would
+ * otherwise lead every box, since they collect the most reports.
+ */
+export function rankArea(entries: Entry[], [west, south, east, north]: Box, limit = 20) {
+  const tier = (hit: Hit) => {
+    const meters = hit.length_m ?? 0
+    if (!hit.records || trailQuality(hit) > 1) return 2
+    return hikeName(hit.name) && meters >= hikeMeters && meters <= 12 * hikeMeters ? 0 : 1
+  }
+  const seen = new Set<string>()
+  return entries
+    .map(({ hit }) => hit)
+    .filter(({ kind, anchor }) => {
+      if (kind !== 'trail' || !anchor) return false
+      const [x, y] = anchor
+      return x >= west && x <= east && y >= south && y <= north
+    })
+    .map((hit) => ({ hit, tier: tier(hit) }))
+    .sort((a, b) => a.tier - b.tier || (b.hit.records ?? 0) - (a.hit.records ?? 0)
+      || (b.hit.length_m ?? 0) - (a.hit.length_m ?? 0) || a.hit.name.localeCompare(b.hit.name) || a.hit.id.localeCompare(b.hit.id))
+    .map(({ hit }) => hit)
+    .filter(({ id }) => !seen.has(id) && !!seen.add(id))
+    .slice(0, limit)
+}

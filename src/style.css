@@ -575,6 +575,7 @@ nav button:last-child {
   font-weight: 600;
 }
 .facility-chips li {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -585,6 +586,33 @@ nav button:last-child {
   color: var(--forest);
   font-size: 13px;
   font-weight: 700;
+}
+/* The same readout the 3D view shows when hovering a lot or toilet. Drawn
+   from data-detail so the chip's own text stays "Parking", "Toilet", "Water". */
+.facility-chips li[data-detail]::after {
+  content: attr(data-detail);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 5;
+  display: none;
+  width: max-content;
+  max-width: 260px;
+  padding: 5px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: 0 3px 12px #35201224;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: pre-line;
+  pointer-events: none;
+}
+.facility-chips li:hover::after,
+.facility-chips li:focus-visible::after,
+.facility-chips li:focus::after {
+  display: block;
 }
 .before-you-go {
   display: inline-flex;
@@ -849,6 +877,25 @@ svg.outline {
   top: 22px;
   display: grid;
   gap: 12px;
+}
+/* Shown after the person pans or zooms; lists recommended trails in view. */
+.search-area {
+  position: absolute;
+  z-index: 3;
+  top: 22px;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: var(--paper);
+  box-shadow: 0 2px 4px #342b1833;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 800;
 }
 .view-switch {
   position: absolute;
@@ -1128,6 +1175,7 @@ svg.outline {
     gap: 7px;
   }
   .view-switch { top: 83px; left: 13px }
+  .search-area { top: 83px; font-size: 13px; padding: 7px 13px }
   .north {
     display: none;
   }

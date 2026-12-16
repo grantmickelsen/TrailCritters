@@ -30,8 +30,6 @@
 <section aria-labelledby="trail-reports-heading" class="report-list">
   <h3 id="trail-reports-heading">{onRoute ? 'Reported along this route' : 'Reported on this trail'}</h3>
   {#if shown.length}
-    <p class="report-note">Most reported first. A report is one visit, an observer’s day or a checklist,
-      that recorded the species on this trail.{onRoute ? ' These species were also reported on this route’s sections.' : ''}</p>
     <RankHeading />
   {/if}
   {#each shown as row (row.s.id)}

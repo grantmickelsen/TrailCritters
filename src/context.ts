@@ -41,58 +41,109 @@ export function contextFlags(facilities: Facility[]) {
     .join('')
 }
 
-/** Group mapped amenities by the closest end of the trail's geometry. */
-export function trailheads(lines: Point[][], facilities: Facility[]) {
-  if (!facilities.some(({ a, k }) => a && k !== 'kiosk')) return []
+// A line end this close to another line is a junction, not a trail end. Pieces
+// of one trail can be up to 50 m apart where the catalog joined them.
+const junctionMeters = 50
+// A piece lying alongside a longer line (or an earlier one as long) for its
+// whole length is a copy of it, not a branch.
+const besideMeters = 40
+// The same projected distance and tolerance as the Overture context build.
+const startMeters = 400
 
-  // Count unique edges so split lines and duplicated geometry don't create trail ends.
-  const points = new Map<string, { point: Point; neighbors: Set<string> }>()
-  function record(from: Point, to: Point) {
-    const key = from.join(',')
-    const node = points.get(key) ?? { point: from, neighbors: new Set<string>() }
-    node.neighbors.add(to.join(','))
-    points.set(key, node)
-  }
-  for (const line of lines) {
-    for (let i = 1; i < line.length; i++) {
-      const [from, to] = [line[i - 1], line[i]]
-      if (from[0] === to[0] && from[1] === to[1]) continue
-      record(from, to)
-      record(to, from)
-    }
-  }
-  const ends = [...points.values()].filter(({ neighbors }) => neighbors.size === 1).map(({ point }) => point)
-  if (!ends.length && lines.length === 1 && lines[0]?.length) ends.push(lines[0][0])
-  const halves = ends.map((point) => ({ point, facilities: [] as Facility[] }))
-  for (const facility of facilities) {
-    if (!facility.a || facility.k === 'kiosk') continue
-    let closest: typeof halves[number] | undefined
+/**
+ * Where a trail can actually be started: line ends that don't meet another
+ * line. Stored trails are often several lines whose ends stop a few meters
+ * short of each other, or carry short copies beside the main line, and
+ * counting every line end made a 2.4-mile trail look like it had 8 ends.
+ */
+export function trailEnds(lines: Point[][]): Point[] {
+  const kept = lines.filter((line) => line.length > 1)
+  if (!kept.length) return []
+  const lat = kept[0][0][1] * (Math.PI / 180)
+  const mx = 111320 * Math.cos(lat), my = 110540
+  const xy = kept.map((line) => line.map(([x, y]) => [x * mx, y * my] as const))
+  const length = xy.map((line) => line.slice(1).reduce((sum, [x, y], i) => sum + Math.hypot(x - line[i][0], y - line[i][1]), 0))
+  const gap = ([px, py]: readonly [number, number], line: (readonly [number, number])[]) => {
     let best = Infinity
-    for (const end of halves) {
-      const meters = distance(facility.c, [[end.point]])
-      if (meters < best) {
-        best = meters
-        closest = end
-      }
+    for (let i = 1; i < line.length; i++) {
+      const [ax, ay] = line[i - 1], [bx, by] = line[i]
+      const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy
+      const t = l2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) : 0
+      best = Math.min(best, Math.hypot(ax + t * dx - px, ay + t * dy - py))
     }
-    // Same projected distance and tolerance as the Overture context build.
-    if (best <= 400) closest?.facilities.push(facility)
+    return best
   }
-  if (halves.some(({ facilities }) => facilities.length)) {
-    // Two ends can be described by the axis that best separates them.
-    const [first, second] = ends
-    const northSouth = second && Math.abs(second[1] - first[1]) >
-      Math.abs(second[0] - first[0]) * Math.cos(first[1] * Math.PI / 180)
-    const axis = northSouth ? 1 : 0
-    halves.sort((a, b) => a.point[axis] - b.point[axis] || a.point[1 - axis] - b.point[1 - axis])
-    return halves.map(({ facilities }, i) => ({
-      name: halves.length === 1 ? 'Trailhead' : halves.length === 2
-        ? (northSouth ? ['South end', 'North end'] : ['West end', 'East end'])[i]
-        : `Trail end ${i + 1}`,
-      flags: contextFlags(facilities),
-    }))
+  const main = xy.map((line, i) => !line.every((point) => xy.some((other, j) => j !== i
+    && (length[j] > length[i] || (length[j] === length[i] && j < i)) && gap(point, other) <= besideMeters)))
+  const ends: Point[] = []
+  xy.forEach((line, i) => {
+    if (!main[i]) return
+    const [first, last] = [line[0], line[line.length - 1]]
+    if (Math.hypot(first[0] - last[0], first[1] - last[1]) <= junctionMeters) return // a loop
+    for (const [k, point] of [first, last].entries()) {
+      if (xy.some((other, j) => j !== i && main[j] && gap(point, other) <= junctionMeters)) continue
+      ends.push(k ? kept[i][kept[i].length - 1] : kept[i][0])
+    }
+  })
+  return ends
+}
+
+const compass = ['East', 'Northeast', 'North', 'Northwest', 'West', 'Southwest', 'South', 'Southeast']
+
+/**
+ * Group mapped amenities by the trail end they are near. Amenities the
+ * context build placed near a trail but more than 400 m from any real end,
+ * such as at a junction partway along, are listed as along the trail.
+ */
+export function trailheads(lines: Point[][], facilities: Facility[]) {
+  const mapped = facilities.filter(({ a, k }) => a && k !== 'kiosk')
+  if (!mapped.length) return []
+  let ends = trailEnds(lines)
+  // A loop has no ends; describe it by its start.
+  if (!ends.length) {
+    const longest = lines.reduce((a, b) => (b.length > a.length ? b : a), [] as Point[])
+    if (longest.length) ends = [longest[0]]
   }
-  return []
+  const groups = ends.map((point) => ({ point, facilities: [] as Facility[] }))
+  const along: Facility[] = []
+  for (const facility of mapped) {
+    let closest: typeof groups[number] | undefined
+    let best = Infinity
+    for (const end of groups) {
+      const meters = distance(facility.c, [[end.point]])
+      if (meters < best) [best, closest] = [meters, end]
+    }
+    if (closest && best <= startMeters) closest.facilities.push(facility)
+    else along.push(facility)
+  }
+  // Two ends are named by the axis that best separates them; more by compass direction from the middle.
+  const [first, second] = ends
+  const northSouth = !!second && Math.abs(second[1] - first[1]) >
+    Math.abs(second[0] - first[0]) * Math.cos(first[1] * Math.PI / 180)
+  const axis = northSouth ? 1 : 0
+  groups.sort((a, b) => a.point[axis] - b.point[axis] || a.point[1 - axis] - b.point[1 - axis])
+  const cx = ends.reduce((sum, p) => sum + p[0], 0) / ends.length
+  const cy = ends.reduce((sum, p) => sum + p[1], 0) / ends.length
+  const direction = ([x, y]: Point) => {
+    const angle = Math.atan2(y - cy, (x - cx) * Math.cos(cy * Math.PI / 180))
+    return compass[(Math.round(angle / (Math.PI / 4)) + 8) % 8]
+  }
+  const named = groups.map(({ point, facilities }, i) => ({
+    name: groups.length === 1 ? 'Trailhead' : groups.length === 2
+      ? (northSouth ? ['South end', 'North end'] : ['West end', 'East end'])[i]
+      : direction(point) + ' end',
+    facilities,
+  }))
+  // With two ends, "no amenities here" tells a hiker which end not to start
+  // from. With more, list only the ends that have something mapped.
+  const shown = groups.length > 2 ? named.filter(({ facilities }) => facilities.length) : named
+  const result = shown.map(({ name, facilities }, i) => {
+    const same = shown.filter((end) => end.name === name).length
+    const nth = shown.slice(0, i + 1).filter((end) => end.name === name).length
+    return { name: same > 1 ? `${name} ${nth}` : name, flags: contextFlags(facilities), facilities }
+  })
+  if (along.length) result.push({ name: 'Along the trail', flags: contextFlags(along), facilities: along })
+  return result
 }
 
 export function spacesLabel([low, high]: [number, number]) {
@@ -116,6 +167,19 @@ export function facilityLabel(f: Facility) {
   }
   if (f.k === 'water') return 'Drinking water'
   return f.name ? f.name + ' · Information board' : 'Information board'
+}
+
+const kindOf = { p: 'parking', t: 'toilet', w: 'water' } as const
+const plural = { parking: 'parking lots', toilet: 'toilets', water: 'water taps' } as const
+
+/**
+ * What a trailhead chip stands for, in the 3D view's hover wording: one line
+ * per mapped facility, led by a count when there is more than one.
+ */
+export function chipDetail(flag: keyof typeof kindOf, facilities: Facility[]) {
+  const kind = kindOf[flag]
+  const lines = facilities.filter((f) => f.k === kind).map(facilityLabel)
+  return lines.length > 1 ? [`${lines.length} ${plural[kind]}`, ...lines] : lines
 }
 
 export const flagLabels = {
