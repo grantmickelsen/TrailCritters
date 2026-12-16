@@ -5,7 +5,7 @@ import type { CompactSearch } from '../src/release-index'
 
 afterEach(() => vi.unstubAllGlobals())
 
-test('search reads one compact index, ranks stubs last and species reported in view first', async () => {
+test('search reads one compact index, ranks longer hikes and area matches, and species reported in view first', async () => {
   vi.resetModules()
   const index: CompactSearch = {
     areas: ['Lands End', 'Golden Gate National Recreation Area'],
@@ -14,11 +14,15 @@ test('search reads one compact index, ranks stubs last and species reported in v
       ['stub', 'Lands End Trail', 0, 0.01, 0.01, 280, 0, []],
       ['coast', 'Baker Beach to Lands End Trail', 1, 0.3, 0.3, 5400, 112, []],
       ['far', 'Lands End Overlook Trail', 1, 5, 5, 1200, 8, []],
+      // A long hike in the Lands End area whose name doesn't say so.
+      ['crosstown', 'Crosstown Trail', 0, 0.2, 0.2, 6300, 422, []],
+      ['bobcat-trail', 'Bobcat Trail', 1, 0.1, 0.1, 4000, 30, []],
     ],
     species: [
       ['1', 'Aardvark Hawk', 'Birds', '', [], []],
       ['2', 'Alpine Hawk', 'Birds', '', [[0, 0, 1, 1]], []],
       ['3', 'Valley Hawk', 'Birds', '', [[-3, -3, -2, -2]], []],
+      ['4', 'Bobcat', 'Mammals', '', [[0, 0, 1, 1]], []],
     ],
   }
   const searchIndex = '/search-v2/search-test/abc/index.json'
@@ -42,9 +46,11 @@ test('search reads one compact index, ranks stubs last and species reported in v
   }
 
   expect(await search(1, 'Lands End', [-1, -1, 1, 1]))
-    .toEqual(['Baker Beach to Lands End Trail', 'Lands End Overlook Trail', 'Lands End Trail'])
-  expect(await search(2, 'Hawk', [-1, -1, 1, 1])).toEqual(['Alpine Hawk', 'Aardvark Hawk', 'Valley Hawk'])
-  expect(await search(3, 'Hawk', [-2.5, -2.5, 0.5, 0.5])).toEqual(['Alpine Hawk', 'Valley Hawk', 'Aardvark Hawk'])
+    .toEqual(['Baker Beach to Lands End Trail', 'Crosstown Trail', 'Lands End Overlook Trail', 'Lands End Trail'])
+  // The animal leads when it matches as well as a trail named after it.
+  expect(await search(4, 'bobcat', [-1, -1, 1, 1])).toEqual(['Bobcat', 'Bobcat Trail'])
+  expect(await search(5, 'Hawk', [-1, -1, 1, 1])).toEqual(['Alpine Hawk', 'Aardvark Hawk', 'Valley Hawk'])
+  expect(await search(6, 'Hawk', [-2.5, -2.5, 0.5, 0.5])).toEqual(['Alpine Hawk', 'Valley Hawk', 'Aardvark Hawk'])
   // One download serves every keystroke; no manifest or posting packs.
   expect(fetchAsset.mock.calls.map(([url]) => url).filter((url) => url !== '/place-trails-v1/places.bin'))
     .toEqual([searchIndex])

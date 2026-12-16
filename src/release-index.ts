@@ -44,10 +44,16 @@ export function matchTier(terms: string[], q: string) {
   return tier
 }
 
-/** Below a quarter mile, or with no wildlife records, a trail is a weaker result than a real hike with records. */
+/**
+ * Lower is a better result: a hike of a mile or more first, then shorter
+ * trails, then stubs under a quarter mile; a trail with no wildlife records
+ * drops one step.
+ */
 export const stubMeters = 400
+export const hikeMeters = 1609.344
 export function trailQuality(hit: Pick<Hit, 'length_m' | 'records'>) {
-  return (hit.length_m !== undefined && hit.length_m < stubMeters ? 1 : 0) + (hit.records === 0 ? 1 : 0)
+  const length = hit.length_m === undefined || hit.length_m >= hikeMeters ? 0 : hit.length_m >= stubMeters ? 1 : 2
+  return length + (hit.records === 0 ? 1 : 0)
 }
 
 const covers = (outer: Box, inner: Box) =>
@@ -61,18 +67,26 @@ export function speciesNearView(hit: Pick<Hit, 'areas'>, view: Box) {
 }
 
 /**
- * The best trail and species matches for a folded query: trails by match,
- * then real hikes before stubs, then distance from the map center; species by
- * match, then whether they are reported in view.
+ * The best trail and species matches for a folded query. Trails: exact names
+ * first; then, among name and area matches, longer hikes before short trails, names
+ * before areas, and nearer the map center first; matches inside a word last.
+ * An area match (the query names the trail's protected area) lets "Lands End"
+ * find the long hikes there, not only the short spurs named after it. Species
+ * sort by match, then whether they are reported in view. Species come first
+ * when one is named exactly, so "bobcat" leads with the animal.
  */
 export function rankSearch(entries: Entry[], q: string, view: Box, origin: Point, limit = 5) {
   type Match = { hit: Hit; key: number[] }
   const trails: Match[] = [], species: Match[] = []
   for (const { hit, terms } of entries) {
-    const tier = matchTier(terms, q)
+    let tier = matchTier(terms, q)
+    if (hit.kind === 'species') {
+      if (tier < 3) species.push({ hit, key: [tier, speciesNearView(hit, view)] })
+      continue
+    }
+    if (tier > 1 && q.length >= 4 && hit.area && matchTier([fold(hit.area)], q) <= 1) tier = 1.5
     if (tier === 3) continue
-    if (hit.kind === 'species') species.push({ hit, key: [tier, speciesNearView(hit, view)] })
-    else trails.push({ hit, key: [tier, trailQuality(hit), distance(origin, [[hit.anchor]])] })
+    trails.push({ hit, key: [tier === 0 ? 0 : tier < 2 ? 1 : 2, trailQuality(hit), tier, distance(origin, [[hit.anchor]])] })
   }
   const order = (a: Match, b: Match) => {
     for (let i = 0; i < a.key.length; i++) if (a.key[i] !== b.key[i]) return a.key[i] - b.key[i]
@@ -82,5 +96,5 @@ export function rankSearch(entries: Entry[], q: string, view: Box, origin: Point
     const seen = new Set<string>()
     return matches.sort(order).filter(({ hit }) => !seen.has(hit.id) && !!seen.add(hit.id)).slice(0, limit).map((m) => m.hit)
   }
-  return [...top(trails), ...top(species)]
+  return species.some((m) => m.key[0] === 0) ? [...top(species), ...top(trails)] : [...top(trails), ...top(species)]
 }

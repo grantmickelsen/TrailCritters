@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, expect, test, vi } from 'vitest'
 import { hasManifestKind, manifestEntry } from '../src/data'
 import type { Meta, Point } from '../src/model'
-import { stretchLabel, stretchMiles } from '../src/report-sections'
+import { singlePath, stretchLabel, stretchMiles } from '../src/report-sections'
 import { hikeName } from '../tools/featured-sightings'
 import { writeClientMeta, writeManifestParts } from '../tools/release-index'
 
@@ -67,7 +67,20 @@ test('numbered sections are labeled by their miles along the trail', () => {
   expect([from, to].map((m) => m.toFixed(1))).toEqual(['2.1', '2.8'])
   expect(stretchLabel('Section 11', trail, stretch)).toBe('Miles 2.1–2.8')
   expect(stretchLabel('Shared approach', trail, stretch)).toBe('Shared approach')
-  expect(stretchLabel('Section 3', undefined, stretch)).toBe('Section 3')
+  expect(stretchLabel('Section 3', undefined, stretch)).toBe('0.7-mile stretch')
+})
+
+test('miles are measured only along one continuous path', () => {
+  const mile = 1609.344 / (111320 * Math.cos((38 * Math.PI) / 180))
+  // The second line is stored backward; the lines still join into one path from the first line's start.
+  const chain: Point[][] = [[[0, 38], [2 * mile, 38]], [[4 * mile, 38], [2 * mile, 38]]]
+  expect(singlePath(chain)?.length).toBe(3)
+  const stretch: Point[][] = [[[2.5 * mile, 38], [3 * mile, 38]]]
+  expect(stretchLabel('Section 2', chain, stretch)).toBe('Miles 2.5–3.0')
+  // A branch: a spur leaves the middle of the main line, so miles would repeat across branches.
+  const branched: Point[][] = [[[0, 38], [4 * mile, 38]], [[2 * mile, 38], [2 * mile, 38 + mile]]]
+  expect(singlePath(branched)).toBeUndefined()
+  expect(stretchLabel('Section 2', branched, stretch)).toBe('0.5-mile stretch')
 })
 
 test('featured picks lead with hike names, not roads, routes or pieces', () => {

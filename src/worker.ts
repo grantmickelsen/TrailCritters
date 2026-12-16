@@ -140,7 +140,8 @@ async function run(job: Job) {
         return [parents[i] === hit.id ? hit : { ...hit, id: parents[i] }]
       }).slice(0, 5)
     }
-    return [...trails, ...wildlife]
+    // rankSearch puts species first when one is named exactly.
+    return ranked[0]?.kind === 'species' ? [...wildlife, ...trails] : [...trails, ...wildlife]
   }
   if (query !== undefined) {
     latestSearch = job.token

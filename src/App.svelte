@@ -55,7 +55,7 @@
   let searchBox: HTMLElement
   let width = window.innerWidth,
     height = window.innerHeight,
-    // Phones open at half height so the guide shows featured content beside the map, not a closed bar.
+    // Phones open home at half height so the featured sighting and trails show beside the map, not a closed bar.
     snap = window.innerWidth < 768 ? 1 : 0
   let view: Box = state,
     now = Date.now(),
@@ -81,7 +81,6 @@
     if (start !== undefined) {
       if (start) {
         startCenter = start
-        snap = 0
       }
       showWelcome = false
     }
@@ -92,7 +91,6 @@
   async function finishWelcome(point?: Point) {
     if (point) {
       startCenter = point
-      snap = 0
     }
     showWelcome = false
     try {
@@ -543,7 +541,7 @@
       book = undefined
       hikeOptionId = ''
     }
-    snap = next === 'home' ? 0 : next === 'browse' || next === 'trail' ? 1 : 2
+    snap = next === 'home' || next === 'browse' || next === 'trail' ? 1 : 2
     scroll.scrollTop = 0
     input.blur()
     heading()
@@ -623,7 +621,7 @@
     revealOnLoad = false
     rank = undefined
     clearSearch()
-    snap = 0
+    snap = 1
     loading = false
     failed = false
     message = ''

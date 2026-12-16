@@ -38,6 +38,11 @@ test('the welcome guide validates a ZIP and restores the nearby map on reload', 
   await page.reload()
   await expect(welcome).toHaveCount(0)
   await expect(map.getByRole('button', { name: /Rubicon Trail at Emerald Bay/ })).toBeVisible()
+  // A returning phone visitor lands at half height, with featured trails beside the nearby map.
+  if ((page.viewportSize()?.width ?? 1280) < 768) {
+    await expect(page.getByRole('button', { name: 'Half height' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('heading', { name: 'Featured trails' })).toBeVisible()
+  }
   await expect(map.getByRole('button', { name: /Fern Canyon Trail/ })).toHaveCount(0)
 })
 

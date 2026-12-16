@@ -15,7 +15,7 @@ A park checklist tells me what lives in Yosemite. I wanted to know where to look
 3. Under the trail name, **Edgewood Park and Nature Preserve** comes from Overture. The **East end** lists mapped parking, toilets, and water. The **West end** has no amenities in the map data. **Before you go** opens San Mateo County’s park page.
 4. On the 3D terrain, the round badges mark parking lots and toilets. Hover to see a lot's estimated spaces and surface. Drag to rotate. **Map** switches to the 2D map.
 5. In the **Field guide**, choose **Mammals**, then a species, to see its seasonal records, and **Spotted it!** to add it to your life list. The browser's Back button returns to the trail.
-6. Search for **Lands End**, **Bobcat**, **Tuolumne Meadows** or a ZIP code. Results list real hikes before short spurs, with each trail's length.
+6. Search for **Bobcat** and the animal comes first. Search **Lands End** and the 3.9-mile hike through that park comes first, though its name doesn't say Lands End, ahead of the short spurs that do. **Tuolumne Meadows** or a ZIP code lists trails nearby.
 7. On the home page, the sighting card shows where on one hike an animal is reported, by mile along the trail. **See where** opens those stretches on the trail.
 
 ## How it uses Overture

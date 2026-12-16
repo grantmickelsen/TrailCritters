@@ -59,7 +59,7 @@
         {:else}<p>No trails within 25 mi.</p>{/each}
       </div>
     {/each}
-    {#each ['trail', 'species'] as kind}
+    {#each hits[0]?.kind === 'species' ? ['species', 'trail'] : ['trail', 'species'] as kind}
       {@const items = hits.filter((h) => h.kind === kind)}
       {#if items.length}
         {@const label = kind === 'trail' ? 'Trails' : 'Species'}
