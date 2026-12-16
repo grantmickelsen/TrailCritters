@@ -5,7 +5,7 @@ import { gzipSync } from 'node:zlib'
 import { expect, test } from 'vitest'
 import { contextBucket, contextFlags, facilityLabel, spacesLabel, type Facility } from '../src/context'
 import {
-  blocked, clip, glyphFor, groupBadges, layoutBadges, modelHeight, modelReach, parkedCars, placeModel, propScale, rimPoint,
+  badged, blocked, clip, glyphFor, groupBadges, layoutBadges, modelHeight, modelReach, parkedCars, placeModel, propScale, rimPoint,
   spotAt, standing, trailhead, type Badge,
 } from '../src/props'
 import {
@@ -113,6 +113,8 @@ test('badges use the trail page pictograms, merge crowded neighbours and never o
   expect(glyphFor({ kind: 'spigot' })).toBe('water')
   expect(glyphFor({ kind: 'kiosk' })).toBe('info')
   expect(glyphFor({ kind: 'sign', glyph: 'P' })).toBe('parking')
+  // Only parking and toilets are badged, to keep the scene uncluttered.
+  expect(['parking', 'toilet', 'water', 'info'].filter((glyph) => badged(glyph as Badge['glyph']))).toEqual(['parking', 'toilet'])
   const at = (x: number, y: number) => ({ x, y })
   const badge = (glyph: Badge['glyph'], x: number, label: string): Badge => ({ ground: at(x, 100), top: at(x, 90), glyph, label })
   const groups = groupBadges([badge('parking', 0, 'Lot A'), badge('parking', 20, 'Lot B'), badge('parking', 300, 'Lot C'),
@@ -125,6 +127,10 @@ test('badges use the trail page pictograms, merge crowded neighbours and never o
     // Badges float above what they mark.
     expect(a.at.y).toBeLessThan(a.top.y)
   }
+  // A badge slides off a building rather than hide it.
+  const building = { x: 0, y: 74, r: 12 }
+  const [moved] = layoutBadges(groupBadges([badge('toilet', 0, 'Outhouse')], 40), 10, 6, [building])
+  expect(Math.hypot(moved.at.x - building.x, moved.at.y - building.y)).toBeGreaterThanOrEqual(22)
 })
 
 test('parked cars are life size and never fill a lot', () => {

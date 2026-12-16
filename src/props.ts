@@ -557,7 +557,12 @@ export function glyphFor(prop: Pick<Prop, 'kind' | 'glyph'>): Glyph {
   return prop.kind === 'spigot' ? 'water' : prop.kind === 'kiosk' ? 'info' : 'toilet'
 }
 
+/** Only parking and toilets get badges; fountains and info boards stand as models alone, to keep the scene uncluttered. */
+export const badged = (glyph: Glyph) => glyph === 'parking' || glyph === 'toilet'
+
 /** A facility to mark: its ground point, where its stem starts (a model's top), and an outward direction past the rim. */
+type Circle = { x: number; y: number; r: number }
+
 export type Badge = { ground: XY; top: XY; glyph: Glyph; label: string; beyond?: XY }
 type Group = { members: Badge[]; glyph: Glyph; label: string; top: XY; ground: XY; beyond?: XY }
 
@@ -586,16 +591,17 @@ export function groupBadges(badges: Badge[], reach: number): Group[] {
  * Lays badges out above their facilities, sliding a crowded one sideways and
  * then up so none overlap. Each keeps its stems to the spots it marks.
  */
-export function layoutBadges(groups: Group[], radius: number, stem: number) {
+export function layoutBadges(groups: Group[], radius: number, stem: number, avoid: Circle[] = []) {
   const placed: XY[] = []
   const step = radius * 2.35
+  const clear = (p: XY) => avoid.every((c) => Math.hypot(c.x - p.x, c.y - p.y) >= c.r + radius)
   return [...groups].sort((a, b) => b.ground.y - a.ground.y).map((group) => {
     const y0 = group.top.y - stem - radius
     let at = { x: group.top.x, y: y0 }
     search: for (let row = 0; row < 6; row++) {
       for (const shift of [0, 1, -1, 2, -2]) {
         const candidate = { x: group.top.x + shift * step, y: y0 - row * step }
-        if (placed.every((p) => Math.hypot(p.x - candidate.x, p.y - candidate.y) >= step - 0.5)) {
+        if (placed.every((p) => Math.hypot(p.x - candidate.x, p.y - candidate.y) >= step - 0.5) && clear(candidate)) {
           at = candidate
           break search
         }
@@ -606,9 +612,10 @@ export function layoutBadges(groups: Group[], radius: number, stem: number) {
   })
 }
 
-export function drawBadges(ctx: Context, badges: Badge[], ratio: number, dark: boolean): Spot[] {
+/** Badges keep clear of the `avoid` circles, the buildings, so none hides a model. */
+export function drawBadges(ctx: Context, badges: Badge[], ratio: number, dark: boolean, avoid: Circle[] = []): Spot[] {
   const radius = 9.5 * ratio
-  const laid = layoutBadges(groupBadges(badges, radius * 3.2), radius, 7 * ratio)
+  const laid = layoutBadges(groupBadges(badges, radius * 3.2), radius, 7 * ratio, avoid)
   ctx.save()
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'

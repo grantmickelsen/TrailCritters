@@ -3,7 +3,7 @@ import { foliage } from './foliage'
 import { atmosphere } from './atmosphere'
 import { waterBuffers, waterLayer } from './water'
 import { sharedRouteColor } from './model'
-import { drawBadges, drawLots, glyphFor, type Badge, type Site, type Spot } from './props'
+import { badged, drawBadges, drawLots, glyphFor, type Badge, type Site, type Spot } from './props'
 
 type Vertex = Surface['vertices'][number] & { x: number; y: number }
 type XY = { x: number; y: number }
@@ -342,7 +342,8 @@ export function draw(canvas: HTMLCanvasElement, model: Surface, camera: Camera, 
       badges.push({ ground: at, top: at, glyph: glyphFor(prop), label: prop.label,
         beyond: { x: at.x - centre.x, y: at.y - centre.y } })
     }
-    spots.unshift(...drawBadges(ctx, badges, ratio, dark))
+    spots.unshift(...drawBadges(ctx, badges.filter((badge) => badged(badge.glyph)), ratio, dark,
+      plants.models.map(({ placed }) => placed.spot)))
   }
   reports.forEach(({ anchor, color }, index) => {
     const { x, y } = project(...anchor)
