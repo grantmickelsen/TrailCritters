@@ -103,9 +103,6 @@ export default defineConfig({
         for (const path of readdirSync('public')) {
           if (path !== 'data' && path !== 'terrain') cpSync(join('public', path), join(target, path), { recursive: true })
         }
-        if (process.env.VITE_TRAILCRITTERS_THUMBNAIL_PILOT === '1') {
-          cpSync('src/thumbnail-pilot', join(target, 'art', 'thumbnail-pilot'), { recursive: true })
-        }
         const placeDir = join(target, placeSearchPath.slice(1))
         mkdirSync(placeDir, { recursive: true })
         for (const [name, data] of placeAssets) writeFileSync(join(placeDir, name + '.bin'), data)

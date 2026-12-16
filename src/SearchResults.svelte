@@ -9,7 +9,6 @@
   import type { Hit, Meta } from './model'
   import type { NearbyGroup } from './place-search'
   import type { Saved } from './storage'
-  import type { SamplePhotos } from './app-helpers'
 
   export let meta: Meta
   export let offline: boolean
@@ -19,7 +18,6 @@
   export let empty: boolean
   export let hits: Hit[]
   export let nearbyTrails: NearbyGroup[] | undefined
-  export let samplePhotos: SamplePhotos
   export let thumbnailMode: boolean
   export let openTrail: (button: HTMLElement, id: string) => void
   export let openSpecies: (button: HTMLElement, id: string) => void
@@ -66,7 +64,7 @@
         <div role="group" aria-label={label}>
           <p class="result-group" aria-hidden="true">{label}</p>
           {#each items as hit (hit.id)}
-              {@const photo = samplePhotos?.[hit.id]?.url ?? (hit.thumbnail ? root(meta) + hit.thumbnail : undefined)}
+              {@const photo = hit.thumbnail ? root(meta) + hit.thumbnail : undefined}
             <button
               data-key={hit.id}
                 onclick={(event) => kind === 'trail'

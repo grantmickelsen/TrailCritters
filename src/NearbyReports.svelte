@@ -4,7 +4,7 @@
   import ShowQuiet from './ShowQuiet.svelte'
   import type { Filter, Ranked } from './species-list'
   import type { Entry } from './storage'
-  import type { SamplePhotos, ScoredReport } from './app-helpers'
+  import type { ScoredReport } from './app-helpers'
 
   // Off-trail reports from about six miles around the trail midpoint.
   export let failed: boolean
@@ -16,7 +16,6 @@
   export let total: number
   export let hidden: number
   export let trailSightings: Map<string, Entry>
-  export let samplePhotos: SamplePhotos
   export let thumbnailMode: boolean
   export let openSpecies: (id: string, context: true | 'nearby') => void
   export let retry: () => void
@@ -37,7 +36,7 @@
     <p class="report-note">Off-trail reports from an area about 6 miles across around the trail midpoint, most reported first.</p>
     {#if shown.length}<RankHeading />{/if}
     {#each shown as row (row.s.id)}
-      <ReportRow {row} nearby={true} {trailSightings} {samplePhotos} {thumbnailMode} {openSpecies} />
+      <ReportRow {row} nearby={true} {trailSightings} {thumbnailMode} {openSpecies} />
     {:else}
       <p>{!total ? 'No nearby reports yet.'
         : tab === 'animals' ? 'No nearby animal reports yet.' : 'No nearby reports in this group yet.'}</p>

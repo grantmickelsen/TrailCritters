@@ -23,7 +23,6 @@
   import PrivacyPage from './PrivacyPage.svelte'
   import AboutPage from './AboutPage.svelte'
   import { chooseCritter, type Journey } from './critter'
-  import { pilotPhotos } from './wildlife-thumbnails'
   import { center, dateLabel, fold, fresh, grid, localDate, solar, state } from './model'
   import type { Aliases, Box, Guide, Hit, Meta, Point, Posting, ReportSection, Species, Weather } from './model'
   import type { NearbyGroup } from './place-search'
@@ -140,8 +139,7 @@
     restoreFocus = false,
     focusKey = ''
   let journey: Journey | undefined
-  $: samplePhotos = import.meta.env.VITE_TRAILCRITTERS_THUMBNAIL_PILOT === '1' && !!meta?.sample ? pilotPhotos : undefined
-  $: thumbnailMode = !!meta && (!meta.sample || !!samplePhotos)
+  $: thumbnailMode = !!meta && !meta.sample
 
   function openResult(
     button: HTMLElement,
@@ -935,7 +933,7 @@
       {#if suggesting}
         <SearchResults {meta} {offline} {savedHits} failed={searchFailed} loading={searchLoading}
           empty={!!nearbyTrails && !nearbyTrails.length && !hits.length} {hits} {nearbyTrails}
-          {samplePhotos} {thumbnailMode} openTrail={openTrailResult} openSpecies={openSpeciesResult}
+          {thumbnailMode} openTrail={openTrailResult} openSpecies={openSpeciesResult}
           retry={() => (meta ? find(query) : initialize())} retryPlaces={() => find(query)} />
       {/if}
       <span class="visually-hidden" role="status">{searchStatus}</span>
@@ -998,21 +996,21 @@
             Loading field guide…
           </div>
         {:else if page === 'home' || page === 'browse'}
-          <HomePage {page} {meta} {offline} {recent} {samplePhotos} {hasBaseline} browse={() => push('browse')}
+          <HomePage {page} {meta} {offline} {recent} {hasBaseline} browse={() => push('browse')}
             sighting={offline ? undefined : chooseSighting(meta?.featuredSightings, now, startCenter)}
             openSighting={(trailId, speciesId) => openTrail(trailId, false, speciesId)}
             openTrail={(id) => openTrail(id)} openSpecies={openSpeciesResult} />
         {:else if page === 'trail' && trail && book}
           <TrailPage {meta} {book} {hike} {hikeOption} {segmentKeys} {chooseHike} {externalContent} {offline} {now}
             {clock} {reading} {waiting} {tab} setTab={(id) => (tab = id)} {trailSightings} {pickedSpeciesId} {message}
-            {samplePhotos} {thumbnailMode} openSpecies={(id, context) => openSpecies(id, context)}
+            {thumbnailMode} openSpecies={(id, context) => openSpecies(id, context)}
             nearbyLoading={loadingNearby === book}
             retryNearby={() => book?.nearbyPath ? showNearby() : openTrail(trail!.id, true)} {spot} />
         {:else if page === 'species' && animal}
           <SpeciesPage {meta} {animal} {trail} {hike} {hikeOption} {chooseHike} {nearbyDetail} {pair} {sections}
             {reportsOnMap} {focusedReport} {focusReport} {revealSections} bind:reportHeading {externalContent}
             bind:brokenPhoto bind:expanded {trailSightings} inLifeList={stamps.has(animal.id)} {message} {spot}
-            {samplePhotos} {thumbnailMode} {offline} {rank} {ranking} {rankError} {rankTrails} {nearest}
+            {thumbnailMode} {offline} {rank} {ranking} {rankError} {rankTrails} {nearest}
             openTrail={openRankedTrail} />
         {:else if page === 'life'}
           <LifeList {entries} {message} {removed} bind:undoButton importFile={importList}

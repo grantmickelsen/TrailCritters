@@ -7,7 +7,7 @@
   import type { Guide, Meta } from './model'
   import { commonName, displayName, type Filter, type Ranked } from './species-list'
   import type { Entry } from './storage'
-  import type { SamplePhotos, ScoredReport } from './app-helpers'
+  import type { ScoredReport } from './app-helpers'
 
   // Species reported on the trail, or along the chosen route followed by the
   // rest of the full named trail, most reported first.
@@ -22,7 +22,6 @@
   export let scored: ScoredReport[]
   export let onRoute: boolean
   export let trailSightings: Map<string, Entry>
-  export let samplePhotos: SamplePhotos
   export let thumbnailMode: boolean
   export let openSpecies: (id: string, context: true | 'nearby') => void
   export let showAll: () => void
@@ -36,7 +35,7 @@
     <RankHeading />
   {/if}
   {#each shown as row (row.s.id)}
-    <ReportRow {row} nearby={false} {trailSightings} {samplePhotos} {thumbnailMode} {openSpecies} />
+    <ReportRow {row} nearby={false} {trailSightings} {thumbnailMode} {openSpecies} />
   {:else}
     {#if !shownPersonal.length}
       <p>{meta.baseline ? 'Wildlife data pending for the statewide preview.'
@@ -63,7 +62,7 @@
     <p class="report-note">Not reported on this route’s sections. Counts cover the full named trail.</p>
     {#if shownRest.length}<RankHeading />{/if}
     {#each shownRest as row (row.s.id)}
-      <ReportRow {row} nearby={false} {trailSightings} {samplePhotos} {thumbnailMode} {openSpecies} />
+      <ReportRow {row} nearby={false} {trailSightings} {thumbnailMode} {openSpecies} />
     {:else}
       <p>No other trail reports in this group.</p>
     {/each}

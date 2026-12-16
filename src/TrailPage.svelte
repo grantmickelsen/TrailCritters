@@ -9,7 +9,7 @@
   import type { Guide, Hike, HikeOption, Meta, Reading, Species } from './model'
   import { filters, inFilter, leads, rankReports, reportCounts, type Filter } from './species-list'
   import type { Entry } from './storage'
-  import { routeReports, scoreReports, type SamplePhotos } from './app-helpers'
+  import { routeReports, scoreReports } from './app-helpers'
 
   // A trail's field guide: the trail and its trailhead, then the wildlife
   // reported on it and nearby.
@@ -31,7 +31,6 @@
   /** The species chosen in search before this trail, if any. */
   export let pickedSpeciesId: string | undefined
   export let message: string
-  export let samplePhotos: SamplePhotos
   export let thumbnailMode: boolean
   export let openSpecies: (id: string, context: true | 'nearby') => void
   export let retryNearby: () => void
@@ -82,7 +81,7 @@
       data-key={'picked-' + fromSearch.s.id}
       onclick={() => openSpecies(fromSearch!.s.id, true)}
     >
-      <SpeciesArt species={fromSearch.s} {samplePhotos} {thumbnailMode} />
+      <SpeciesArt species={fromSearch.s} {thumbnailMode} />
       <span class="grow">
         <strong class:scientific-only={fromSearch.scientificOnly}>{fromSearch.name}</strong>
         <small>{fromSearch.count.toLocaleString()} {fromSearch.count === 1 ? 'report' : 'reports'}{routeSections ? ' on the full named trail' : ''}</small>
@@ -108,11 +107,11 @@
       </button>{/each}
   </div>
   <TrailReports {meta} {book} {tab} {shown} {shownRest} {rankedRest} {shownPersonal} {hiddenTrail} {scored}
-    onRoute={!!routeSections} {trailSightings} {samplePhotos} {thumbnailMode} {openSpecies} {showAll} />
+    onRoute={!!routeSections} {trailSightings} {thumbnailMode} {openSpecies} {showAll} />
   {#if book.nearby || book.nearbyFailed || book.nearbyPath}
     <NearbyReports failed={!!book.nearbyFailed} {offline} {tab} shown={shownNearby} total={nearbyScored.length}
       hidden={hiddenNearby} deferred={!!book.nearbyPath} loading={nearbyLoading}
-      {trailSightings} {samplePhotos} {thumbnailMode} {openSpecies} retry={retryNearby} {showAll} />
+      {trailSightings} {thumbnailMode} {openSpecies} retry={retryNearby} {showAll} />
   {/if}
   {#if book.credits.length}<details>
       <summary>Observation credits</summary>{#each book.credits as credit}

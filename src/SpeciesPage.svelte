@@ -13,7 +13,7 @@
   import type { Hike, HikeOption, Meta, ReportSection, Species, Trail } from './model'
   import { commonName, displayName, scientificName } from './species-list'
   import type { Entry } from './storage'
-  import { localMedia, type Rank, type SamplePhotos, type ScoredReport } from './app-helpers'
+  import { localMedia, type Rank, type ScoredReport } from './app-helpers'
 
   // A species profile. Opened from a trail, it shows that trail's reports
   // and logs sightings. Opened from search, it ranks trails in view.
@@ -38,7 +38,6 @@
   export let inLifeList: boolean
   export let message: string
   export let spot: (species: Species) => void
-  export let samplePhotos: SamplePhotos
   export let thumbnailMode: boolean
   export let offline: boolean
   export let rank: Rank | undefined
@@ -47,7 +46,7 @@
   export let rankTrails: (species: Species) => void
   export let nearest: () => void
   export let openTrail: (button: HTMLElement, id: string) => void
-  $: photo = samplePhotos?.[animal.id] ?? localMedia(animal)
+  $: photo = localMedia(animal)
 </script>
 
 <div class="block detail">
@@ -60,7 +59,7 @@
   <div class="profile">
     {#if photo}
       <figure>
-        <SpeciesArt species={animal} {samplePhotos} {thumbnailMode} />
+        <SpeciesArt species={animal} {thumbnailMode} />
         <figcaption><a href={photo.source}>{photo.creator}</a> ·
           <a href={photo.licenseUrl}>{photo.license}</a> · {photo.modification}</figcaption>
       </figure>
@@ -74,7 +73,7 @@
           {animal.media.modification}
         </figcaption>
       </figure>
-    {:else}<SpeciesArt species={animal} {samplePhotos} {thumbnailMode} />{/if}
+    {:else}<SpeciesArt species={animal} {thumbnailMode} />{/if}
     <div>
       {#if !reportsOnMap}<h1 tabindex="-1" class:scientific-only={!commonName(animal)}>{displayName(animal)}</h1>{/if}
       {#if commonName(animal)}<p class="scientific"><i>{scientificName(animal)}</i></p>{/if}

@@ -3,7 +3,6 @@ import { months, score, solar, state } from './model'
 import type { Box, Guide, Hike, Point, Posting, Reading, Report, ReportArea, Species } from './model'
 import type { Filter } from './species-list'
 import type { Entry } from './storage'
-import type { pilotPhotos } from './wildlife-thumbnails'
 
 export type Page = 'home' | 'browse' | 'trail' | 'species' | 'life' | 'about' | 'privacy'
 export type ScoredReport = Report & { s: Species; value: number; recent?: string | null }
@@ -27,7 +26,6 @@ export type Screen = {
   query: string
   hikeOptionId: string
 }
-export type SamplePhotos = typeof pilotPhotos | undefined
 export type Photo = NonNullable<Species['media']>
 
 export const pageTitles: Record<Page, string> = {

@@ -4,7 +4,7 @@ The Svelte app reads immutable static files. Search and viewport ranking run in 
 
 ## Open the local preview
 
-On this Windows checkout, double-click **Start Trailcritters.cmd** when the preview is stopped. It prefers the bundled Node runtime because the older system installation cannot build Vite. The server listens only on localhost. A running preview is available at [localhost:4173](http://localhost:4173/).
+With Node 22.13 or later, run `npm ci`, `npm run build` and `npm run preview`. The preview listens only on localhost, at [localhost:4173](http://localhost:4173/).
 
 - [Sample field guide](http://localhost:4173/) uses mapped California trails and simulated wildlife reports. Try **Ridge Trail**, **Callipepla**, **Bobcat** and **Golden Canyon Trail**. Choose a trail from the species results to record a sighting. Try **Life list** to remove, undo, import or export sightings.
 - [California map](http://localhost:4173/?catalog=california) uses the earlier geometry-only trail catalog. The [statewide field guide](http://127.0.0.1:4174/) runs separately after staging the December production build and uses real wildlife records. Search for **Mist Trail** in Yosemite National Park. Open **About the data** for coverage, release metadata, credits and downloadable geometry. The statewide data is generated locally and excluded from Git.

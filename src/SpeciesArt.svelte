@@ -1,13 +1,12 @@
 <script lang="ts">
   import { art, type Species } from './model'
-  import { localMedia, type SamplePhotos } from './app-helpers'
+  import { localMedia } from './app-helpers'
   import WildlifeIcon from './WildlifeIcon.svelte'
   import WildlifeThumbnail from './WildlifeThumbnail.svelte'
   export let species: Species
-  export let samplePhotos: SamplePhotos
   export let thumbnailMode: boolean
   $: index = art(species)
-  $: photo = samplePhotos?.[species.id] ?? localMedia(species)
+  $: photo = localMedia(species)
   $: fallback = thumbnailMode && index === 8
 </script>
 

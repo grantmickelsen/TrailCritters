@@ -2,12 +2,10 @@
   import ArrowRight from '@lucide/svelte/icons/arrow-right'
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import AreaLabel from './AreaLabel.svelte'
-  import WildlifeThumbnail from './WildlifeThumbnail.svelte'
   import FeaturedSightingCard from './FeaturedSightingCard.svelte'
   import type { Choice } from './featured-sighting'
   import type { Meta } from './model'
   import type { Saved } from './storage'
-  import type { SamplePhotos } from './app-helpers'
 
   // Featured trails on the home page, or every overview trail when browsing.
   // Offline, the saved trail guides take their place.
@@ -15,7 +13,6 @@
   export let meta: Meta
   export let offline: boolean
   export let recent: Saved[]
-  export let samplePhotos: SamplePhotos
   export let hasBaseline: boolean
   export let browse: () => void
   export let openTrail: (id: string) => void
@@ -67,17 +64,15 @@
     <div class="locals">
       {#each [[0, 'Mule Deer'], [1, 'California Quail'], [4, 'California Poppy']] as item}
           {@const id = 's-' + item[0]}
-          {@const photo = samplePhotos?.[id]}
         <button
             data-key={id}
               onclick={(event) => openSpecies(event.currentTarget, id)}
         >
           <span
             class="art"
-              class:wildlife-thumbnail={!!photo}
             style:--x={Number(item[0]) % 3}
             style:--y={Math.floor(Number(item[0]) / 3)}
-            >{#if photo}<WildlifeThumbnail url={photo.url} />{/if}</span>{item[1]}
+            ></span>{item[1]}
         </button>
       {/each}
     </div>
