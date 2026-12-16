@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { expect, test } from 'vitest'
-import { contextBucket, contextFlags, facilityLabel, spacesLabel, type Facility } from '../src/context'
+import { contextBucket, contextFlags, facilityLabel, spacesLabel, trailheads, type Facility } from '../src/context'
 import {
   badged, blocked, clip, glyphFor, groupBadges, layoutBadges, modelHeight, modelReach, parkedCars, placeModel, propScale, rimPoint,
   spotAt, standing, trailhead, type Badge,
@@ -164,7 +164,7 @@ test('the build writes one area table, small list buckets and optional facility 
     const data = readContext(release, join(folder, 'context'))
     expect(contextFacilities(data)['osm-w-1']).toHaveLength(2)
     const dir = writeTrailContext(data, join(folder, 'dist'))
-    expect(dir).toBe('/trail-context-v1/' + release)
+    expect(dir).toBe('/trail-context-v2/' + release)
     const read = (name: string) => JSON.parse(readFileSync(join(folder, 'dist', dir!.slice(1), name), 'utf8'))
     expect(read('areas.json')[read(contextBucket('osm-w-1') + '.json')['osm-w-1'][0]].aka)
       .toEqual(['San Bernardino National Forest'])
@@ -216,7 +216,8 @@ test('featured trails are well-equipped day hikes with the most sightings, one p
     },
   }
   const trail = (id: string, visits: number, miles = 3, rich = true): FeaturedCandidate =>
-    ({ id, name: id, anchor: [0, 0], rich, length_m: miles * 1609.344, visits, species: Math.round(visits / 2) })
+    ({ id, name: id, anchor: [0, 0], lines: [[[0, 0], [0.02, 0]]], rich,
+      length_m: miles * 1609.344, visits, species: Math.round(visits / 2) })
   const candidates = [
     trail('sameArea', 500), trail('lagoon', 300), trail('busy', 900), trail('edgewood', 800),
     // Each of these has more sightings but is not a well-equipped day hike in a named area.
@@ -230,4 +231,13 @@ test('featured trails are well-equipped day hikes with the most sightings, one p
   // Fewer than three qualifying trails keep the release's own list.
   expect(featuredTrails(candidates.filter((t) => t.id !== 'lagoon'), context)).toBeUndefined()
   expect(featuredTrails(candidates, undefined)).toBeUndefined()
+})
+
+test('trailhead chips keep amenities at opposite ends separate and skip interior junctions', () => {
+  const west: Point = [-122.29, 37.47], junction: Point = [-122.285, 37.47], east: Point = [-122.28, 37.47]
+  const parking: Facility = { k: 'parking', c: west, a: 1 }
+  const toilet: Facility = { k: 'toilet', c: east, a: 1 }
+  const water: Facility = { k: 'water', c: junction, a: 1 }
+  expect(trailheads([[west, junction], [junction, east], [east, junction]], [parking, toilet, water]))
+    .toEqual([{ name: 'West end', flags: 'p' }, { name: 'East end', flags: 't' }])
 })

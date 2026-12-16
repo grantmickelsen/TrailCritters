@@ -6,13 +6,14 @@ import {
   contextBucket,
   contextBuckets,
   contextFlags,
+  trailheads,
   type AreaContext,
   type ContextBucket,
   type Facility,
 } from '../src/context'
 import type { Basic, Trail } from '../src/model'
 
-export const contextPath = '/trail-context-v1/'
+export const contextPath = '/trail-context-v2/'
 export type TrailContextSource = {
   format: string
   release: string
@@ -64,12 +65,12 @@ export function writeTrailContext(data: TrailContextSource | undefined, output: 
 }
 
 const mile = 1609.344
-export type FeaturedCandidate = Pick<Trail, 'id' | 'name' | 'anchor' | 'rich' | 'length_m'> & {
+export type FeaturedCandidate = Pick<Trail, 'id' | 'name' | 'anchor' | 'rich' | 'length_m' | 'lines'> & {
   visits: number
   species: number
 }
 export const featuredCandidate = (t: Trail): FeaturedCandidate => ({
-  id: t.id, name: t.name, anchor: t.anchor, rich: t.rich, length_m: t.length_m,
+  id: t.id, name: t.name, anchor: t.anchor, rich: t.rich, length_m: t.length_m, lines: t.lines,
   visits: t.visits ?? 0, species: t.rows.length,
 })
 
@@ -85,9 +86,9 @@ export function featuredTrails(candidates: FeaturedCandidate[], data: TrailConte
   const chosen: Basic[] = []
   const eligible = candidates.filter((t) => {
     const context = data.trails[t.id]
-    const flags = contextFlags(context?.x ?? [])
     return context?.a !== undefined && hikeName(t.name) && t.rich && t.length_m >= mile && t.length_m <= 12 * mile
-      && [...'ptw'].every((flag) => flags.includes(flag))
+      && contextFlags(context.x ?? []) === 'ptw'
+      && trailheads(t.lines, context.x ?? []).some(({ flags }) => flags === 'ptw')
   })
   eligible.sort((a, b) => b.visits - a.visits || b.species - a.species || a.id.localeCompare(b.id))
   for (const t of eligible) {

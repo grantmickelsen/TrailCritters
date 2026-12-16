@@ -1,5 +1,6 @@
 import SunCalc from 'suncalc'
 import config from '../scoring.json'
+import type { Facility } from './context'
 
 export type Point = [number, number]
 export type Box = [number, number, number, number]
@@ -95,6 +96,7 @@ export type FeaturedSighting = {
 }
 export type ReportArea = { label: string; lines: Point[][]; reports: Record<string, [number, number]> }
 export type Guide = {
+  facilities?: Facility[]
   trail: Trail
   taxa: Record<string, Species>
   credits: Credit[]

@@ -74,6 +74,19 @@ test('searching Mist Trail gives one Yosemite result', async ({ page }) => {
   await expect(page.locator('.area')).toHaveText('Yosemite National Park')
 })
 
+test('searching Tuolumne Meadows shows gateway trails without loading the statewide text index', async ({ page }) => {
+  const searchAssets: string[] = []
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith('/search-v3/')) searchAssets.push(path)
+  })
+  await page.getByRole('textbox', { name: 'Search trails, species, cities or ZIPs' }).fill('Tuolumne Meadows')
+  const nearby = page.getByRole('group', { name: 'Trails near Tuolumne Meadows' })
+  await expect(nearby.getByRole('button', { name: /Elizabeth Lake Trail/ })).toBeVisible()
+  expect(searchAssets.some(path => path.includes('/lookup-'))).toBe(true)
+  expect(searchAssets.some(path => path.endsWith('/index.json'))).toBe(false)
+})
+
 test('tule elk are named Elk, and the old GBIF name still finds them', async ({ page }) => {
   const search = page.getByRole('textbox', { name: 'Search trails, species, cities or ZIPs' })
   const species = page.getByRole('group', { name: 'Species', exact: true }).getByRole('button')
@@ -87,11 +100,17 @@ test('tule elk are named Elk, and the old GBIF name still finds them', async ({ 
 })
 
 test('Edgewood Trail names its preserve and the facilities at its trailhead', async ({ page }) => {
+  const guideDownload = page.waitForResponse(response => /\/trail-guides-v2\/.*\/guides-\d+\.bin$/.test(response.url()))
   await page.locator('.trail-row').filter({ hasText: 'Edgewood Trail' }).click()
   await expect(page.getByRole('heading', { name: 'Edgewood Trail', level: 1 })).toBeVisible()
+  expect((await (await guideDownload).body()).byteLength).toBeLessThan(384 * 1024)
   await expect(page.locator('.area')).toHaveText('Edgewood Park and Nature Preserve')
-  await expect(page.getByRole('list', { name: 'Mapped at the trailhead' }).getByRole('listitem'))
+  await expect(page.getByRole('list', { name: 'Mapped near the east end' }).getByRole('listitem'))
     .toHaveText(['Parking', 'Toilet', 'Water'])
+  await expect(page.getByText('West end', { exact: true })).toBeVisible()
+  await expect(page.getByText('No amenities mapped here', { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Before you go' }))
+    .toHaveAttribute('href', 'https://www.smcgov.org/parks/edgewood-park-natural-preserve')
 })
 
 for (const name of ['Edgewood Trail', 'Mist Trail'])

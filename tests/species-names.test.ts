@@ -55,7 +55,7 @@ test('search finds a corrected species by new and old names without touching rel
     { id: 't1', kind: 'trail', name: 'Elk Trail', area: 'Elk Park', anchor: [-122.123456, 38.5], terms: ['elk trail'] },
   ]))
   const path = writeSearchIndex('r1', data, output, trails, {}, new Map([['7', elk]]))
-  expect(path).toMatch(/^\/search-v2\/r1\/[0-9a-f]{12}\/index\.json$/)
+  expect(path).toMatch(/^\/search-v3\/r1\/[0-9a-f]{12}\/index\.json$/)
   expect(readFileSync(join(source, 'search-3.json'), 'utf8')).toBe(original)
   const index = JSON.parse(readFileSync(join(output, path), 'utf8'))
   expect(index.species).toEqual([['7', 'Elk', '', '', [], ['cervus canadensis', 'cervus elaphus', 'red deer', 'tule elk']]])

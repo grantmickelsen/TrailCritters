@@ -1,5 +1,6 @@
 """Fail closed on incomplete or over-budget Pages artifacts, before any upload."""
 import argparse
+from collections import Counter
 import gzip
 import json
 from pathlib import Path
@@ -17,7 +18,7 @@ from pipeline.thumbnails import PHOTO_NAME
 MANIFEST_BUCKETS=16
 CLIENT_META=re.compile(r"/client-meta-v1/[a-z0-9-]+/[0-9a-f]{12}/meta\.json")
 MANIFEST_PARTS=re.compile(r"/manifest-v1/[a-z0-9-]+/[0-9a-f]{12}")
-SEARCH_INDEX=re.compile(r"/search-v2/[a-z0-9-]+/[0-9a-f]{12}/index\.json")
+SEARCH_INDEX=re.compile(r"/search-v3/[a-z0-9-]+/[0-9a-f]{12}/index\.json")
 
 
 def search_bucket(term):
@@ -102,9 +103,10 @@ def check(root,preview=None):
         if merged != manifest[kind]:
             raise ValueError(f"Manifest parts for {kind} do not match the release")
     search_path=pointer.get("searchIndex")
-    if not search_path or not SEARCH_INDEX.fullmatch(search_path) or not search_path.startswith(f"/search-v2/{release}/"):
+    if not search_path or not SEARCH_INDEX.fullmatch(search_path) or not search_path.startswith(f"/search-v3/{release}/"):
         raise ValueError("Missing or misplaced search index")
-    search=json.loads((root/search_path.lstrip("/")).read_bytes())
+    search_file=root/search_path.lstrip("/")
+    search=json.loads(search_file.read_bytes())
     if (len(search["trails"]) < len(manifest["trail"]) // 2
             or any(row[0] not in manifest["trail"] or not 0 <= row[2] < len(search["areas"]) for row in search["trails"])):
         raise ValueError("Search index trails do not match the release")
@@ -113,11 +115,27 @@ def check(root,preview=None):
         raise ValueError("Search index species do not match the release")
     if any(species_names[sid] != fix["name"] for sid,fix in fixes.items() if sid in species_names):
         raise ValueError("Search does not carry every corrected species name")
+    def search_rows(index):
+        return Counter(
+            [json.dumps([*row[:2], index["areas"][row[2]], *row[3:]]) for row in index["trails"]]
+            + [json.dumps(row) for row in index["species"]]
+        )
+    search_parts=list(search_file.parent.glob("part-*.json"))
+    merged_rows=Counter()
+    for part in search_parts:
+        merged_rows.update(search_rows(json.loads(part.read_bytes())))
+    if merged_rows != search_rows(search):
+        raise ValueError("Search parts do not match the full index")
+    for i in range(64):
+        lookup=json.loads((search_file.parent/f"lookup-{i}.json").read_bytes())
+        if any(search_bucket(key) != i or not all(type(p) is int and 0 <= p < len(search_parts) for p in positions)
+               for key,positions in lookup.items()):
+            raise ValueError("Invalid search part lookup")
     guides=pointer.get("trailGuides")
     if guides:
-        if guides != "/trail-guides-v1/" + release:
+        if guides != "/trail-guides-v2/" + release:
             raise ValueError("Invalid trail guide location")
-        guide_dir=root/"trail-guides-v1"/release
+        guide_dir=root/guides.lstrip("/")
         indexes=[guide_dir/f"index-{i}.json" for i in range(64)]
         locations={tid: number for part in indexes for tid,number in json.loads(part.read_bytes()).items()}
         if locations.keys() != manifest["trail"].keys() or not all(type(n) is int and n >= 0 for n in locations.values()):
@@ -125,6 +143,9 @@ def check(root,preview=None):
         if {p.name for p in guide_dir.iterdir()} != ({p.name for p in indexes}
                 | {f"guides-{n}.bin" for n in locations.values()}):
             raise ValueError("Incomplete trail guide bundles")
+        for n,total in Counter(locations.values()).items():
+            if total > 1 and (guide_dir/f"guides-{n}.bin").stat().st_size > 128*1024:
+                raise ValueError("A bundle with several trail guides exceeds the transfer target")
     shown=pointer.get("featured")
     if shown is not None and (len(shown) < 3 or any(t["id"] not in manifest["trail"] for t in shown)):
         raise ValueError("Featured trails must name at least three trails in the release")
@@ -175,7 +196,8 @@ def check(root,preview=None):
     for asset in place_assets:
         if get("/"+asset.relative_to(root).as_posix()).content != asset.read_bytes():
             raise ValueError("Preview place search index mismatch")
-    for path in (client_meta, search_path, parts_dir + "/species-0.json"):
+    search_dir=search_path.rsplit("/",1)[0]
+    for path in (client_meta, search_path, search_dir + "/lookup-0.json", search_dir + "/part-0.json", parts_dir + "/species-0.json"):
         if get(path).content != (root/path.lstrip("/")).read_bytes():
             raise ValueError("Preview release lookup mismatch: " + path)
     if fragments and get(fragments+"/0.json").content!=(fragment_dir/"0.json").read_bytes():

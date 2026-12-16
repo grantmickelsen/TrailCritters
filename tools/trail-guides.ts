@@ -70,24 +70,14 @@ export function writeTrailGuides(
         }
       }
     }
-    const bytes = gzipSync(JSON.stringify(bundle), { level: 2 })
+    const bytes = gzipSync(JSON.stringify(bundle), { level: 4 })
     if (bytes.length > 128 * 1024 && records.length > 1) {
       const middle = records.length >> 1
-      const area = records[middle].area
-      let split = middle
-      if (nearby?.[area]) {
-        // Keep one copy of a dense area's reports and taxa in the bundle.
-        while (split > 0 && records[split - 1].area === area) split--
-        if (!split) {
-          split = middle
-          while (split < records.length && records[split].area === area) split++
-        }
-      }
-      if (split < records.length) {
-        pack(records.slice(0, split))
-        pack(records.slice(split))
-        return
-      }
+      // Dense areas can still share taxa within a pack, but a single area
+      // must never keep several trails together past the transfer target.
+      pack(records.slice(0, middle))
+      pack(records.slice(middle))
+      return
     }
     for (const { id } of records) lookup[searchBucket(id)][id] = bundles.length
     bundles.push(bytes)
@@ -105,7 +95,7 @@ export function writeTrailGuides(
     console.log('Trail guide bundles exceed the remaining site file budget, using release shards')
     return { featuredSightings, fragments }
   }
-  const dir = '/trail-guides-v1/' + release
+  const dir = '/trail-guides-v2/' + release
   const target = join(output, dir.slice(1))
   mkdirSync(target, { recursive: true })
   lookup.forEach((part, i) => writeFileSync(join(target, 'index-' + i + '.json'), JSON.stringify(part)))

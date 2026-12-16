@@ -12,7 +12,7 @@ A park checklist tells me what lives in Yosemite. I wanted to know where to look
 
 1. Open [trailcritters.pages.dev](https://trailcritters.pages.dev/) and choose **Skip** on the welcome guide.
 2. Under **Featured trails**, choose **Edgewood Trail**. Every page has its own link, so you can share it: [/trail/osm-w-235394508](https://trailcritters.pages.dev/trail/osm-w-235394508).
-3. Under the trail name, **Edgewood Park and Nature Preserve** comes from Overture, with the **Parking**, **Toilet** and **Water** chips for what is mapped at a trail end. **Before you go** opens the park's own page.
+3. Under the trail name, **Edgewood Park and Nature Preserve** comes from Overture. The **East end** lists mapped parking, toilets, and water. The **West end** has no amenities in the map data. **Before you go** opens San Mateo County’s park page.
 4. On the 3D terrain, the round badges mark parking lots and toilets. Hover to see a lot's estimated spaces and surface. Drag to rotate. **Map** switches to the 2D map.
 5. In the **Field guide**, choose **Mammals**, then a species, to see its seasonal records, and **Spotted it!** to add it to your life list. The browser's Back button returns to the trail.
 6. Search for **Lands End**, **Bobcat**, **Tuolumne Meadows** or a ZIP code. Results list real hikes before short spurs, with each trail's length.
@@ -23,8 +23,8 @@ A park checklist tells me what lives in Yosemite. I wanted to know where to look
 Overture is the hike-planning layer around each trail, from release `2026-11-18.0`:
 
 - **Where the trail is.** Base land use names the protected area for 16,193 of 21,540 trails. The app shows the area's current name and keeps its other names, so John Wayne National Forest is still recognizable to anyone who knows it as San Bernardino National Forest.
-- **What is at the trailhead.** Base infrastructure and road surfaces put parking, toilet or water chips on 10,090 trails, and the 3D terrain draws lots with estimated spaces and paved or dirt surfaces, outhouses, information boards and water posts.
-- **Which trails to feature.** Featured trails are 1–12 mile day hikes with parking, a toilet and water mapped, one per area, ranked by wildlife reports.
+- **What is at the trailhead.** Base infrastructure and road surfaces map parking, toilets, or drinking water near trail ends. The guide lists facilities by end. The 3D terrain draws lots with estimated spaces and surfaces, plus outhouses, information boards, and water posts.
+- **Which trails to feature.** Featured trails are 1–12 mile day hikes with parking, a toilet, and water mapped near the same end, one per area, ranked by wildlife reports.
 - **How to get there.** Divisions add 3,159 gateway towns, such as Tuolumne Meadows, to place search.
 - **Where the wildlife was.** Transportation segments check which stretches of a named trail can carry section-level wildlife reports.
 

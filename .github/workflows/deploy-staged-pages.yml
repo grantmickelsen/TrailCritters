@@ -139,4 +139,11 @@ jobs:
             wait_for_live_asset "$guides/index-0.json" "${guides#/}/index-0.json"
             wait_for_live_asset "$guides/guides-0.bin" "${guides#/}/guides-0.bin"
           fi
+          tile_path=$(jq -er '.tiles[0].path' "$RUNNER_TEMP/pages-site/data/$REVIEWED_RELEASE/meta.json")
+          head -c 127 "$RUNNER_TEMP/pages-site/data/$REVIEWED_RELEASE/$tile_path" > "$RUNNER_TEMP/expected-range"
+          status=$(curl --fail --silent --show-error --retry 3 --max-time 20 \
+            --range 0-126 --write-out '%{http_code}' -o "$RUNNER_TEMP/live-range" \
+            "$live/r/data/$REVIEWED_RELEASE/$tile_path")
+          test "$status" = 206
+          cmp "$RUNNER_TEMP/expected-range" "$RUNNER_TEMP/live-range"
           echo "Live release $REVIEWED_RELEASE at $live" >> "$GITHUB_STEP_SUMMARY"

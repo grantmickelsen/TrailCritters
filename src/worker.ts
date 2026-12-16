@@ -4,6 +4,7 @@ import { rankSearch, searchEntries, type CompactSearch, type Entry } from './rel
 import { postingBytes } from './posting-bytes'
 import { nearbyGroups, placeAsset, placeQuery } from './place-search'
 import type { PlaceIndex } from './place-search'
+import { searchBucket } from './search-bucket'
 import { center, distance, fold, fresh, intersects, overlaps, score } from './model'
 import type { Box, Hit, Meta, Posting, Species, Weather } from './model'
 
@@ -23,7 +24,7 @@ type PostingRef = Manifest['postings'][string][number]
 const postingCache = new Map<string, Promise<PostingShard>>()
 const searchIndexes = new Map<string, Promise<Entry[]>>()
 
-/** The compact search index, downloaded once per release and searched here on every keystroke. */
+/** Parsed compact records, reused across keystrokes. */
 function loadSearchIndex(url: string) {
   let entries = searchIndexes.get(url)
   if (!entries) {
@@ -32,8 +33,28 @@ function loadSearchIndex(url: string) {
       throw error
     })
     searchIndexes.set(url, entries)
+    if (searchIndexes.size > 48) searchIndexes.delete(searchIndexes.keys().next().value!)
   }
   return entries
+}
+
+async function compactEntries(url: string, q: string, token: number) {
+  if (q.length < 3) {
+    // Give people time to finish typing before fetching for a broad query.
+    await new Promise(resolve => setTimeout(resolve, 180))
+    if (token !== latestSearch) return []
+  }
+  if (!url.startsWith('/search-v3/') || q.length === 1 || searchIndexes.has(url)) return loadSearchIndex(url)
+  const folder = url.slice(0, -'/index.json'.length)
+  const grams = [...new Set([q.slice(0, 4), q.slice(-4)])]
+  const results = await Promise.all(grams.map(async (gram) => {
+    const lookup = await json<Record<string, number[]>>(`${folder}/lookup-${searchBucket(gram)}.json`)
+    return Object.hasOwn(lookup, gram) ? lookup[gram] : []
+  }))
+  if (token !== latestSearch) return []
+  const parts = results[0].filter(part => results.length === 1 || results[1].includes(part))
+  if (parts.length > 8) return loadSearchIndex(url)
+  return (await Promise.all(parts.map(part => loadSearchIndex(`${folder}/part-${part}.json`)))).flat()
 }
 const placeIndexes = new Map<string, Promise<PlaceIndex>>()
 let placeKeys: Promise<Set<string>> | undefined
@@ -101,7 +122,7 @@ async function run(job: Job) {
   }
   async function textSearch(q: string): Promise<Hit[]> {
     if (!q) return []
-    const entries = await (meta.searchIndex ? loadSearchIndex(meta.searchIndex) : shardEntries())
+    const entries = await (meta.searchIndex ? compactEntries(meta.searchIndex, q, job.token) : shardEntries())
     if (latestSearch !== job.token) return []
     // The compact index already points duplicate trail pieces at their trail;
     // release shards keep spare matches so pieces can fold into one result.

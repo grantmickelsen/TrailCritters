@@ -78,7 +78,10 @@
   try {
     const start = savedStart(localStorage.getItem(welcomeKey))
     if (start !== undefined) {
-      if (start) startCenter = start
+      if (start) {
+        startCenter = start
+        snap = 0
+      }
       showWelcome = false
     }
   } catch {
@@ -86,7 +89,10 @@
   }
 
   async function finishWelcome(point?: Point) {
-    if (point) startCenter = point
+    if (point) {
+      startCenter = point
+      snap = 0
+    }
     showWelcome = false
     try {
       localStorage.setItem(welcomeKey, JSON.stringify(startCenter ?? null))
@@ -115,6 +121,7 @@
     message = '',
     removed: Entry | undefined,
     undoButton: HTMLButtonElement | undefined
+  let savedGuidesReady: Promise<void> | undefined
   let weather: Weather = {},
     waiting = false,
     rank: Rank | undefined,
@@ -228,11 +235,11 @@
     viewport?.addEventListener('resize', resizeSearch)
     viewport?.addEventListener('scroll', resizeSearch)
     resizeSearch()
+    savedGuidesReady = saved()
+      .then((items) => { recent = items })
+      .catch(() => {})
     initialize()
     refreshList().catch(() => {})
-    saved()
-      .then((items) => (recent = items))
-      .catch(() => {})
     theme.addEventListener('change', switchTheme)
     schedule()
     return () => {
@@ -678,6 +685,8 @@
     loading = true
     failed = false
     waiting = false
+    if (offline) await savedGuidesReady
+    if (token !== navigation) return
     const cached = recent.find((r) => r.id === id)
     try {
       let opened: Guide

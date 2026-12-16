@@ -550,10 +550,29 @@ nav button:last-child {
 }
 .facility-chips {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+.trailhead-entrances {
+  display: grid;
+  gap: 6px;
+}
+.trailhead-entrance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 800;
+}
+.trailhead-entrance > span {
+  min-width: 54px;
+}
+.trailhead-entrance small {
+  font-weight: 600;
 }
 .facility-chips li {
   display: inline-flex;

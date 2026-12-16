@@ -6,7 +6,7 @@ export const placeSearchPath = '/place-trails-v1/'
 export const zipCentersAsset = 'zip-centers'
 
 export async function placeAsset<T>(name: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(placeSearchPath + name + '.bin', { signal })
+  const response = await fetch(placeSearchPath + name + '.bin', { signal: signal ?? AbortSignal.timeout(25_000) })
   if (!response.ok || !response.body) throw Error('Place index unavailable')
   return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json()
 }

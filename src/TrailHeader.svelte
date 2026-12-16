@@ -8,11 +8,13 @@
   import type { Hike, HikeOption, Meta, Reading, Trail } from './model'
   import { secondaryLayers } from './features'
   import { weatherLine } from './app-helpers'
+  import type { Facility } from './context'
 
   // The trail's name, protected area and trailhead facilities, route
   // options, length and climb, and the season and time of day.
   export let meta: Meta
   export let trail: Trail
+  export let facilities: Facility[] | undefined
   export let hike: Hike | undefined
   export let hikeOption: HikeOption | undefined
   export let chooseHike: (id: string) => void
@@ -23,7 +25,7 @@
 </script>
 
 <h1 tabindex="-1">{trail.name}</h1>
-<TrailArea {meta} id={trail.id} area={trail.area} {externalContent} />
+<TrailArea {meta} id={trail.id} lines={trail.lines} area={trail.area} savedFacilities={facilities} {externalContent} />
 {#if trail.rich}<strong class="badge"><Leaf size={16} /> Lots of life</strong>{/if}
 {#if hike}<HikeOptions {hike} option={hikeOption} select={chooseHike} />{/if}
 {#if !hikeOption}<div class="facts">

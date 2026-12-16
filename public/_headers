@@ -37,11 +37,20 @@
 /search-v2/*
   Cache-Control: public, max-age=31536000, immutable
 
+/search-v3/*
+  Cache-Control: public, max-age=31536000, immutable
+
 # Built from a release by the app build, so a rebuild can change them in place.
 /trail-guides-v1/*
   Cache-Control: public, max-age=3600
 
+/trail-guides-v2/*
+  Cache-Control: public, max-age=3600
+
 /trail-context-v1/*
+  Cache-Control: public, max-age=3600
+
+/trail-context-v2/*
   Cache-Control: public, max-age=3600
 
 /trail-fragments-v1/*

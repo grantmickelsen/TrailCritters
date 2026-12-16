@@ -6,7 +6,8 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fold, type Box, type Meta, type Trail } from '../src/model'
-import { manifestBucket, manifestBuckets, type CompactSearch } from '../src/release-index'
+import { manifestBucket, manifestBuckets, type CompactSearch, type CompactTrail } from '../src/release-index'
+import { searchBucket } from '../src/search-bucket'
 import type { NameFix } from '../src/species-names'
 
 const hash = (...parts: string[]) => {
@@ -58,7 +59,8 @@ type Item = { id: string; kind: string; name: string; terms: string[]; area?: st
   areas?: Box[]; group?: string; thumbnail?: string }
 
 /**
- * One compact index of every trail and species name, searched in the browser.
+ * Compact search records and substring lookups. Selective queries fetch only
+ * the relevant parts. Broad queries can still read the whole index once.
  * Trails carry length and record counts so stubs rank below real hikes, and
  * duplicate pieces of a trail point at that trail.
  */
@@ -98,7 +100,45 @@ export function writeSearchIndex(
   index.trails.sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]))
   index.species.sort((a, b) => a[0].localeCompare(b[0]))
   const text = JSON.stringify(index)
-  const path = `/search-v2/${release}/${hash(text)}`
-  write(output, path, { 'index.json': text })
+  const files: Record<string, string> = { 'index.json': text }
+  const lookup = Array.from({ length: 64 }, () => new Map<string, number[]>())
+  let part = 0
+  function writePart(trails: CompactSearch['trails'], species: CompactSearch['species']) {
+    const grams = new Set<string>()
+    for (const [name, terms] of [
+      ...trails.map(row => [row[1], row[7]] as const),
+      ...species.map(row => [row[1], row[5]] as const),
+    ]) {
+      for (const term of [fold(name), ...terms]) {
+        for (let length = 2; length <= 4; length++) {
+          for (let start = 0; start + length <= term.length; start++) grams.add(term.slice(start, start + length))
+        }
+      }
+    }
+    for (const gram of grams) {
+      const bucket = lookup[searchBucket(gram)]
+      const hits = bucket.get(gram)
+      if (hits) hits.push(part)
+      else bucket.set(gram, [part])
+    }
+    const localAreas = new Map<number, number>()
+    const rows = trails.map(([id, name, area, ...rest]): CompactTrail => {
+      if (!localAreas.has(area)) localAreas.set(area, localAreas.size)
+      return [id, name, localAreas.get(area)!, ...rest]
+    })
+    files[`part-${part++}.json`] = JSON.stringify({
+      areas: [...localAreas.keys()].map(i => index.areas[i]), trails: rows, species,
+    })
+  }
+  // Keep related names in the same part, irrespective of the source's id order.
+  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
+  const namedTrails = index.trails.map(row => ({ row, name: fold(row[1]) })).sort(byName)
+  const namedSpecies = index.species.map(row => ({ row, name: fold(row[1]) })).sort(byName)
+  const partSize = 384
+  for (let i = 0; i < namedTrails.length; i += partSize) writePart(namedTrails.slice(i, i + partSize).map(x => x.row), [])
+  for (let i = 0; i < namedSpecies.length; i += partSize) writePart([], namedSpecies.slice(i, i + partSize).map(x => x.row))
+  lookup.forEach((bucket, i) => { files[`lookup-${i}.json`] = JSON.stringify(Object.fromEntries(bucket)) })
+  const path = `/search-v3/${release}/${hash(...Object.entries(files).flat())}`
+  write(output, path, files)
   return path + '/index.json'
 }

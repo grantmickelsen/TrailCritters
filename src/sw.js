@@ -77,11 +77,11 @@ self.addEventListener('fetch',event=>{
    }catch{return await cache.match(event.request,{ignoreVary:true})||Response.error()}
   })())
  }else if((path.startsWith('/terrain/')&&path.endsWith('.bin'))||/^\/data\/[a-z0-9-]+\/sections-\d+\.json$/.test(path)
-  ||/^\/trail-context-v1\/[a-z0-9-]+\/(?:(?:detail-)?\d+|areas)\.json$/.test(path)){
+  ||/^\/trail-context-v[12]\/[a-z0-9-]+\/(?:(?:detail-)?\d+|areas)\.json$/.test(path)){
   event.respondWith((async()=>{
    // Overture context is release-addressed, like sections, and both are small.
    const cache=await caches.open(path.endsWith('.bin')?'trailcritters-terrain-v4'
-    :path.startsWith('/trail-context-v1/')?'trailcritters-context-v1':'trailcritters-sections-v1')
+    :path.startsWith('/trail-context-')?'trailcritters-context-v1':'trailcritters-sections-v1')
    const hit=await cache.match(event.request)
    if(hit)return hit
    let response

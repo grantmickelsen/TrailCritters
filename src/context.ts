@@ -1,4 +1,5 @@
 import { bundledFacilities, json } from './data'
+import { distance } from './model'
 import type { Meta, Point } from './model'
 
 // Overture Maps context for a trail: the protected area it lies in and the
@@ -38,6 +39,60 @@ export function contextFlags(facilities: Facility[]) {
     .filter((kind) => facilities.some((f) => f.k === kind && f.a))
     .map((kind) => letter[kind])
     .join('')
+}
+
+/** Group mapped amenities by the closest end of the trail's geometry. */
+export function trailheads(lines: Point[][], facilities: Facility[]) {
+  if (!facilities.some(({ a, k }) => a && k !== 'kiosk')) return []
+
+  // Count unique edges so split lines and duplicated geometry don't create trail ends.
+  const points = new Map<string, { point: Point; neighbors: Set<string> }>()
+  function record(from: Point, to: Point) {
+    const key = from.join(',')
+    const node = points.get(key) ?? { point: from, neighbors: new Set<string>() }
+    node.neighbors.add(to.join(','))
+    points.set(key, node)
+  }
+  for (const line of lines) {
+    for (let i = 1; i < line.length; i++) {
+      const [from, to] = [line[i - 1], line[i]]
+      if (from[0] === to[0] && from[1] === to[1]) continue
+      record(from, to)
+      record(to, from)
+    }
+  }
+  const ends = [...points.values()].filter(({ neighbors }) => neighbors.size === 1).map(({ point }) => point)
+  if (!ends.length && lines.length === 1 && lines[0]?.length) ends.push(lines[0][0])
+  const halves = ends.map((point) => ({ point, facilities: [] as Facility[] }))
+  for (const facility of facilities) {
+    if (!facility.a || facility.k === 'kiosk') continue
+    let closest: typeof halves[number] | undefined
+    let best = Infinity
+    for (const end of halves) {
+      const meters = distance(facility.c, [[end.point]])
+      if (meters < best) {
+        best = meters
+        closest = end
+      }
+    }
+    // Same projected distance and tolerance as the Overture context build.
+    if (best <= 400) closest?.facilities.push(facility)
+  }
+  if (halves.some(({ facilities }) => facilities.length)) {
+    // Two ends can be described by the axis that best separates them.
+    const [first, second] = ends
+    const northSouth = second && Math.abs(second[1] - first[1]) >
+      Math.abs(second[0] - first[0]) * Math.cos(first[1] * Math.PI / 180)
+    const axis = northSouth ? 1 : 0
+    halves.sort((a, b) => a.point[axis] - b.point[axis] || a.point[1 - axis] - b.point[1 - axis])
+    return halves.map(({ facilities }, i) => ({
+      name: halves.length === 1 ? 'Trailhead' : halves.length === 2
+        ? (northSouth ? ['South end', 'North end'] : ['West end', 'East end'])[i]
+        : `Trail end ${i + 1}`,
+      flags: contextFlags(facilities),
+    }))
+  }
+  return []
 }
 
 export function spacesLabel([low, high]: [number, number]) {

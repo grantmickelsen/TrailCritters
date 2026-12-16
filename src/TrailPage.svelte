@@ -74,7 +74,7 @@
   <img src="/art/valley.webp" alt="" width="960" height="427" decoding="async" />
 </div>
 <div class="block">
-  <TrailHeader {meta} {trail} {hike} {hikeOption} {chooseHike} {externalContent} {clock} {reading} {waiting} />
+  <TrailHeader {meta} {trail} facilities={book.facilities} {hike} {hikeOption} {chooseHike} {externalContent} {clock} {reading} {waiting} />
   {#if fromSearch}
     <button
       class="row"

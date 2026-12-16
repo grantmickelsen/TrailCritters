@@ -14,9 +14,10 @@ export type Manifest = {
   search: { path: string; grams: string[] }[]
 }
 const memo = new Map<string, Promise<any>>()
+const downloadTimeout = 25_000
 export async function json<T>(url: string): Promise<T> {
   if (!memo.has(url)) {
-    const task = fetch(url)
+    const task = fetch(url, { signal: AbortSignal.timeout(downloadTimeout) })
       .then((r) => {
         if (!r.ok) throw Error('Download failed')
         return r.json()
@@ -79,6 +80,7 @@ export async function withAlias<T>(m: Pick<Meta, 'release' | 'aliases'>, kind: '
   try {
     return await open(id)
   } catch (error) {
+    if (!(error instanceof MissingRecord)) throw error
     const renamed = (await loadAliases(m).catch(() => undefined))?.[kind]
     if (!renamed || !Object.hasOwn(renamed, id) || renamed[id] === id) throw error
     return open(renamed[id])
@@ -148,11 +150,12 @@ const bundleCache = new Map<string, Promise<TrailGuideBundle>>()
 function trailBundle(url: string) {
   let task = bundleCache.get(url)
   if (!task) {
-    task = fetch(url).then((response) => {
+    const signal = AbortSignal.timeout(downloadTimeout)
+    task = fetch(url, { signal }).then((response) => {
       if (!response.ok || !response.body) throw Error('Guide download failed')
       const stream = response.body.pipeThrough(new DecompressionStream('gzip'))
       return new Response(stream).json() as Promise<TrailGuideBundle>
-    })
+    }).catch((error) => { throw signal.aborted ? signal.reason : error })
     bundleCache.set(url, task)
     if (bundleCache.size > 8) bundleCache.delete(bundleCache.keys().next().value!)
     void task.catch(() => {
@@ -173,13 +176,19 @@ async function guideBundle(id: string, base: string) {
 
 /** Facilities packed with a trail's guide, or undefined when this build has no guide bundles. */
 export async function bundledFacilities(m: Pick<Meta, 'release' | 'trailGuides'>, id: string) {
-  if (m.trailGuides !== '/trail-guides-v1/' + m.release) return undefined
-  return (await guideBundle(id, m.trailGuides)).trails[id].facilities ?? []
+  const path = guideBundlePath(m)
+  if (!path) return undefined
+  return (await guideBundle(id, path)).trails[id].facilities ?? []
+}
+
+function guideBundlePath(m: Pick<Meta, 'release' | 'trailGuides'>) {
+  const path = m.trailGuides
+  if (path === '/trail-guides-v2/' + m.release || path === '/trail-guides-v1/' + m.release) return path
 }
 
 async function bundledGuide(m: Meta, id: string, base: string): Promise<Guide> {
   const bundle = await guideBundle(id, base)
-  const { trail, credits = [], sectionPath } = bundle.trails[id]
+  const { trail, credits = [], sectionPath, facilities } = bundle.trails[id]
   if (trail.id !== id || trail.version !== m.release) throw Error('Invalid guide')
   const nearby = bundle.nearby && (bundle.nearby[nearbyArea(trail.anchor)] ?? [])
   const taxa: Guide['taxa'] = {}
@@ -188,14 +197,16 @@ async function bundledGuide(m: Meta, id: string, base: string): Promise<Guide> {
     if (!species) throw Error('Missing guide species')
     taxa[species_id] = species
   }
-  return { trail, taxa, credits, sectionPath, nearby, cutoff: m.cutoff }
+  return { trail, taxa, credits, sectionPath, facilities, nearby, cutoff: m.cutoff }
 }
 
 export async function guide(m: Meta, id: string): Promise<Guide> {
-  if (m.trailGuides === '/trail-guides-v1/' + m.release) {
+  const path = guideBundlePath(m)
+  if (path) {
     try {
-      return await bundledGuide(m, id, m.trailGuides)
-    } catch {
+      return await bundledGuide(m, id, path)
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'TimeoutError') throw error
       // Keep the original shards readable if a cached build's bundles are missing.
     }
   }
