@@ -65,13 +65,16 @@ export function writeTrailContext(data: TrailContextSource | undefined, output: 
 }
 
 const mile = 1609.344
-export type FeaturedCandidate = Pick<Trail, 'id' | 'name' | 'anchor' | 'rich' | 'length_m' | 'lines'> & {
+export type FeaturedCandidate = Pick<Trail, 'id' | 'name' | 'anchor' | 'rich' | 'length_m'> & {
   visits: number
   species: number
+  equipped: boolean
 }
-export const featuredCandidate = (t: Trail): FeaturedCandidate => ({
-  id: t.id, name: t.name, anchor: t.anchor, rich: t.rich, length_m: t.length_m, lines: t.lines,
+export const featuredCandidate = (t: Trail, facilities?: Facility[]): FeaturedCandidate => ({
+  id: t.id, name: t.name, anchor: t.anchor, rich: t.rich, length_m: t.length_m,
   visits: t.visits ?? 0, species: t.rows.length,
+  equipped: !!facilities && contextFlags(facilities) === 'ptw'
+    && trailheads(t.lines, facilities).some(({ flags }) => flags === 'ptw'),
 })
 
 /**
@@ -87,8 +90,7 @@ export function featuredTrails(candidates: FeaturedCandidate[], data: TrailConte
   const eligible = candidates.filter((t) => {
     const context = data.trails[t.id]
     return context?.a !== undefined && hikeName(t.name) && t.rich && t.length_m >= mile && t.length_m <= 12 * mile
-      && contextFlags(context.x ?? []) === 'ptw'
-      && trailheads(t.lines, context.x ?? []).some(({ flags }) => flags === 'ptw')
+      && t.equipped
   })
   eligible.sort((a, b) => b.visits - a.visits || b.species - a.species || a.id.localeCompare(b.id))
   for (const t of eligible) {

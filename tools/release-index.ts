@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { fold, type Box, type Meta, type Trail } from '../src/model'
+import { fold, type Box, type Meta } from '../src/model'
 import { manifestBucket, manifestBuckets, type CompactSearch, type CompactTrail } from '../src/release-index'
 import { searchBucket } from '../src/search-bucket'
 import type { NameFix } from '../src/species-names'
@@ -68,7 +68,7 @@ export function writeSearchIndex(
   release: string,
   data: string,
   output: string,
-  trails: Map<string, Pick<Trail, 'length_m' | 'rows'>>,
+  trails: Map<string, { length_m: number; count: number }>,
   fragments: Record<string, string> = {},
   fixes = new Map<string, NameFix>(),
 ) {
@@ -92,7 +92,7 @@ export function writeSearchIndex(
       if (!areas.has(area)) areas.set(area, areas.size)
       const [lon, lat] = item.anchor ?? [0, 0]
       index.trails.push([id, item.name, areas.get(area)!, Math.round(lon * 1e4) / 1e4, Math.round(lat * 1e4) / 1e4,
-        Math.round(stats?.length_m ?? 0), stats?.rows.length ?? 0, extra(item.name, item.terms)])
+        Math.round(stats?.length_m ?? 0), stats?.count ?? 0, extra(item.name, item.terms)])
     }
   }
   if (!index.trails.length) throw Error('Search index has no trails')

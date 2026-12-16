@@ -216,7 +216,7 @@ test('featured trails are well-equipped day hikes with the most sightings, one p
     },
   }
   const trail = (id: string, visits: number, miles = 3, rich = true): FeaturedCandidate =>
-    ({ id, name: id, anchor: [0, 0], lines: [[[0, 0], [0.02, 0]]], rich,
+    ({ id, name: id, anchor: [0, 0], rich, equipped: !['noWater', 'farFromCar'].includes(id),
       length_m: miles * 1609.344, visits, species: Math.round(visits / 2) })
   const candidates = [
     trail('sameArea', 500), trail('lagoon', 300), trail('busy', 900), trail('edgewood', 800),

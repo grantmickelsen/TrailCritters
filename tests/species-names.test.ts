@@ -50,7 +50,7 @@ test('search finds a corrected species by new and old names without touching rel
   const original = JSON.stringify([{ id: '7', kind: 'species', name: 'Red Deer', terms: ['cervus elaphus', 'red deer'] }])
   writeFileSync(join(source, 'search-3.json'), original)
 
-  const trails = new Map([['t1', { length_m: 3200, rows: [] }]])
+  const trails = new Map([['t1', { length_m: 3200, count: 0 }]])
   writeFileSync(join(source, 'search-4.json'), JSON.stringify([
     { id: 't1', kind: 'trail', name: 'Elk Trail', area: 'Elk Park', anchor: [-122.123456, 38.5], terms: ['elk trail'] },
   ]))

@@ -130,13 +130,14 @@ export default defineConfig({
           // fragment buckets written below, and the Overture area files.
           const reserved = 4 + 64 + (context ? contextBuckets + 1 : 0)
           const candidates: FeaturedCandidate[] = []
-          const trailStats = new Map<string, { length_m: number; rows: unknown[] }>()
+          const trailStats = new Map<string, { length_m: number; count: number }>()
+          const facilities = contextFacilities(context)
           const { fragments, ...guides } = writeTrailGuides(release, dataDir, target, 18000 - count() - reserved,
-            contextFacilities(context), (trail) => {
-              candidates.push(featuredCandidate(trail))
-              trailStats.set(trail.id, { length_m: trail.length_m, rows: trail.rows })
+            facilities, (trail) => {
+              candidates.push(featuredCandidate(trail, facilities[trail.id]))
+              trailStats.set(trail.id, { length_m: trail.length_m, count: trail.rows.length })
             }, fixes)
-          const searchIndex = writeSearchIndex(release, dataDir, target, trailStats as never, fragments, fixes)
+          const searchIndex = writeSearchIndex(release, dataDir, target, trailStats, fragments, fixes)
           if (guides.featuredSightings.length) {
             console.log('Featured sightings', guides.featuredSightings.length + ':',
               guides.featuredSightings.slice(0, 3).map((f) => f.speciesName + ' on ' + f.trailName).join(', '))

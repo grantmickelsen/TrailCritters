@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { nearbyArea, type Manifest, type TrailGuideBundle } from '../src/data'
@@ -47,8 +47,15 @@ export function writeTrailGuides(
     (id) => records.has(id) ? JSON.parse(records.get(id)!) as Trail : undefined, taxa, fragments)
 
   const lookup = Array.from({ length: 64 }, () => Object.create(null) as Record<string, number>)
-  const bundles: Buffer[] = []
-  function pack(records: typeof trails) {
+  const dir = '/trail-guides-v2/' + release
+  const target = join(output, dir.slice(1))
+  const staging = mkdtempSync(join(output, '.trail-guides-'))
+  const packLimit = 128 * 1024
+  let bundles = 0
+  let totalBytes = 0
+  let installed = false
+  function pack(records: typeof trails): boolean {
+    if (bundles + lookup.length >= fileBudget) return false
     const bundle: TrailGuideBundle = { trails: {}, taxa: {}, nearby: nearby && {} }
     const nearbyRegions = new Map<string, Set<string>>()
     for (const { id, area, record } of records) {
@@ -70,36 +77,36 @@ export function writeTrailGuides(
         }
       }
     }
-    const bytes = gzipSync(JSON.stringify(bundle), { level: 4 })
-    if (bytes.length > 128 * 1024 && records.length > 1) {
+    const text = JSON.stringify(bundle)
+    // Oversized groups will split anyway. Skip compressing their discarded JSON.
+    const bytes = records.length > 1 && text.length > 12 * packLimit ? undefined : gzipSync(text, { level: 2 })
+    if (!bytes || (bytes.length > packLimit && records.length > 1)) {
       const middle = records.length >> 1
       // Dense areas can still share taxa within a pack, but a single area
       // must never keep several trails together past the transfer target.
-      pack(records.slice(0, middle))
-      pack(records.slice(middle))
-      return
+      return pack(records.slice(0, middle)) && pack(records.slice(middle))
     }
-    for (const { id } of records) lookup[searchBucket(id)][id] = bundles.length
-    bundles.push(bytes)
+    for (const { id } of records) lookup[searchBucket(id)][id] = bundles
+    writeFileSync(join(staging, 'guides-' + bundles++ + '.bin'), bytes)
+    totalBytes += bytes.length
+    return true
   }
-  for (let start = 0; start < trails.length;) {
-    let end = Math.min(start + 64, trails.length)
-    const area = trails[end - 1].area
-    if (nearby?.[area]) {
-      while (end < Math.min(start + 128, trails.length) && trails[end].area === area) end++
+  try {
+    for (let start = 0; start < trails.length;) {
+      const end = Math.min(start + 64, trails.length)
+      if (!pack(trails.slice(start, end))) {
+        console.log('Trail guide bundles exceed the remaining site file budget, using release shards')
+        return { featuredSightings, fragments }
+      }
+      start = end
     }
-    pack(trails.slice(start, end))
-    start = end
+    lookup.forEach((part, i) => writeFileSync(join(staging, 'index-' + i + '.json'), JSON.stringify(part)))
+    mkdirSync(join(output, 'trail-guides-v2'), { recursive: true })
+    renameSync(staging, target)
+    installed = true
+    console.log('Trail guide bundles', bundles, 'files', totalBytes, 'bytes')
+    return { trailGuides: dir, featuredSightings, fragments }
+  } finally {
+    if (!installed) rmSync(staging, { recursive: true, force: true })
   }
-  if (bundles.length + lookup.length > fileBudget) {
-    console.log('Trail guide bundles exceed the remaining site file budget, using release shards')
-    return { featuredSightings, fragments }
-  }
-  const dir = '/trail-guides-v2/' + release
-  const target = join(output, dir.slice(1))
-  mkdirSync(target, { recursive: true })
-  lookup.forEach((part, i) => writeFileSync(join(target, 'index-' + i + '.json'), JSON.stringify(part)))
-  bundles.forEach((part, i) => writeFileSync(join(target, 'guides-' + i + '.bin'), part))
-  console.log('Trail guide bundles', bundles.length, 'files', bundles.reduce((total, part) => total + part.length, 0), 'bytes')
-  return { trailGuides: dir, featuredSightings, fragments }
 }
