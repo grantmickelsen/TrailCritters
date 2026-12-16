@@ -103,6 +103,7 @@ export type Guide = {
   cutoff: string
   sectionPath?: string
   nearby?: Report[]
+  nearbyPath?: string
   nearbyFailed?: boolean
 }
 export type Posting = Line & Pair

@@ -140,7 +140,8 @@ def check(root,preview=None):
         locations={tid: number for part in indexes for tid,number in json.loads(part.read_bytes()).items()}
         if locations.keys() != manifest["trail"].keys() or not all(type(n) is int and n >= 0 for n in locations.values()):
             raise ValueError("Incomplete trail guide lookup")
-        if {p.name for p in guide_dir.iterdir()} != ({p.name for p in indexes}
+        guide_files={p.name for p in guide_dir.iterdir() if not re.fullmatch(r"nearby--?\d+,-?\d+\.bin",p.name)}
+        if guide_files != ({p.name for p in indexes}
                 | {f"guides-{n}.bin" for n in locations.values()}):
             raise ValueError("Incomplete trail guide bundles")
         for n,total in Counter(locations.values()).items():

@@ -35,7 +35,7 @@ Overture is the hike-planning layer around each trail, from release `2026-11-18.
 - **Mapped is not the same as present.** A missing toilet icon is not a promise that there is no toilet.
 - **Links appear only after review.** Overture places propose an official website for each area, but a link ships only after a person has reviewed it.
 - **The whole-trail guide comes first.** Section-level reports qualify on 476 of 21,540 trails. Counts are reporting visits, which reflect effort, not abundance.
-- **Static hosting, plus one small function.** There are no accounts and no database; sightings stay in the browser, and guides you have opened work offline. Cloudflare Pages sends static files whole, so one Pages Function serves byte ranges of the trail tile and species archives; without it the app falls back to whole files.
+- **Static hosting, plus one small function.** Sightings stay in the browser, and guides you have opened work offline. Large nearby wildlife lists load when requested and are stored with the guide after opening. A Cloudflare Pages Function serves byte ranges of the trail tile and species archives.
 - **eBird is left out.** Its GBIF release has no point accuracy, so its sightings can’t be tied to a trail. See [sources](sources.md).
 - **California only.** Next: driving directions to the lot, closures and conditions, and more states.
 

@@ -8,6 +8,8 @@
 
   // Off-trail reports from about six miles around the trail midpoint.
   export let failed: boolean
+  export let deferred: boolean
+  export let loading: boolean
   export let offline: boolean
   export let tab: Filter
   export let shown: Ranked<ScoredReport>[]
@@ -23,9 +25,14 @@
 
 <section aria-labelledby="nearby-reports-heading" class="report-list">
   <h3 id="nearby-reports-heading">Reported nearby</h3>
-  {#if failed}
+  {#if loading}
+    <p role="status">Loading nearby reports…</p>
+  {:else if failed}
     <p>Nearby reports are unavailable.</p>
     {#if !offline}<button class="text-action" onclick={retry}>Retry nearby reports</button>{/if}
+  {:else if deferred}
+    {#if offline}<p>Go online to load nearby reports.</p>
+    {:else}<button class="text-action" onclick={retry}>Show nearby reports</button>{/if}
   {:else}
     <p class="report-note">Off-trail reports from an area about 6 miles across around the trail midpoint, most reported first.</p>
     {#if shown.length}<RankHeading />{/if}

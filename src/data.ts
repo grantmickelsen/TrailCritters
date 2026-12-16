@@ -139,7 +139,7 @@ export function nearbyArea(anchor: Point) {
 
 export type TrailGuideBundle = {
   /** Overture trailhead facilities ride along, so opening a trail costs no extra request. */
-  trails: Record<string, Pick<Guide, 'trail' | 'sectionPath'> & { credits?: Credit[]; facilities?: Facility[] }>
+  trails: Record<string, Pick<Guide, 'trail' | 'sectionPath'> & { credits?: Credit[]; facilities?: Facility[]; deferredNearby?: boolean }>
   taxa: Record<string, Species>
   nearby?: Record<string, Report[]>
 }
@@ -188,16 +188,27 @@ function guideBundlePath(m: Pick<Meta, 'release' | 'trailGuides'>) {
 
 async function bundledGuide(m: Meta, id: string, base: string): Promise<Guide> {
   const bundle = await guideBundle(id, base)
-  const { trail, credits = [], sectionPath, facilities } = bundle.trails[id]
+  const { trail, credits = [], sectionPath, facilities, deferredNearby } = bundle.trails[id]
   if (trail.id !== id || trail.version !== m.release) throw Error('Invalid guide')
-  const nearby = bundle.nearby && (bundle.nearby[nearbyArea(trail.anchor)] ?? [])
+  const area = nearbyArea(trail.anchor)
+  const nearby = !deferredNearby && bundle.nearby ? bundle.nearby[area] ?? [] : undefined
   const taxa: Guide['taxa'] = {}
   for (const { species_id } of [...trail.rows, ...(nearby ?? [])]) {
     const species = bundle.taxa[species_id]
     if (!species) throw Error('Missing guide species')
     taxa[species_id] = species
   }
-  return { trail, taxa, credits, sectionPath, facilities, nearby, cutoff: m.cutoff }
+  const nearbyPath = deferredNearby ? base + '/nearby-' + area + '.bin' : undefined
+  return { trail, taxa, credits, sectionPath, facilities, nearby, nearbyPath, cutoff: m.cutoff }
+}
+
+export async function loadGuideNearby(book: Guide): Promise<Guide> {
+  if (!book.nearbyPath) return book
+  const area = nearbyArea(book.trail.anchor)
+  const bundle = await trailBundle(book.nearbyPath)
+  const nearby = bundle.nearby?.[area]
+  if (!nearby || nearby.some(({ species_id }) => !bundle.taxa[species_id])) throw Error('Invalid nearby reports')
+  return { ...book, nearby, taxa: { ...bundle.taxa, ...book.taxa }, nearbyPath: undefined, nearbyFailed: false }
 }
 
 export async function guide(m: Meta, id: string): Promise<Guide> {

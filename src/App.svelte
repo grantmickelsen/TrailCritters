@@ -27,7 +27,7 @@
   import { center, dateLabel, fold, fresh, grid, localDate, solar, state } from './model'
   import type { Aliases, Box, Guide, Hit, Meta, Point, Posting, ReportSection, Species, Weather } from './model'
   import type { NearbyGroup } from './place-search'
-  import { bootstrap, guide, loadAliases, MissingRecord, parentTrail, reportsForSpecies, sectionReports, taxon, withAlias } from './data'
+  import { bootstrap, guide, loadAliases, loadGuideNearby, MissingRecord, parentTrail, reportsForSpecies, sectionReports, taxon, withAlias } from './data'
   import { defaultFilter, displayName, type Filter } from './species-list'
   import { chooseSighting } from './featured-sighting'
   import { cancelForecasts, forecast } from './weather'
@@ -47,6 +47,7 @@
     animal: Species | undefined,
     nearbyDetail = false,
     tab: Filter = defaultFilter
+  let loadingNearby: Guide | undefined
   let namedSections: ReportSection[] = [], sectionRequest = 0, showSections = false, revealOnLoad = false
   let hikeOptionId = ''
   let focusedReport: number | undefined, reportHeading: HTMLHeadingElement | undefined
@@ -477,6 +478,7 @@
     if (route.page === 'home') run(home)
     else if (route.trail) {
       await run(() => openTrail(route.trail!))
+      if (route.nearby && book?.nearbyPath) await showNearby()
       if (route.species && book) await run(() => openSpecies(route.species!, route.nearby ? 'nearby' : true))
     } else if (route.species) await run(() => openSpecies(route.species!))
     else run(() => push(route.page))
@@ -722,12 +724,29 @@
         .then(saved)
         .then((items) => (recent = items))
         .catch(() => {})
+      // On trails without records of their own the nearby reports are the guide.
+      if (!opened.trail.rows.length && opened.nearbyPath && book === opened) void showNearby()
     } catch (error) {
       if (token === navigation) {
         failed = error instanceof MissingRecord ? 'missing' : true
         loading = false
         failedAction = () => openTrail(id, true, featuredSpecies)
       }
+    }
+  }
+  async function showNearby() {
+    const selected = book
+    if (!selected?.nearbyPath || loadingNearby === selected || offline) return
+    loadingNearby = selected
+    try {
+      const updated = await loadGuideNearby(selected)
+      if (book === selected) book = updated
+      await remember(updated)
+      recent = await saved()
+    } catch {
+      if (book === selected) book = { ...selected, nearbyFailed: true }
+    } finally {
+      if (loadingNearby === selected) loadingNearby = undefined
     }
   }
   async function openSpecies(id: string, context: boolean | 'nearby' = false, retry = false, reveal = false) {
@@ -989,7 +1008,8 @@
           <TrailPage {meta} {book} {hike} {hikeOption} {segmentKeys} {chooseHike} {externalContent} {offline} {now}
             {clock} {reading} {waiting} {tab} setTab={(id) => (tab = id)} {trailSightings} {pickedSpeciesId} {message}
             {samplePhotos} {thumbnailMode} openSpecies={(id, context) => openSpecies(id, context)}
-            retryNearby={() => openTrail(trail!.id, true)} {spot} />
+            nearbyLoading={loadingNearby === book}
+            retryNearby={() => book?.nearbyPath ? showNearby() : openTrail(trail!.id, true)} {spot} />
         {:else if page === 'species' && animal}
           <SpeciesPage {meta} {animal} {trail} {hike} {hikeOption} {chooseHike} {nearbyDetail} {pair} {sections}
             {reportsOnMap} {focusedReport} {focusReport} {revealSections} bind:reportHeading {externalContent}

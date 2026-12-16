@@ -35,6 +35,7 @@
   export let thumbnailMode: boolean
   export let openSpecies: (id: string, context: true | 'nearby') => void
   export let retryNearby: () => void
+  export let nearbyLoading: boolean
   export let spot: (species: Species) => void
 
   $: trail = book.trail
@@ -108,9 +109,10 @@
   </div>
   <TrailReports {meta} {book} {tab} {shown} {shownRest} {rankedRest} {shownPersonal} {hiddenTrail} {scored}
     onRoute={!!routeSections} {trailSightings} {samplePhotos} {thumbnailMode} {openSpecies} {showAll} />
-  {#if book.nearby || book.nearbyFailed}
+  {#if book.nearby || book.nearbyFailed || book.nearbyPath}
     <NearbyReports failed={!!book.nearbyFailed} {offline} {tab} shown={shownNearby} total={nearbyScored.length}
-      hidden={hiddenNearby} {trailSightings} {samplePhotos} {thumbnailMode} {openSpecies} retry={retryNearby} {showAll} />
+      hidden={hiddenNearby} deferred={!!book.nearbyPath} loading={nearbyLoading}
+      {trailSightings} {samplePhotos} {thumbnailMode} {openSpecies} retry={retryNearby} {showAll} />
   {/if}
   {#if book.credits.length}<details>
       <summary>Observation credits</summary>{#each book.credits as credit}

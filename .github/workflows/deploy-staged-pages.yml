@@ -93,6 +93,7 @@ jobs:
             TRAILCRITTERS_TERRAIN_DIR="$RUNNER_TEMP/pages-snapshot/terrain" \
             npm run build -- --outDir "$RUNNER_TEMP/pages-site"
           test "$(jq -er '.release' "$RUNNER_TEMP/pages-site/data/current.json")" = "$REVIEWED_RELEASE"
+          test "$(jq -er '.trailGuides' "$RUNNER_TEMP/pages-site/data/current.json")" = "/trail-guides-v2/$REVIEWED_RELEASE"
       - name: Check the deployment file and release budgets
         run: |
           python -m pip install -r requirements.lock

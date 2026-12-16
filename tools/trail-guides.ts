@@ -28,6 +28,7 @@ export function writeTrailGuides(
   for (const [id, fix] of fixes) if (taxa[id]) taxa[id] = withName(taxa[id], fix)
   const credits = collect<Credit[]>(index.credits)
   const nearby = index.nearby && collect<Report[]>(index.nearby)
+  const deferredRegions = new Map<string, Set<string>>()
   // Keep the serialized records while sorting so the full geometry catalog
   // does not have to stay expanded in memory during bundling.
   const trails: { id: string; area: string; record: string }[] = []
@@ -35,7 +36,13 @@ export function writeTrailGuides(
   for (const path of new Set(Object.values(index.trail))) {
     for (const trail of Object.values(read<Record<string, Trail>>(path))) {
       visit?.(trail)
-      trails.push({ id: trail.id, area: nearbyArea(trail.anchor), record: JSON.stringify(trail) })
+      const area = nearbyArea(trail.anchor)
+      trails.push({ id: trail.id, area, record: JSON.stringify(trail) })
+      if ((nearby?.[area]?.length ?? 0) > 200) {
+        const regions = deferredRegions.get(area) ?? new Set<string>()
+        regions.add(trail.region)
+        deferredRegions.set(area, regions)
+      }
       shapes.push({ id: trail.id, name: trail.name, bounds: trail.bounds, length_m: trail.length_m })
     }
   }
@@ -54,27 +61,34 @@ export function writeTrailGuides(
   let bundles = 0
   let totalBytes = 0
   let installed = false
+  function addProfiles(cards: Record<string, Species>, speciesId: string, regions: Iterable<string>) {
+    const species = taxa[speciesId]
+    const card = cards[speciesId] ??= { ...species, profiles: {} }
+    for (const region of regions) {
+      if (species.profiles[region]) card.profiles[region] = species.profiles[region]
+    }
+  }
   function pack(records: typeof trails): boolean {
-    if (bundles + lookup.length >= fileBudget) return false
+    if (bundles + lookup.length + deferredRegions.size >= fileBudget) return false
     const bundle: TrailGuideBundle = { trails: {}, taxa: {}, nearby: nearby && {} }
     const nearbyRegions = new Map<string, Set<string>>()
     for (const { id, area, record } of records) {
       const trail: Trail = JSON.parse(record)
       const regions = nearbyRegions.get(area) ?? new Set<string>()
-      const offTrail = nearby?.[area]
+      const deferredNearby = deferredRegions.has(area)
+      const offTrail = deferredNearby ? undefined : nearby?.[area]
       const reports = regions.has(trail.region) || !offTrail ? trail.rows : [...trail.rows, ...offTrail]
       regions.add(trail.region)
       nearbyRegions.set(area, regions)
-      bundle.trails[id] = { trail, credits: credits[id], sectionPath: index.sections?.[id], facilities: facilities[id] }
+      bundle.trails[id] = {
+        trail, credits: credits[id], sectionPath: index.sections?.[id], facilities: facilities[id],
+        deferredNearby: deferredNearby || undefined,
+      }
       if (bundle.nearby && offTrail) bundle.nearby[area] = offTrail
       for (const { species_id } of reports) {
-        const species = taxa[species_id]
-        const card = bundle.taxa[species_id] ??= { ...species, profiles: {} }
         // In a trail guide the statewide profile and the trail's own region are
         // all that can be used for scoring or identification, including offline.
-        for (const region of ['*', trail.region]) {
-          if (species.profiles[region]) card.profiles[region] = species.profiles[region]
-        }
+        addProfiles(bundle.taxa, species_id, ['*', trail.region])
       }
     }
     const text = JSON.stringify(bundle)
@@ -100,11 +114,20 @@ export function writeTrailGuides(
       }
       start = end
     }
+    for (const [area, regions] of deferredRegions) {
+      const reports = nearby![area]
+      const taxa: Record<string, Species> = {}
+      const profiles = ['*', ...regions]
+      for (const { species_id } of reports) addProfiles(taxa, species_id, profiles)
+      const bytes = gzipSync(JSON.stringify({ trails: {}, taxa, nearby: { [area]: reports } }), { level: 2 })
+      writeFileSync(join(staging, 'nearby-' + area + '.bin'), bytes)
+      totalBytes += bytes.length
+    }
     lookup.forEach((part, i) => writeFileSync(join(staging, 'index-' + i + '.json'), JSON.stringify(part)))
     mkdirSync(join(output, 'trail-guides-v2'), { recursive: true })
     renameSync(staging, target)
     installed = true
-    console.log('Trail guide bundles', bundles, 'files', totalBytes, 'bytes')
+    console.log('Trail guide bundles', bundles, 'plus', deferredRegions.size, 'nearby archives', totalBytes, 'bytes')
     return { trailGuides: dir, featuredSightings, fragments }
   } finally {
     if (!installed) rmSync(staging, { recursive: true, force: true })

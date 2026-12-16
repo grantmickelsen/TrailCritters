@@ -112,6 +112,10 @@ test('Edgewood Trail names its preserve and the facilities at its trailhead', as
   await expect(page.getByText('No amenities mapped here', { exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Before you go' }))
     .toHaveAttribute('href', 'https://www.smcgov.org/parks/edgewood-park-natural-preserve')
+  const nearbyDownload = page.waitForResponse(response => /\/trail-guides-v2\/.*\/nearby-[-\d,]+\.bin$/.test(response.url()))
+  await page.getByRole('button', { name: 'Show nearby reports' }).click()
+  expect((await nearbyDownload).status()).toBe(200)
+  await expect(page.getByRole('region', { name: 'Reported nearby' }).locator('.animal').first()).toBeVisible()
 })
 
 for (const name of ['Edgewood Trail', 'Mist Trail'])
