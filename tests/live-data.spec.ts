@@ -6,9 +6,10 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 
 test.use({ serviceWorkers: 'block' })
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, baseURL }) => {
   // Keep basemap, weather and imagery requests out of the checks.
-  await page.route(/^https:\/\//, (route) => route.abort())
+  await page.route(/^https:\/\//, (route) =>
+    new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort())
   await page.goto('/')
 })
 
