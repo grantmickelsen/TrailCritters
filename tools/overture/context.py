@@ -350,8 +350,11 @@ def area_links(con, work, chosen):
         candidate = re.sub(r'^http://', 'https://', offers[0][2]) if offers else ''
         review.append(dict(area=name, **{'class': area['class']}, trails=count, candidate_url=candidate,
                            source_place=offers[0][3] if offers else '', approved=old.get('approved', '')))
+    # Keep reviewed areas that no trail reaches in this release, so the decision is there if one returns.
+    kept = [dict(row, trails=0) for name, row in sorted(previous.items())
+            if name not in counts and (row.get('approved') or '').strip()]
     write_review(REVIEW / 'area-links.csv',
-                 ['area', 'class', 'trails', 'candidate_url', 'source_place', 'approved'], review)
+                 ['area', 'class', 'trails', 'candidate_url', 'source_place', 'approved'], review + kept)
     return approved_links(review)
 
 

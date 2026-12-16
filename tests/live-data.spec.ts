@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
-// Key product paths on the real statewide release, ca-2026-12-ed874fff2081.
+// Key product paths on the real statewide release, ca-2026-12-19e5eea98fe4.
 // Runs only in the live-data project, which needs TRAILCRITTERS_LIVE_E2E=1 and
 // a build of the real data. See DEVELOPMENT.md.
 
@@ -46,15 +46,15 @@ test('home features well-equipped day hikes led by Edgewood Trail', async ({ pag
   await expect(card.getByRole('button', { name: /^See where: .+ on .+$/ })).toBeVisible()
 })
 
-test('a ZIP near Yosemite features Steller\'s Jay on Mist Trail, with the trail page\'s section counts', async ({ page }) => {
+test('a ZIP near Yosemite features California Ground Squirrel on Mist Trail, with the trail page\'s section counts', async ({ page }) => {
   await page.evaluate(() => localStorage.setItem('trailcritters-welcome', JSON.stringify([-119.65, 37.75])))
   await page.reload()
   const card = page.locator('.sighting-card')
   await expect(card).toContainText(/Closest to you · \d+ mi/)
-  await expect(card.locator('#sighting-title')).toHaveText("Steller's Jay on Mist Trail")
+  await expect(card.locator('#sighting-title')).toHaveText("California Ground Squirrel on Mist Trail")
   const stretches = (await card.getByRole('listitem').allTextContents()).map((text) => text.replace(/\s+/g, ' ').trim())
-  await card.getByRole('button', { name: "See where: Steller's Jay on Mist Trail" }).click()
-  await expect(page.getByRole('heading', { name: /^Steller.s Jay$/, level: 1 })).toBeVisible()
+  await card.getByRole('button', { name: "See where: California Ground Squirrel on Mist Trail" }).click()
+  await expect(page.getByRole('heading', { name: /^California Ground Squirrel$/, level: 1 })).toBeVisible()
   const sections = page.getByRole('list', { name: 'Trail sections' }).getByRole('listitem')
   await expect(sections).toHaveCount(stretches.length)
   expect((await sections.allTextContents()).map((text) => text.replace(/\s+/g, ' ').replace(/ reporting visits?$/, '').trim()))
@@ -116,27 +116,27 @@ for (const name of ['Edgewood Trail', 'Mist Trail'])
 test('Mist Trail sections sit under a whole-trail row, and routes never exceed the whole trail', async ({ page }) => {
   await page.evaluate(() => localStorage.setItem('trailcritters-welcome', JSON.stringify([-119.65, 37.75])))
   await page.reload()
-  await page.getByRole('button', { name: "See where: Steller's Jay on Mist Trail" }).click()
-  await expect(page.getByRole('heading', { name: /^Steller.s Jay$/, level: 1 })).toBeVisible()
+  await page.getByRole('button', { name: "See where: California Ground Squirrel on Mist Trail" }).click()
+  await expect(page.getByRole('heading', { name: /^California Ground Squirrel$/, level: 1 })).toBeVisible()
   const key = page.locator('.section-reports')
   const whole = key.locator('.section-total')
   await expect(whole).toHaveText(/^Whole trail · Mist Trail\s*[\d,]+ reporting visits?$/)
   await expect(key.getByRole('list', { name: 'Trail sections' }).getByRole('listitem')).not.toHaveCount(0)
-  const jayVisits = Number((await whole.locator('strong').textContent())!.replace(/\D/g, ''))
+  const squirrelVisits = Number((await whole.locator('strong').textContent())!.replace(/\D/g, ''))
 
   await page.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Mist Trail', level: 1 })).toBeVisible()
   await page.getByRole('button', { name: 'All', exact: true }).click()
   const named = new Map(await counts(page.getByRole('region', { name: 'Reported on this trail' })))
   // The whole-trail row quotes the species list's own number.
-  const jay = page.getByRole('region', { name: 'Reported on this trail' }).getByRole('button', { name: /Steller.s Jay/ })
-  expect(named.get((await jay.getAttribute('data-key'))!)).toBe(jayVisits)
+  const squirrel = page.getByRole('region', { name: 'Reported on this trail' }).getByRole('button', { name: /California Ground Squirrel/ })
+  expect(named.get((await squirrel.getAttribute('data-key'))!)).toBe(squirrelVisits)
 
   const routes = page.getByRole('region', { name: 'Nevada Fall from Happy Isles' }).getByRole('combobox')
   const options = (await routes.locator('option').evaluateAll((all) => all.map((o) => (o as HTMLOptionElement).value)))
     .filter(Boolean)
   expect(options.length).toBeGreaterThanOrEqual(3)
-  let jayRoutes = 0
+  let squirrelRoutes = 0
   for (const option of options) {
     await routes.selectOption(option)
     const along = page.getByRole('region', { name: 'Reported along this route' })
@@ -149,17 +149,17 @@ test('Mist Trail sections sit under a whole-trail row, and routes never exceed t
       expect(count, `${option}: ${species}`).toBeLessThanOrEqual(named.get(species)!)
     }
     // A route's species page keeps the whole-trail figure beside its sections.
-    const routeJay = along.getByRole('button', { name: /Steller.s Jay/ })
-    if (await routeJay.count()) {
-      jayRoutes++
-      await routeJay.click()
-      await expect(page.locator('.section-total')).toHaveText(new RegExp(`Whole trail · Mist Trail\\s*${jayVisits.toLocaleString()} reporting visit`))
+    const routeSquirrel = along.getByRole('button', { name: /California Ground Squirrel/ })
+    if (await routeSquirrel.count()) {
+      squirrelRoutes++
+      await routeSquirrel.click()
+      await expect(page.locator('.section-total')).toHaveText(new RegExp(`Whole trail · Mist Trail\\s*${squirrelVisits.toLocaleString()} reporting visit`))
       for (const section of await page.getByRole('list', { name: 'Trail sections' }).getByRole('listitem').all())
         await expect(section).toHaveText(/[\d,]+ reporting visits?$/)
       await page.getByRole('button', { name: 'Back', exact: true }).click()
       await expect(page.getByRole('heading', { name: 'Mist Trail', level: 1 })).toBeVisible()
     }
   }
-  // Steller's Jay reports on two stretches, so at least one route lists it.
-  expect(jayRoutes).toBeGreaterThan(0)
+  // California Ground Squirrel reports on two stretches, so at least one route lists it.
+  expect(squirrelRoutes).toBeGreaterThan(0)
 })

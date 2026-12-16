@@ -23,7 +23,7 @@ A park checklist tells me what lives in Yosemite. I wanted to know where to look
 
 Overture provides the hike-planning layer around each trail, from release `2026-11-18.0`:
 
-- **Where the trail is.** Base land use names the protected area for 37,586 of 53,600 trails. The app shows the area's current OpenStreetMap name and lists its other names, so John Wayne National Forest is still recognizable to anyone who knows it as San Bernardino National Forest.
+- **Where the trail is.** Base land use names the protected area for 16,193 of 21,540 trails. The app shows the area's current OpenStreetMap name and lists its other names, so John Wayne National Forest is still recognizable to anyone who knows it as San Bernardino National Forest.
 - **What is at the trailhead.** Base infrastructure and road surfaces put parking, toilet and water icons beside 27,749 trails. The 3D terrain draws the lots, with estimated spaces and paved or dirt surfaces, along with outhouses, information boards and water posts.
 - **Which trails to feature.** The 24 featured trails are well-equipped day hikes with the most wildlife sightings, one per area. They are led by Edgewood Trail, with 541 species.
 - **How to get there.** Divisions add 3,159 gateway towns, such as Tuolumne Meadows, to place search.

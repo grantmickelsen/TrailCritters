@@ -62,9 +62,9 @@ On other platforms, use the virtual environment's Python and the same npm script
 
 ### Browser tests on real data
 
-`tests/live-data.spec.ts` checks the key paths against the real statewide release, `ca-2026-12-ed874fff2081`. It covers the following:
+`tests/live-data.spec.ts` checks the key paths against the real statewide release, `ca-2026-12-19e5eea98fe4`. It covers the following:
 
-- Featured trails, led by Edgewood Trail, and the featured sighting card. With a saved location near Yosemite, the card shows Steller's Jay on Mist Trail, and its stretch counts match the species page.
+- Featured trails, led by Edgewood Trail, and the featured sighting card. With a saved location near Yosemite, the card shows California Ground Squirrel on Mist Trail, and its stretch counts match the species page.
 - One Yosemite result for "Mist Trail".
 - Edgewood Park and Nature Preserve, with its Parking, Toilet and Water chips.
 - Trail lists that open on Animals, with counts in descending order.
@@ -214,7 +214,7 @@ The scene draws lots and parked cars at their true size, with lots at least 12 p
 
 Two review lists in `tools/overture/review/` gate what is not certain:
 
-- `area-links.csv` proposes an official website for each area, using Overture places with a matching name. Only rows whose `approved` column holds `yes`, or a replacement `https://` URL, appear as **Before you go**. Check candidates that match by name alone. For example, Sequoia National Forest is managed by fs.usda.gov, not nps.gov/seki.
+- `area-links.csv` proposes an official website for each area, using Overture places with a matching name. Only rows whose `approved` column holds `yes`, or a replacement `https://` URL, appear as **Before you go**. Check candidates that match by name alone. For example, Sequoia National Forest is managed by fs.usda.gov, not nps.gov/seki. A reviewed area that no trail reaches stays listed with 0 trails.
 - `area-names.csv` lists areas whose current OSM name differs from Overture's. An `override` replaces the displayed name and keeps the others as aliases.
 
 After editing either list, rebuild with `--no-review` to apply it without rewriting the lists.
