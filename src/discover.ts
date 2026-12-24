@@ -1,4 +1,5 @@
 import { json } from './data'
+import type { Kind } from './critter'
 import type { Meta, Box, Point } from './model'
 
 // The home map's day hikes, each with the animals it is known for. Built by
@@ -8,7 +9,7 @@ import type { Meta, Box, Point } from './model'
 export const discoverPath = (release: string) => '/discover-v1/' + release + '/'
 
 /** [id, name, group, silhouette, photo path or '', monthly pattern by region] */
-export type SpeciesRow = [string, string, string, string, string, Record<string, string>]
+export type SpeciesRow = [string, string, string, Kind, string, Record<string, string>]
 /** [id, name, area, lon, lat, meters, climb in meters, species reported, region, then species index, visits and lift for each animal] */
 export type HikeRow = [string, string, string, number, number, number, number | null, number, string, number[]]
 export type DiscoverIndex = { species: SpeciesRow[]; cells: string[]; top: HikeRow[] }
@@ -17,7 +18,7 @@ export type Animal = {
   id: string
   name: string
   group: string
-  kind: string
+  kind: Kind
   photo: string
   /** Reporting visits on this hike that recorded the animal. */
   visits: number

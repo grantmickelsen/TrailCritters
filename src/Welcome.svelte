@@ -8,7 +8,7 @@
   import Search from '@lucide/svelte/icons/search'
   import { zipCenter } from './place-search'
   import type { Point } from './model'
-  import campfire from './campfire-guide.webp'
+  import wildlife from './welcome-wildlife.webp'
 
   export let onFinish: (point?: Point) => void
 
@@ -97,11 +97,11 @@
     finish()
   }}
 >
-  <div class="campfire">
-    <img src={campfire} alt="" width="960" height="370" />
-    <button class="skip" onclick={() => finish()}>Skip</button>
+  <div class="wildlife">
+    <img src={wildlife} alt="" width="768" height="192" />
   </div>
   <div class="content">
+    <button class="skip" onclick={() => finish()}>Skip</button>
     <div class="progress">
       <span class="visually-hidden">Step {areaStep ? 2 : 1} of 2</span>
       <span class:current={!areaStep} aria-hidden="true"></span>
@@ -174,26 +174,20 @@
   dialog::backdrop {
     background: #0b1424a8;
   }
-  .campfire {
-    position: relative;
-    background: #182635;
-  }
-  .campfire img {
+  .wildlife img {
     display: block;
     width: 100%;
     height: auto;
   }
   .skip {
     position: absolute;
-    top: 8px;
-    right: 8px;
+    top: 2px;
+    right: 6px;
     padding: 0 14px;
-    border-radius: 22px;
     color: var(--camp-paper);
-    background: #152437;
-    box-shadow: 0 0 0 1px #fff3da4d;
   }
   .content {
+    position: relative;
     padding: 20px clamp(18px, 5vw, 26px) 23px;
     background: radial-gradient(ellipse at 48% 0%, #ffd68f16, transparent 73%);
   }

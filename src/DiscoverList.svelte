@@ -1,6 +1,6 @@
 <script lang="ts">
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
-  import CritterIcon from './CritterIcon.svelte'
+  import CritterShape from './CritterShape.svelte'
   import { climb, miles, type HikePick } from './discover'
   import { months } from './model'
 
@@ -32,7 +32,7 @@
         onpointerleave={(event) => event.pointerType === 'mouse' && preview(undefined)}
         onfocus={(event) => event.currentTarget.matches(':focus-visible') && preview(hike.id)}
         onblur={() => preview(undefined)}>
-        <span class={'critter-disc tone-' + lead.group.toLowerCase()}><CritterIcon kind={lead.kind} /></span>
+        <span class={'critter-disc tone-' + lead.group.toLowerCase()}><CritterShape kind={lead.kind} /></span>
         <span class="grow">
           <strong>{hike.name}</strong>
           <small><em>{lead.name}</em> · {lead.visits.toLocaleString()} reporting visits</small>

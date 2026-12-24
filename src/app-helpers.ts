@@ -45,7 +45,7 @@ export const pageTitles: Record<Page, string> = {
 
 /** A species photo shipped with the release, not loaded from a third party. */
 export function localMedia(species: Species) {
-  return species.media?.url.startsWith('/data/') ? species.media : undefined
+  return species.media && /^\/(?:data|species-photos-v1)\//.test(species.media.url) ? species.media : undefined
 }
 
 /** Scores each report for the trail's current season, solar time and weather. */

@@ -85,15 +85,32 @@ jobs:
             cd "$GITHUB_WORKSPACE"
           fi
           python -u tools/pages_posting_transfer.py hydrate "$snapshot"
+      - name: Restore the checksummed terrain tiles
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(jq -er '.draft' .github/staged-pages.json)
+          version=$(jq -er '.topo.version' .github/staged-pages.json)
+          hash=$(jq -er '.topo.sha256' .github/staged-pages.json)
+          gh release download "$tag" --pattern "topo-$version.tar" --dir "$RUNNER_TEMP"
+          echo "$hash  $RUNNER_TEMP/topo-$version.tar" | sha256sum --check
+          mkdir "$RUNNER_TEMP/pages-topo"
+          tar -xf "$RUNNER_TEMP/topo-$version.tar" -C "$RUNNER_TEMP/pages-topo"
+          rm "$RUNNER_TEMP/topo-$version.tar"
+          test "$(cat "$RUNNER_TEMP/pages-topo/version.txt")" = "$version"
       - name: Build the frontend from the checked-in source
         run: |
           set -euo pipefail
           npm ci
           TRAILCRITTERS_DATA_DIR="$RUNNER_TEMP/pages-snapshot/data" \
             TRAILCRITTERS_TERRAIN_DIR="$RUNNER_TEMP/pages-snapshot/terrain" \
+            TRAILCRITTERS_TOPO_DIR="$RUNNER_TEMP/pages-topo" \
             npm run build -- --outDir "$RUNNER_TEMP/pages-site"
           test "$(jq -er '.release' "$RUNNER_TEMP/pages-site/data/current.json")" = "$REVIEWED_RELEASE"
           test "$(jq -er '.trailGuides' "$RUNNER_TEMP/pages-site/data/current.json")" = "/trail-guides-v2/$REVIEWED_RELEASE"
+          test "$(jq -er '.topo' "$RUNNER_TEMP/pages-site/data/current.json")" = "/topo-v1/$(jq -er '.topo.version' .github/staged-pages.json)"
+          jq -e '.discover' "$RUNNER_TEMP/pages-site/data/current.json"
       - name: Check the deployment file and release budgets
         run: |
           python -m pip install -r requirements.lock
@@ -149,6 +166,10 @@ jobs:
             wait_for_live_asset "$guides/index-0.json" "${guides#/}/index-0.json"
             wait_for_live_asset "$guides/guides-0.bin" "${guides#/}/guides-0.bin"
           fi
+          discover=$(jq -er '.discover' "$RUNNER_TEMP/pages-site/data/current.json")
+          wait_for_live_asset "$discover/index.json" "${discover#/}/index.json"
+          topo=$(jq -er '.topo' "$RUNNER_TEMP/pages-site/data/current.json")
+          wait_for_live_asset "$topo/topo.json" "${topo#/}/topo.json"
           tile_path=$(jq -er '.tiles[0].path' "$RUNNER_TEMP/pages-site/data/$REVIEWED_RELEASE/meta.json")
           head -c 127 "$RUNNER_TEMP/pages-site/data/$REVIEWED_RELEASE/$tile_path" > "$RUNNER_TEMP/expected-range"
           status=$(curl --fail --silent --show-error --retry 3 --max-time 20 \

@@ -2,5 +2,9 @@
   "release": "ca-2026-12-19e5eea98fe4",
   "draft": "pages-candidate-compact-19e5eea98fe4",
   "manifestSha": "1e705bed315c07bebac42f0e7d709f938ba3ca3777cd130b7606ae0d36c50aa2",
-  "archiveCount": 2
+  "archiveCount": 2,
+  "topo": {
+    "version": "26ab15ee2b8c",
+    "sha256": "3cc1b6fb05ac4ead97ad8474bfb37f41b622156c13b5677aa332bf29cf9c7b36"
+  }
 }

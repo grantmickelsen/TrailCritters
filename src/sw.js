@@ -37,7 +37,7 @@ self.addEventListener('fetch',event=>{
  if(event.request.method!=='GET')return
  const path=url.pathname
  const remote=url.origin!==location.origin
- const localThumbnail=!remote&&/^\/data\/[a-z0-9-]+\/photo-\d+\.webp$/.test(path)
+ const localThumbnail=!remote&&/^\/(?:data|species-photos-v1)\/[a-z0-9-]+\/photo-\d+\.webp$/.test(path)
  if(localThumbnail||remote){
   if(localThumbnail||(event.request.destination==='image'&&!url.hostname.endsWith('openfreemap.org'))){
    event.respondWith((async()=>{

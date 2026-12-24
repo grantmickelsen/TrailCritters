@@ -31,7 +31,6 @@
   export let dark: boolean
   export let offline: boolean
   export let externalContent: boolean
-  export let thumbnailMode: boolean
   export let reading: Reading | undefined
   export let enter: () => void
   export let leave: () => void
@@ -152,7 +151,7 @@
 <svelte:document onvisibilitychange={() => (visible = !document.hidden)} />
 
 {#if open}
-  <OnTrail {plan} {meta} {dark} {offline} {externalContent} {thumbnailMode} {reading} {leave} {spot} {onSaved} />
+  <OnTrail {plan} {meta} {dark} {offline} {externalContent} {reading} {leave} {spot} {onSaved} />
 {:else if $session}
   <button class="dock" class:alert={$session.live.offRoute && !$session.live.muted} onclick={enter}>
     <Footprints size={20} />

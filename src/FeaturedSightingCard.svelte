@@ -22,8 +22,6 @@
     {#if s.photo && !photoFailed}
       <img class="sighting-art" src={s.photo} alt="" width="64" height="64" decoding="async"
         onerror={() => (photoFailed = true)} />
-    {:else if s.art !== undefined}
-      <span class="art sighting-art" aria-hidden="true" style:--x={s.art % 3} style:--y={Math.floor(s.art / 3)}></span>
     {:else}
       <span class="sighting-art sighting-icon" aria-hidden="true"><WildlifeIcon group={s.group} size={28} /></span>
     {/if}

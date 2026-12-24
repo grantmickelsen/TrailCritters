@@ -7,6 +7,8 @@ import { buildPlaceIndex, placeKeys, zipCenters } from './tools/place-index'
 import { placeSearchPath, zipCentersAsset } from './src/place-search'
 import { writeTrailGuides } from './tools/trail-guides'
 import { loadNameFixes, writeNameFixes } from './tools/species-names'
+import { loadSpeciesPhotos, writeSpeciesPhotos } from './tools/species-photos'
+import { readPinCritters } from './tools/pin-critters'
 import { writeTrailFragments } from './tools/trail-fragments'
 import {
   contextFacilities, contextPath, featuredCandidate, featuredTrails, readContext, writeTrailContext,
@@ -119,7 +121,13 @@ export default defineConfig({
           const contents = readFileSync(pointer, 'utf8')
           const {release} = JSON.parse(contents)
           if (!/^[a-z0-9-]+$/.test(release)) throw Error('Invalid release path')
-          cpSync(join(dataDir, release), join(target, 'data', release), { recursive: true })
+          const reviewed = loadSpeciesPhotos(release, dataDir)
+          // Reviewed photos replace the release's own, so leave those out of the site.
+          cpSync(join(dataDir, release), join(target, 'data', release), {
+            recursive: true, filter: (path) => !reviewed || !/[\\/]photo-\d+\.webp$/.test(path),
+          })
+          const speciesPhotos = reviewed && writeSpeciesPhotos(reviewed, target)
+          console.log('Reviewed species photos', reviewed?.photos.size ?? 0)
           const terrain = join(terrainDir, release)
           if (existsSync(terrain)) cpSync(terrain, join(target, 'terrain', release), { recursive: true })
           const fixes = loadNameFixes(release)
@@ -143,8 +151,8 @@ export default defineConfig({
               candidates.push(featuredCandidate(trail, facilities[trail.id]))
               discovery.visit(trail)
               trailStats.set(trail.id, { length_m: trail.length_m, count: trail.rows.length })
-            }, fixes)
-          const searchIndex = writeSearchIndex(release, dataDir, target, trailStats, fragments, fixes)
+            }, fixes, reviewed)
+          const searchIndex = writeSearchIndex(release, dataDir, target, trailStats, fragments, fixes, reviewed)
           if (guides.featuredSightings.length) {
             console.log('Featured sightings', guides.featuredSightings.length + ':',
               guides.featuredSightings.slice(0, 3).map((f) => f.speciesName + ' on ' + f.trailName).join(', '))
@@ -157,22 +165,22 @@ export default defineConfig({
           writeFileSync(join(placeDir, release + '.bin'), buildPlaceIndex(release, dataDir, fragments))
           const featured = featuredTrails(candidates.filter((t) => !fragments[t.id]), context)
           if (featured) console.log('Featured trails', featured.slice(0, 3).map((t) => t.name).join(', '))
+          const pinCritters = readPinCritters(release, dataDir, featured)
+          console.log('Map pin animals', Object.values(pinCritters).join(', '))
           // Without guide bundles, trailhead facilities need files of their own if there is room.
           const detail = !!context && !guides.trailGuides && 18000 - count() - reserved >= contextBuckets
           if (context && !guides.trailGuides && !detail) console.log('No room for Overture facility detail')
           const trailContext = writeTrailContext(context, target, detail)
           writeFileSync(join(target, 'data', name),
             JSON.stringify({ ...JSON.parse(contents), clientMeta, manifestParts, manifestKinds, searchIndex, speciesNames,
-              ...guides, trailFragments, trailContext, featured, discover, topo }))
+              speciesPhotos,
+              ...guides, trailFragments, trailContext, featured, pinCritters, discover, topo }))
         }
         const assets = Object.keys(bundle).filter((p) => p.startsWith('assets/')).map((p) => '/' + p)
-        const art = ['valley', 'guide', 'parks', 'day', 'night', 'day-overview', 'night-overview']
+        const art = ['day', 'night', 'day-overview', 'night-overview']
         const shell = [
           '/',
           ...assets.filter((p) => !p.endsWith('.woff2') || /-latin(?:-ext)?-/.test(p)),
-          '/art/valley.webp',
-          '/art/guide.webp',
-          '/art/parks.webp',
           placeSearchPath + zipCentersAsset + '.bin',
         ]
         const serviceWorker = readFileSync('src/sw.js', 'utf8')

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import type { Journey } from './critter'
-  import CritterIcon from './CritterIcon.svelte'
+  import CritterShape from './CritterShape.svelte'
 
   export let journey: Journey
   export let destination: () => { x: number; y: number } | undefined
@@ -46,7 +46,7 @@
 </script>
 
 <span bind:this={tile} class="critter" data-kind={kind} style:left={`${x - 17}px`} style:top={`${y - 17}px`} aria-hidden="true">
-<CritterIcon {kind} />
+<CritterShape {kind} />
 </span>
 
 <style>

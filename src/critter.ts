@@ -3,7 +3,7 @@ import type { Species } from './model'
 
 type Cutout = 'deer' | 'fox' | 'bobcat' | 'rabbit' | 'quail' | 'jay' | 'woodpecker' | 'owl'
   | 'butterfly' | 'frog' | 'lizard' | 'snake'
-type Kind = Cutout | keyof typeof critterArt
+export type Kind = Cutout | keyof typeof critterArt
 type Taxon = Pick<Species, 'name' | 'group'> & Partial<Pick<Species, 'scientific' | 'order'>>
 export type Journey = { kind: Kind; x: number; y: number; trailId?: string }
 

@@ -2,6 +2,7 @@ import type { Aliases, Box, Credit, Guide, Meta, Point, Report, ReportArea, Repo
 import { searchBucket } from './search-bucket'
 import type { Facility } from './context'
 import { speciesNamesPath, withName, type NameFix } from './species-names'
+import { isPhotoPath, withPhoto, type SpeciesPhoto } from './species-photos'
 import { manifestBucket } from './release-index'
 import { stretchLabel } from './report-sections'
 export type Manifest = {
@@ -59,8 +60,8 @@ export function catalogUrl() {
 export async function bootstrap() {
   const url = catalogUrl()
   memo.delete(url)
-  const pointer = await json<Pick<Meta, 'release' | 'speciesNames' | 'trailGuides' | 'trailContext' | 'featuredSightings'
-    | 'featured' | 'discover' | 'topo' | 'trailFragments' | 'manifestParts' | 'manifestKinds' | 'searchIndex' | 'clientMeta'>>(url)
+  const pointer = await json<Pick<Meta, 'release' | 'speciesNames' | 'speciesPhotos' | 'trailGuides' | 'trailContext' | 'featuredSightings'
+    | 'featured' | 'pinCritters' | 'discover' | 'topo' | 'trailFragments' | 'manifestParts' | 'manifestKinds' | 'searchIndex' | 'clientMeta'>>(url)
   const { release, featured, clientMeta, ...extras } = pointer
   // The client copy leaves out the publication file hashes, 98% of meta.json.
   const metaPath = clientMeta?.startsWith('/client-meta-v1/' + release + '/') ? clientMeta : root({ release }) + 'meta.json'
@@ -107,8 +108,18 @@ async function lookup<T>(meta: Meta, kind: 'species' | 'trail' | 'credits', id: 
   return (await json<Record<string, T>>(root(meta) + path))[id]
 }
 export async function taxon(m: Meta, id: string) {
-  const [species, fixes] = await Promise.all([lookup<Species>(m, 'species', id), nameFixes(m, id)])
-  return species && withName(species, fixes[id])
+  const [species, fixes, photo] = await Promise.all([lookup<Species>(m, 'species', id), nameFixes(m, id), reviewedPhoto(m, id)])
+  const named = species && withName(species, fixes[id])
+  return named && isPhotoPath(m.speciesPhotos) ? withPhoto(named, m.speciesPhotos, photo) : named
+}
+/** The species' reviewed photo; a failed download leaves its group icon. */
+async function reviewedPhoto(m: Pick<Meta, 'speciesPhotos'>, id: string) {
+  if (!isPhotoPath(m.speciesPhotos)) return undefined
+  try {
+    return (await json<Record<string, SpeciesPhoto>>(m.speciesPhotos + '/' + searchBucket(id) + '.json'))[id]
+  } catch {
+    return undefined
+  }
 }
 /** Corrected names for the species in id's bucket; a failed download keeps the release names. */
 async function nameFixes(m: Pick<Meta, 'release' | 'speciesNames'>, id: string): Promise<Record<string, NameFix>> {

@@ -10,13 +10,12 @@
   export let row: Ranked<ScoredReport>
   export let nearby: boolean
   export let trailSightings: Map<string, Entry>
-  export let thumbnailMode: boolean
   export let openSpecies: (id: string, context: true | 'nearby') => void
 </script>
 
 <button class="row animal" data-key={nearby ? 'nearby-' + row.s.id : row.s.id}
   onclick={() => openSpecies(row.s.id, nearby ? 'nearby' : true)}>
-  <SpeciesArt species={row.s} {thumbnailMode} />
+  <SpeciesArt species={row.s} />
   <span class="grow">
     <strong class:scientific-only={row.scientificOnly}>{row.name}</strong>
     {#if row.recent}<small>{lastReported(row.recent)}</small>{/if}

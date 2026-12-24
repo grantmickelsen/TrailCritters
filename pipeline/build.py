@@ -189,12 +189,15 @@ def emit(folder, trails, taxa, meta, aliases, sections=None, nearby=None):
     validate(folder)
 
 
-def validate(folder):
+def validate(folder, photos_replaced=False):
+    """Check a release. A staged site whose photos come from photos/ leaves out the release's own."""
     schema = json.loads(Path("public/schemas/release.json").read_text(encoding="utf8"))
     meta = json.loads((folder/"meta.json").read_text(encoding="utf8"))
     jsonschema.validate(meta,schema)
     paths = json.loads((folder/meta["manifest"]).read_text(encoding="utf8"))
-    if set(meta["hashes"]) != {p.name for p in folder.iterdir() if p.name != "meta.json"}:
+    hashes = {name: value for name, value in meta["hashes"].items()
+              if not (photos_replaced and PHOTO_NAME.fullmatch(name))}
+    if set(hashes) != {p.name for p in folder.iterdir() if p.name != "meta.json"}:
         raise ValueError("Release contains unverified or missing assets")
     required = {meta["manifest"], meta["aliases"], "relief.webp", *meta["database"]}
     for kind in ("trail", "species", "credits"):
@@ -230,7 +233,7 @@ def validate(folder):
         raise ValueError("Unverified shard reference")
     if any((folder/t["path"]).stat().st_size > 4*1024**2 for t in meta["tiles"]):
         raise ValueError("Oversize map archive")
-    for name, expected in meta["hashes"].items():
+    for name, expected in hashes.items():
         if digest(folder/name) != expected:
             raise ValueError(name)
     packed = defaultdict(set)
@@ -261,7 +264,8 @@ def validate(folder):
                 if kind == "species" and (item.get("media") or {}).get("url", "").startswith("/"):
                     file = search_thumbnail(item)
                     if (item["media"]["url"] != local_photo(meta["release"], item["id"]) or not file
-                            or file not in meta["hashes"] or (folder/file).stat().st_size > PHOTO_BYTES
+                            or file not in meta["hashes"]
+                            or (file in hashes and (folder/file).stat().st_size > PHOTO_BYTES)
                             or not valid_media(item["media"])):
                         raise ValueError("Invalid or missing species thumbnail")
                     thumbnails[item["id"]] = file

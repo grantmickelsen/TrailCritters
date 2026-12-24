@@ -9,6 +9,7 @@ import { fold, type Box, type Meta } from '../src/model'
 import { manifestBucket, manifestBuckets, type CompactSearch, type CompactTrail } from '../src/release-index'
 import { searchBucket } from '../src/search-bucket'
 import type { NameFix } from '../src/species-names'
+import type { SpeciesPhotos } from './species-photos'
 
 const hash = (...parts: string[]) => {
   const digest = createHash('sha256')
@@ -71,6 +72,7 @@ export function writeSearchIndex(
   trails: Map<string, { length_m: number; count: number }>,
   fragments: Record<string, string> = {},
   fixes = new Map<string, NameFix>(),
+  reviewed?: SpeciesPhotos,
 ) {
   const source = join(data, release)
   const manifest = read<{ search: { path: string }[] }>(source, read<Meta>(source, 'meta.json').manifest)
@@ -83,7 +85,8 @@ export function writeSearchIndex(
         const fix = fixes.get(item.id)
         const name = fix?.name ?? item.name
         const terms = fix ? [...item.terms, ...[fix.name, fix.scientific, ...fix.aliases].map(fold)] : item.terms
-        index.species.push([item.id, name, item.group ?? '', item.thumbnail ?? '', item.areas ?? [], extra(name, terms)])
+        const thumbnail = reviewed ? (reviewed.photos.has(item.id) ? `photo-${item.id}.webp` : '') : item.thumbnail ?? ''
+        index.species.push([item.id, name, item.group ?? '', thumbnail, item.areas ?? [], extra(name, terms)])
         continue
       }
       const id = fragments[item.id] ?? item.id

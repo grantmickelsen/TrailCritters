@@ -3,6 +3,7 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import AreaLabel from './AreaLabel.svelte'
   import FeaturedSightingCard from './FeaturedSightingCard.svelte'
+  import WildlifeIcon from './WildlifeIcon.svelte'
   import type { Choice } from './featured-sighting'
   import type { Meta } from './model'
   import type { Saved } from './storage'
@@ -43,15 +44,7 @@
       <HikeCard pick={previewPick} {month} open={openTrail} close={() => preview(undefined)} />
     </div>{/if}
   <DiscoverList picks={listing} {statewide} {month} active={previewed} preview={rowPreview} {openTrail} {showAll} />
-{:else if page === 'home'}<div class="hero">
-    <img
-      src="/art/valley.webp"
-      alt=""
-      width="960"
-      height="427"
-      decoding="async"
-    />
-  </div>{/if}
+{/if}
 {#if page === 'home' && !offline && sighting}<FeaturedSightingCard choice={sighting} open={openSighting} />{/if}
 <div class="block explore">
   <div class="heading">
@@ -66,12 +59,8 @@
         <ArrowRight size={16} />
       </button>{/if}
   </div>
-  {#each offline ? recent.map((g) => g.trail) : page === 'home' ? meta.overview.slice(0, 3) : meta.overview as t, i}
+  {#each offline ? recent.map((g) => g.trail) : page === 'home' ? meta.overview.slice(0, 3) : meta.overview as t}
     <button class="row trail-row" data-key={t.id} onclick={() => openTrail(t.id)}>
-      <span
-        class="landscape"
-        style:background-position={(i % 2) * 100 + '% ' + (Math.floor(i / 2) % 2) * 100 + '%'}
-      ></span>
       <span class="grow">
         <strong>{t.name}</strong><small><AreaLabel {meta} id={t.id} area={t.area || 'Unavailable'} /></small>
       </span><ChevronRight size={17} />
@@ -83,17 +72,13 @@
   {#if page === 'home' && !offline && meta.sample}
     <h2>Meet the locals</h2>
     <div class="locals">
-      {#each [[0, 'Mule Deer'], [1, 'California Quail'], [4, 'California Poppy']] as item}
+      {#each [[0, 'Mule Deer', 'Mammals'], [1, 'California Quail', 'Birds'], [4, 'California Poppy', 'Plants']] as item}
           {@const id = 's-' + item[0]}
         <button
             data-key={id}
               onclick={(event) => openSpecies(event.currentTarget, id)}
         >
-          <span
-            class="art"
-            style:--x={Number(item[0]) % 3}
-            style:--y={Math.floor(Number(item[0]) / 3)}
-            ></span>{item[1]}
+          <span class="art"><WildlifeIcon group={String(item[2])} size={30} /></span>{item[1]}
         </button>
       {/each}
     </div>

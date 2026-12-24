@@ -1,11 +1,11 @@
 <script lang="ts">
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
-  import Leaf from '@lucide/svelte/icons/leaf'
   import Mountain from '@lucide/svelte/icons/mountain'
   import AreaLabel from './AreaLabel.svelte'
   import WildlifeIcon from './WildlifeIcon.svelte'
   import WildlifeThumbnail from './WildlifeThumbnail.svelte'
   import { root } from './data'
+  import { isPhotoPath } from './species-photos'
   import type { Hit, Meta } from './model'
   import type { NearbyGroup } from './place-search'
   import type { Saved } from './storage'
@@ -18,7 +18,6 @@
   export let empty: boolean
   export let hits: Hit[]
   export let nearbyTrails: NearbyGroup[] | undefined
-  export let thumbnailMode: boolean
   export let openTrail: (button: HTMLElement, id: string) => void
   export let openSpecies: (button: HTMLElement, id: string) => void
   export let retry: () => void
@@ -64,19 +63,19 @@
         <div role="group" aria-label={label}>
           <p class="result-group" aria-hidden="true">{label}</p>
           {#each items as hit (hit.id)}
-              {@const photo = hit.thumbnail ? root(meta) + hit.thumbnail : undefined}
+              {@const photo = hit.thumbnail ? (isPhotoPath(meta.speciesPhotos) ? meta.speciesPhotos + '/' : root(meta)) + hit.thumbnail : undefined}
             <button
               data-key={hit.id}
                 onclick={(event) => kind === 'trail'
                   ? openTrail(event.currentTarget, hit.id) : openSpecies(event.currentTarget, hit.id)}
             >
                 {#if kind === 'trail'}<Mountain size={19} />
-                {:else if thumbnailMode}
+                {:else}
                   <span class="wildlife-thumbnail wildlife-thumbnail-small" aria-hidden="true">
                     <WildlifeIcon group={hit.group} size={19} />
                     {#if photo}<WildlifeThumbnail url={photo} />{/if}
                   </span>
-                {:else}<Leaf size={19} />{/if}
+                {/if}
               <span>
                 <strong>{hit.name}</strong><small>{#if kind === 'trail'}<AreaLabel {meta} id={hit.id}
                   area={hit.area || hit.group} before={hit.length_m ? (hit.length_m / 1609.344).toFixed(1) + ' mi' : ''}

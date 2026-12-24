@@ -1,7 +1,7 @@
 <script lang="ts">
   import ArrowRight from '@lucide/svelte/icons/arrow-right'
   import X from '@lucide/svelte/icons/x'
-  import CritterIcon from './CritterIcon.svelte'
+  import CritterShape from './CritterShape.svelte'
   import { climb, miles, type HikePick } from './discover'
   import { months } from './model'
 
@@ -30,7 +30,7 @@
         {#if animal.photo && !broken.has(animal.id)}
           <img src={animal.photo} alt="" width="44" height="44" decoding="async"
             onerror={() => (broken = new Set([...broken, animal.id]))} />
-        {:else}<span class={'hike-icon tone-' + animal.group.toLowerCase()}><CritterIcon kind={animal.kind} /></span>{/if}
+        {:else}<span class={'hike-icon tone-' + animal.group.toLowerCase()}><CritterShape kind={animal.kind} /></span>{/if}
         <span class="grow"><strong>{animal.name}</strong>
           <small>{animal.visits.toLocaleString()} reporting visits</small></span>
         {#if animal.months}
