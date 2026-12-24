@@ -5,6 +5,7 @@
   import WildlifeIcon from './WildlifeIcon.svelte'
   import WildlifeThumbnail from './WildlifeThumbnail.svelte'
   import { root } from './data'
+  import { isPhotoPath } from './species-photos'
   import type { Hit, Meta } from './model'
   import type { NearbyGroup } from './place-search'
   import type { Saved } from './storage'
@@ -62,7 +63,7 @@
         <div role="group" aria-label={label}>
           <p class="result-group" aria-hidden="true">{label}</p>
           {#each items as hit (hit.id)}
-              {@const photo = hit.thumbnail ? root(meta) + hit.thumbnail : undefined}
+              {@const photo = hit.thumbnail ? (isPhotoPath(meta.speciesPhotos) ? meta.speciesPhotos + '/' : root(meta)) + hit.thumbnail : undefined}
             <button
               data-key={hit.id}
                 onclick={(event) => kind === 'trail'

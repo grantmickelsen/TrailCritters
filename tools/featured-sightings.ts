@@ -1,6 +1,7 @@
 import type { FeaturedSighting, Point, ReportArea, Species, Trail } from '../src/model'
 import { reportAnchor, stretchLabel } from '../src/report-sections'
 import { displayName, leads } from '../src/species-list'
+import { localMedia } from '../src/app-helpers'
 
 import { hikeName } from '../src/release-index'
 export { hikeName }
@@ -52,7 +53,7 @@ export function featuredSightings(
       speciesId,
       speciesName: displayName(species),
       group: species.group,
-      photo: species.media?.url.startsWith('/data/') ? species.media.url : undefined,
+      photo: localMedia(species)?.url,
       anchor: t.anchor,
       wholeVisits: whole.get(speciesId)!,
       months: profile ? profile.factors.map((f) => Math.round(f * 100) / 100) : Array(12).fill(1),

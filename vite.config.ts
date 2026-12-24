@@ -7,6 +7,7 @@ import { buildPlaceIndex, placeKeys, zipCenters } from './tools/place-index'
 import { placeSearchPath, zipCentersAsset } from './src/place-search'
 import { writeTrailGuides } from './tools/trail-guides'
 import { loadNameFixes, writeNameFixes } from './tools/species-names'
+import { loadSpeciesPhotos, writeSpeciesPhotos } from './tools/species-photos'
 import { readPinCritters } from './tools/pin-critters'
 import { writeTrailFragments } from './tools/trail-fragments'
 import {
@@ -113,7 +114,13 @@ export default defineConfig({
           const contents = readFileSync(pointer, 'utf8')
           const {release} = JSON.parse(contents)
           if (!/^[a-z0-9-]+$/.test(release)) throw Error('Invalid release path')
-          cpSync(join(dataDir, release), join(target, 'data', release), { recursive: true })
+          const reviewed = loadSpeciesPhotos(release, dataDir)
+          // Reviewed photos replace the release's own, so leave those out of the site.
+          cpSync(join(dataDir, release), join(target, 'data', release), {
+            recursive: true, filter: (path) => !reviewed || !/[\\/]photo-\d+\.webp$/.test(path),
+          })
+          const speciesPhotos = reviewed && writeSpeciesPhotos(reviewed, target)
+          console.log('Reviewed species photos', reviewed?.photos.size ?? 0)
           const terrain = join(terrainDir, release)
           if (existsSync(terrain)) cpSync(terrain, join(target, 'terrain', release), { recursive: true })
           const fixes = loadNameFixes(release)
@@ -134,8 +141,8 @@ export default defineConfig({
             facilities, (trail) => {
               candidates.push(featuredCandidate(trail, facilities[trail.id]))
               trailStats.set(trail.id, { length_m: trail.length_m, count: trail.rows.length })
-            }, fixes)
-          const searchIndex = writeSearchIndex(release, dataDir, target, trailStats, fragments, fixes)
+            }, fixes, reviewed)
+          const searchIndex = writeSearchIndex(release, dataDir, target, trailStats, fragments, fixes, reviewed)
           if (guides.featuredSightings.length) {
             console.log('Featured sightings', guides.featuredSightings.length + ':',
               guides.featuredSightings.slice(0, 3).map((f) => f.speciesName + ' on ' + f.trailName).join(', '))
@@ -152,6 +159,7 @@ export default defineConfig({
           const trailContext = writeTrailContext(context, target, detail)
           writeFileSync(join(target, 'data', name),
             JSON.stringify({ ...JSON.parse(contents), clientMeta, manifestParts, manifestKinds, searchIndex, speciesNames,
+              speciesPhotos,
               ...guides, trailFragments, trailContext, featured, pinCritters }))
         }
         const assets = Object.keys(bundle).filter((p) => p.startsWith('assets/')).map((p) => '/' + p)

@@ -12,12 +12,13 @@ import requests
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from pipeline.build import MAX_SITE_FILES, validate
-from pipeline.thumbnails import PHOTO_NAME
+from pipeline.thumbnails import FIELDS, PHOTO_BYTES, PHOTO_NAME, valid_media
 
 # Match tools/release-index.ts and src/release-index.ts.
 MANIFEST_BUCKETS=16
 CLIENT_META=re.compile(r"/client-meta-v1/[a-z0-9-]+/[0-9a-f]{12}/meta\.json")
 MANIFEST_PARTS=re.compile(r"/manifest-v1/[a-z0-9-]+/[0-9a-f]{12}")
+SPECIES_PHOTOS=re.compile(r"/species-photos-v1/[0-9a-f]{12}")
 SEARCH_INDEX=re.compile(r"/search-v3/[a-z0-9-]+/[0-9a-f]{12}/index\.json")
 
 
@@ -28,6 +29,22 @@ def search_bucket(term):
     for i in range(0,len(data),2):
         value=(value*31+int.from_bytes(data[i:i+2],"little")) & 0xFFFFFFFF
     return value & 63
+
+
+def check_photos(folder,manifest):
+    """The reviewed photos written by tools/species-photos.ts; returns the species that have one."""
+    credits={}
+    for i in range(64):
+        for sid,photo in json.loads((folder/f"{i}.json").read_bytes()).items():
+            if search_bucket(sid) != i or sid not in manifest["species"] or set(photo) != FIELDS or not valid_media(photo):
+                raise ValueError("Invalid species photo credit " + sid)
+            credits[sid]=photo
+    if not credits or ({p.name for p in folder.iterdir()}
+                       != {f"{i}.json" for i in range(64)} | {f"photo-{sid}.webp" for sid in credits}):
+        raise ValueError("Species photos and their credits do not match")
+    if any((folder/f"photo-{sid}.webp").stat().st_size > PHOTO_BYTES for sid in credits):
+        raise ValueError("Oversize species photo")
+    return set(credits)
 
 
 def check(root,preview=None):
@@ -49,7 +66,10 @@ def check(root,preview=None):
     pointer=json.loads((data/"current.json").read_bytes())
     release=pointer["release"]
     folder=data/release
-    validate(folder)
+    photo_path=pointer.get("speciesPhotos")
+    if photo_path is not None and not SPECIES_PHOTOS.fullmatch(photo_path):
+        raise ValueError("Misplaced species photos")
+    validate(folder,photos_replaced=bool(photo_path))
     meta=json.loads((folder/"meta.json").read_bytes())
     if meta["sample"] or meta.get("baseline") or meta.get("localReview") or not meta["dois"] or not meta["coverage"]["species"]:
         raise ValueError("A complete statewide release is required for publication")
@@ -61,6 +81,7 @@ def check(root,preview=None):
     if (not place_keys or set(place_keys) != place_index["places"].keys() or not place_index["trails"]
             or any(trail["id"] not in manifest["trail"] for trail in place_index["trails"])):
         raise ValueError("Incomplete place search index")
+    pictured=check_photos(root/photo_path.lstrip("/"),manifest) if photo_path else None
     names=pointer.get("speciesNames")
     fixes={}
     if names:
@@ -115,6 +136,9 @@ def check(root,preview=None):
         raise ValueError("Search index species do not match the release")
     if any(species_names[sid] != fix["name"] for sid,fix in fixes.items() if sid in species_names):
         raise ValueError("Search does not carry every corrected species name")
+    if pictured is not None and any(row[3] != (f"photo-{row[0]}.webp" if row[0] in pictured else "")
+                                    for row in search["species"]):
+        raise ValueError("Search thumbnails do not match the species photos")
     def search_rows(index):
         return Counter(
             [json.dumps([*row[:2], index["areas"][row[2]], *row[3:]]) for row in index["trails"]]
@@ -211,10 +235,12 @@ def check(root,preview=None):
                 raise ValueError("Preview trail guide mismatch")
     if get("/").content!=(root/"index.html").read_bytes():
         raise ValueError("Preview shell mismatch")
-    thumbnail = next((name for name in meta["hashes"] if PHOTO_NAME.fullmatch(name)), None)
+    thumbnail = (f"photo-{min(pictured)}.webp" if pictured
+                 else next((name for name in meta["hashes"] if PHOTO_NAME.fullmatch(name)), None))
     if thumbnail:
-        photo = get(f"/data/{release}/{thumbnail}")
-        if "image/webp" not in photo.headers.get("Content-Type", "") or photo.content != (folder/thumbnail).read_bytes():
+        base = photo_path or f"/data/{release}"
+        photo = get(f"{base}/{thumbnail}")
+        if "image/webp" not in photo.headers.get("Content-Type", "") or photo.content != (root/base.lstrip("/")/thumbnail).read_bytes():
             raise ValueError("Preview wildlife thumbnail mismatch")
     for kind in ("sections", "nearby"):
         shard = next(iter(manifest.get(kind, {}).values()), None)

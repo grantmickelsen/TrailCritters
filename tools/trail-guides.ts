@@ -8,6 +8,8 @@ import { featuredSightings as pickSightings } from './featured-sightings'
 import type { Facility } from '../src/context'
 import { searchBucket } from '../src/search-bucket'
 import { withName, type NameFix } from '../src/species-names'
+import { withPhoto } from '../src/species-photos'
+import type { SpeciesPhotos } from './species-photos'
 
 export function writeTrailGuides(
   release: string,
@@ -17,6 +19,7 @@ export function writeTrailGuides(
   facilities: Record<string, Facility[]> = {},
   visit?: (trail: Trail) => void,
   fixes = new Map<string, NameFix>(),
+  reviewed?: SpeciesPhotos,
 ) {
   const source = join(data, release)
   const read = <T>(path: string): T => JSON.parse(readFileSync(join(source, path), 'utf8'))
@@ -26,6 +29,7 @@ export function writeTrailGuides(
     Object.assign({}, ...[...new Set(Object.values(paths))].map((path) => read<Record<string, T>>(path))) as Record<string, T>
   const taxa = collect<Species>(index.species)
   for (const [id, fix] of fixes) if (taxa[id]) taxa[id] = withName(taxa[id], fix)
+  if (reviewed) for (const id in taxa) taxa[id] = withPhoto(taxa[id], reviewed.path, reviewed.photos.get(id))
   const credits = collect<Credit[]>(index.credits)
   const nearby = index.nearby && collect<Report[]>(index.nearby)
   const deferredRegions = new Map<string, Set<string>>()
