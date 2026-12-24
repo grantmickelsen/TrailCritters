@@ -121,7 +121,7 @@
       ? { ...plan.path, points: rotateLoop(plan.path.points, here.point) } : plan.path
     const areas = pack?.areas ?? (meta ? await sectionAreas(meta, guide).catch(() => []) : [])
     const ok = await record(newHike({ trail: guide.trail, name, lines, path, terrainId, trip, reverse, autoPause }),
-      { guide, grid: grid ?? pack?.terrain[terrainId], areas, network: pack?.network }, sound)
+      { guide, grid: grid ?? pack?.terrain[terrainId], areas, network: pack?.network, here }, sound)
     starting = false
     if (!ok) {
       message = 'A hike is already being recorded in another tab.'

@@ -58,6 +58,11 @@ async function startHike(page: Page) {
   await expect(page.getByText('Recording', { exact: true })).toBeVisible()
 }
 
+test('a hike starts from the position the plan already has', async ({ page }) => {
+  await startHike(page)
+  await expect(banner(page)).not.toContainText('Looking for GPS')
+})
+
 test('a hike is planned, recorded, paused, finished and kept', async ({ page }) => {
   const problems: string[] = []
   page.on('pageerror', (error) => problems.push(error.message))

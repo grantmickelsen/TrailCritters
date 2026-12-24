@@ -181,13 +181,15 @@ export async function closeLeftover(hike: Hike) {
   await saveHike(closed)
 }
 
-export type Trailside = { guide: Guide; grid?: Grid; areas: ReportArea[]; network?: Pack['network'] }
+export type Trailside = { guide: Guide; grid?: Grid; areas: ReportArea[]; network?: Pack['network']; here?: Fix }
 /** Starts recording a hike, or carries on with a saved one. False when another tab is recording. */
-export async function record(hike: Hike, { guide, grid, areas, network: ways }: Trailside, sound = true, awake = true) {
+export async function record(hike: Hike, { guide, grid, areas, network: ways, here }: Trailside, sound = true, awake = true) {
   if (get(session) || !(await claimTab())) return false
   network = ways
   announced.clear()
   session.set({ hike, live: freshLive(), grid, guide, areas, unsaved: false, sound, awake, ...plan(hike, grid, guide) })
+  // A browser already watching won't repeat a position to a second watcher until the phone moves.
+  if (here && Date.now() - here.time < 30_000) receive({ ...here, time: Math.max(here.time, hike.startedAt) })
   stopWatch = watchPosition(receive, (problem) => update((current) => { current.problem = problem }))
   document.addEventListener('visibilitychange', onVisibility)
   void navigator.storage?.persist?.().catch(() => false)
