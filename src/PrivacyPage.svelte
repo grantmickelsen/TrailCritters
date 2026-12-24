@@ -35,6 +35,12 @@
     or remove sightings in Life list. Downloaded map and terrain files may also stay in
     the browser cache for offline use.
   </p>
+  <p>
+    On Trail mode uses your position only while it is open or recording. Your position, tracks,
+    photos and downloaded trails stay in this browser; delete them in My hikes. While you walk or
+    save a trail for offline, OpenFreeMap receives requests for the map around it. Nothing is sent
+    to anyone else unless you tap Share.
+  </p>
   <p>City and ZIP searches are matched in your browser using a downloaded index. If you set a starting area, its approximate map center is saved in this browser.</p>
   <button class="text-action" disabled={clearingGuides} onclick={forgetGuides}>
     Clear saved trail guides

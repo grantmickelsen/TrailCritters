@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Footprints from '@lucide/svelte/icons/footprints'
   import Download from '@lucide/svelte/icons/download'
   import Upload from '@lucide/svelte/icons/upload'
   import { dateLabel } from './model'
@@ -13,6 +14,7 @@
   export let importFile: (file: File) => void
   export let remove: (entry: Entry) => void
   export let undo: () => void
+  export let openHikes: () => void
   let file: HTMLInputElement
   $: species = new Set(entries.map((e) => e.speciesId)).size
   $: listGroups = groupEntries(entries)
@@ -36,6 +38,7 @@
     >
       <Download size={16} /> Export
     </button>
+    <button onclick={openHikes}><Footprints size={16} /> My hikes</button>
   </div>
   <input
     hidden

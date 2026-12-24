@@ -119,12 +119,15 @@ async function nameFixes(m: Pick<Meta, 'release' | 'speciesNames'>, id: string):
     return {}
   }
 }
-export async function sectionReports(m: Meta, guide: Guide, species: string): Promise<ReportSection[]> {
+/** The trail's report sections with every species reported on each, labeled by miles along the trail. */
+export async function sectionAreas(m: Pick<Meta, 'release'>, guide: Guide): Promise<ReportArea[]> {
   const path = guide.sectionPath
   if (!path || !/^sections-\d+\.json$/.test(path)) return []
   const areas = (await json<Record<string, ReportArea[]>>(root(m) + path))[guide.trail.id] ?? []
-  return reportsForSpecies(areas.map((area) => ({ ...area, label: stretchLabel(area.label, guide.trail.lines, area.lines) })),
-    species)
+  return areas.map((area) => ({ ...area, label: stretchLabel(area.label, guide.trail.lines, area.lines) }))
+}
+export async function sectionReports(m: Meta, guide: Guide, species: string): Promise<ReportSection[]> {
+  return reportsForSpecies(await sectionAreas(m, guide), species)
 }
 export function reportsForSpecies(areas: ReportArea[], species: string): ReportSection[] {
   return areas.flatMap(({ label, lines, reports }) => {

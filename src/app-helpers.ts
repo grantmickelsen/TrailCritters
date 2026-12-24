@@ -4,7 +4,7 @@ import type { Box, Guide, Hike, Hit, Point, Posting, Reading, Report, ReportArea
 import type { Filter } from './species-list'
 import type { Entry } from './storage'
 
-export type Page = 'home' | 'browse' | 'area' | 'trail' | 'species' | 'life' | 'about' | 'privacy'
+export type Page = 'home' | 'browse' | 'area' | 'trail' | 'species' | 'life' | 'hikes' | 'about' | 'privacy'
 export type ScoredReport = Report & { s: Species; value: number; recent?: string | null }
 export type Rank = {
   rows: (Posting & { value: number })[]
@@ -38,6 +38,7 @@ export const pageTitles: Record<Page, string> = {
   trail: 'Trail',
   species: 'Species',
   life: 'Life list',
+  hikes: 'My hikes',
   about: 'About the data',
   privacy: 'Privacy',
 }
@@ -138,7 +139,9 @@ export function unionBounds(boxes: Box[]): Box {
 /** What a URL names: a page, plus the trail and species it shows. */
 export type Route = { page: Page; trail?: string; species?: string; nearby?: boolean; area?: Box }
 
-const plainPages: Partial<Record<Page, string>> = { browse: 'trails', life: 'life', about: 'about', privacy: 'privacy' }
+const plainPages: Partial<Record<Page, string>> = {
+  browse: 'trails', life: 'life', hikes: 'hikes', about: 'about', privacy: 'privacy',
+}
 const segment = (value: string) => encodeURIComponent(value)
 
 /** The shareable path for a screen. */

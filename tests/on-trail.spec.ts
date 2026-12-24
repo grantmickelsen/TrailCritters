@@ -1,0 +1,232 @@
+import { readFileSync } from 'node:fs'
+import { expect, test, type Page } from '@playwright/test'
+import type { Point, Trail } from '../src/model'
+import { hikePath, makeRoute, meters, metersPerDegree, pointAt } from '../src/on-trail/route'
+
+// A simulated walk: the page gets a stand-in for the phone's GPS and a clock
+// the test moves, so ten minutes on the trail take a few seconds.
+
+const release = JSON.parse(readFileSync('public/data/current.json', 'utf8')).release
+const trails: Record<string, Trail> = JSON.parse(readFileSync(`public/data/${release}/trail-0.json`, 'utf8'))
+const trail = Object.values(trails).find((item) => item.name === 'Golden Canyon Trail')!
+const route = makeRoute(hikePath(trail.lines)!, 'out-back', false)
+const morning = new Date('2026-12-20T17:00:00Z')
+
+test.beforeEach(async ({ page }) => {
+  await page.route(/^https:\/\//, (request) => request.abort())
+  await page.clock.install({ time: morning })
+  await page.addInitScript(() => {
+    const watchers = new Map<number, PositionCallback>()
+    let id = 0
+    Object.defineProperty(navigator, 'geolocation', { value: {
+      watchPosition: (found: PositionCallback) => (watchers.set(++id, found), id),
+      clearWatch: (watch: number) => watchers.delete(watch),
+    } })
+    Object.assign(window, {
+      watching: () => watchers.size,
+      moveTo: ([longitude, latitude]: [number, number], accuracy = 6) => watchers.forEach((found) =>
+        found({ coords: { longitude, latitude, accuracy, altitude: null }, timestamp: Date.now() } as GeolocationPosition)),
+    })
+  })
+})
+
+const moveTo = (page: Page, point: Point) =>
+  page.evaluate((to) => (window as unknown as { moveTo: (point: Point) => void }).moveTo(to), point)
+/** Walks between two distances along the route, in 14 m steps ten seconds apart. */
+async function walk(page: Page, from: number, to: number) {
+  for (let s = from; s <= to; s += 14) {
+    await page.clock.fastForward(10_000)
+    await moveTo(page, pointAt(route, s))
+  }
+}
+const stat = (page: Page, name: string) =>
+  page.locator('.hike-stats div', { has: page.getByText(name, { exact: true }) }).locator('dd')
+const number = async (page: Page, name: string) => parseFloat(await stat(page, name).innerText())
+// The field guide stays behind the dialog, inert but still in the page.
+const dialog = (page: Page) => page.getByRole('dialog', { name: 'On trail' })
+const banner = (page: Page) => page.locator('.banner')
+
+async function openPlan(page: Page) {
+  await page.goto('/trail/' + trail.id)
+  await page.getByRole('button', { name: 'Start hike' }).click()
+  await expect(dialog(page)).toBeVisible()
+}
+async function startHike(page: Page) {
+  await openPlan(page)
+  await moveTo(page, pointAt(route, 0))
+  await dialog(page).getByRole('button', { name: 'Start hike' }).click()
+  await expect(page.getByText('Recording', { exact: true })).toBeVisible()
+}
+
+test('a hike is planned, recorded, paused, finished and kept', async ({ page }) => {
+  const problems: string[] = []
+  page.on('pageerror', (error) => problems.push(error.message))
+  await openPlan(page)
+  await expect(dialog(page).getByRole('heading', { level: 1 })).toBeFocused()
+  const outAndBack = await number(page, 'Distance')
+  expect(outAndBack).toBeCloseTo(route.length / 1609.344, 1)
+  await page.getByRole('button', { name: 'One way' }).click()
+  expect(await number(page, 'Distance')).toBeCloseTo(outAndBack / 2, 1)
+  await page.getByRole('button', { name: 'Out and back' }).click()
+  await expect(page.getByRole('img', { name: /elevation/i })).toBeVisible()
+
+  await moveTo(page, pointAt(route, 0))
+  await dialog(page).getByRole('button', { name: 'Start hike' }).click()
+  await walk(page, 0, 420)
+  expect(await number(page, 'Distance')).toBeCloseTo(420 / 1609.344, 1)
+  expect(await number(page, 'Left')).toBeCloseTo((route.length - 420) / 1609.344, 1)
+  expect(await number(page, 'Climbed')).toBeGreaterThan(10)
+  await expect(stat(page, 'Moving time')).toHaveText(/^0:0[45]:\d\d$/)
+  await expect(page.getByText(/turn around by \d+:\d\d/)).toBeVisible()
+
+  await dialog(page).getByRole('button', { name: 'Mark', exact: true }).click()
+  await expect(page.getByText('Spot marked.')).toBeVisible()
+  await page.locator('input[capture]').setInputFiles({
+    name: 'view.png', mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'),
+  })
+  await expect(page.getByText('Photo added.')).toBeVisible()
+
+  await dialog(page).getByRole('button', { name: 'Pause', exact: true }).click()
+  await expect(page.getByText('Paused', { exact: true })).toBeVisible()
+  const paused = await number(page, 'Distance')
+  await walk(page, 434, 520)
+  expect(await number(page, 'Distance')).toBe(paused)
+  await dialog(page).getByRole('button', { name: 'Resume', exact: true }).click()
+  await walk(page, 534, 700)
+  expect(await number(page, 'Distance')).toBeCloseTo((420 + 166) / 1609.344, 1)
+
+  await dialog(page).getByRole('button', { name: 'Finish', exact: true }).click()
+  await page.getByRole('button', { name: 'Finish and save' }).click()
+  await expect(page.getByText('Hike saved on this device.')).toBeVisible()
+  await expect(page.getByAltText('From this hike')).toBeVisible()
+  await page.getByLabel('Name').fill('Morning in the canyon')
+  await page.getByLabel('Notes').fill('Warm rock')
+  await page.getByLabel('Notes').blur()
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible()
+  const file = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'GPX' }).click()
+  const gpx = readFileSync(await (await file).path(), 'utf8')
+  expect(gpx).toContain('Morning in the canyon')
+  expect(gpx.match(/<trkseg>/g)).toHaveLength(2)
+
+  await page.getByRole('button', { name: 'Done' }).click()
+  await expect(dialog(page)).toHaveCount(0)
+  await page.goto('/hikes')
+  await page.getByRole('button', { name: /Morning in the canyon/ }).click()
+  await expect(page.getByLabel('Notes')).toHaveValue('Warm rock')
+  await page.getByRole('button', { name: 'Delete' }).click()
+  await page.getByRole('button', { name: 'Delete for good' }).click()
+  await expect(page.getByText(/record your first one/)).toBeVisible()
+  expect(problems).toEqual([])
+})
+
+test('leaving the trail warns, can be muted, and arms again on the way back', async ({ page }) => {
+  await startHike(page)
+  await walk(page, 0, 280)
+  const [lng, lat] = pointAt(route, 280), [mx] = metersPerDegree(lat)
+  // Step away in whichever direction leaves every part of the trail.
+  const away = (distance: number): Point => {
+    const sides: Point[] = [[lng + distance / mx, lat], [lng - distance / mx, lat]]
+    const clear = (point: Point) => Math.min(...trail.lines.flat().map((other) => meters(point, other)))
+    return clear(sides[0]) > clear(sides[1]) ? sides[0] : sides[1]
+  }
+  const stray = async () => {
+    for (const distance of [40, 80, 120, 120, 120]) {
+      await page.clock.fastForward(20_000)
+      await moveTo(page, away(distance))
+    }
+  }
+  await stray()
+  await expect(page.getByRole('alert')).toContainText('You’re off the trail')
+  await expect(banner(page)).toContainText(/ft (N|NE|E|SE|S|SW|W|NW)/)
+  await dialog(page).getByRole('button', { name: 'Mute', exact: true }).click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(banner(page)).toContainText('You’re off the trail')
+  await walk(page, 280, 322)
+  await expect(banner(page)).not.toContainText('off the trail')
+  await stray()
+  await expect(page.getByRole('alert')).toContainText('You’re off the trail')
+})
+
+test('recording goes on behind the field guide and survives a reload', async ({ page }) => {
+  await startHike(page)
+  await walk(page, 0, 140)
+  await page.goBack()
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Return to hike' })).toHaveCount(2)
+  await walk(page, 154, 280)
+  await expect(page.locator('.dock')).toContainText('0.17 mi')
+  await page.locator('.dock').click()
+  expect(await number(page, 'Distance')).toBeCloseTo(280 / 1609.344, 1)
+
+  // Long enough for the ten-second save.
+  await page.clock.fastForward(11_000)
+  await moveTo(page, pointAt(route, 294))
+  await page.reload()
+  const unfinished = page.getByRole('region', { name: 'Unfinished hike' })
+  await expect(unfinished).toContainText('Golden Canyon Trail')
+  await unfinished.getByRole('button', { name: 'Resume' }).click()
+  await expect(page.getByText('Recording', { exact: true })).toBeVisible()
+  await walk(page, 308, 420)
+  expect(await number(page, 'Distance')).toBeCloseTo(420 / 1609.344, 1)
+
+  await page.reload()
+  await unfinished.getByRole('button', { name: 'Finish' }).click()
+  await expect(unfinished).toHaveCount(0)
+  await page.goto('/hikes')
+  await expect(page.getByText(/1 hike ·/)).toBeVisible()
+})
+
+test('pocket mode ignores taps until it is held', async ({ page }) => {
+  await startHike(page)
+  await dialog(page).getByRole('button', { name: 'Pocket', exact: true }).click()
+  const unlock = page.getByRole('button', { name: 'Hold to unlock' })
+  await unlock.click()
+  await page.keyboard.press('Escape')
+  await expect(unlock).toBeVisible()
+  const box = (await unlock.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.clock.runFor(1000)
+  await page.mouse.up()
+  await expect(unlock).toHaveCount(0)
+})
+
+test('a sighting made on the trail joins the life list and the hike', async ({ page }) => {
+  // This trail has reports of its own to suggest.
+  const lively = Object.values(trails).find((item) => item.rows.length > 5)!
+  await page.goto('/trail/' + lively.id)
+  await page.getByRole('button', { name: 'Start hike' }).click()
+  await moveTo(page, lively.lines[0][0])
+  await dialog(page).getByRole('button', { name: 'Start hike' }).click()
+  await expect(page.getByText('Recording', { exact: true })).toBeVisible()
+  await moveTo(page, lively.lines[0][0])
+  // Wide screens show the details without a tap.
+  const more = dialog(page).getByRole('button', { name: 'More', exact: true })
+  if (await more.isVisible()) await more.click()
+  await expect(page.getByRole('heading', { name: 'Likely here now' })).toBeVisible()
+  await expect(page.getByText(/From past reports, not live sightings/)).toBeVisible()
+  await page.getByRole('button', { name: 'Spotted it' }).first().click()
+  await expect(page.getByText(/added to your life list/)).toBeVisible()
+  await page.getByRole('button', { name: /Back to the field guide/ }).click()
+  await page.goto('/life')
+  await expect(page.getByText('1 species · 1 sighting')).toBeVisible()
+})
+
+test('a saved trail opens and records with no connection', async ({ page, context }) => {
+  await openPlan(page)
+  await page.getByRole('button', { name: 'Save for offline' }).click()
+  // Chrome blocks the map host here and saves without the map; WebKit's service worker still reaches it.
+  await expect(page.getByText(/Saved for offline(?:, without the map)? ·/)).toBeVisible({ timeout: 30_000 })
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  await context.setOffline(true)
+  await page.goto('/')
+  await page.getByRole('button', { name: /Golden Canyon Trail/ }).first().click()
+  await page.getByRole('button', { name: 'Start hike' }).click()
+  await moveTo(page, pointAt(route, 0))
+  await dialog(page).getByRole('button', { name: 'Start hike' }).click()
+  await walk(page, 0, 140)
+  expect(await number(page, 'Distance')).toBeCloseTo(140 / 1609.344, 1)
+})

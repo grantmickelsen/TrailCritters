@@ -37,6 +37,7 @@
   </div>
   <div>Difficulty<strong>{trail.difficulty ?? 'Unavailable'}</strong></div>
 </div>{/if}
+<slot />
 <div class="context"><Sun size={16} /> {months[clock.month]} · {bands[clock.band]}</div>
 {#if secondaryLayers}<div class="context">
   <CloudSun size={16} />

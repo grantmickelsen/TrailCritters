@@ -5,6 +5,7 @@ const routes: [Route, string][] = [
   [{ page: 'home' }, '/'],
   [{ page: 'browse' }, '/trails'],
   [{ page: 'life' }, '/life'],
+  [{ page: 'hikes' }, '/hikes'],
   [{ page: 'about' }, '/about'],
   [{ page: 'privacy' }, '/privacy'],
   [{ page: 'trail', trail: 'osm-w-235394508' }, '/trail/osm-w-235394508'],

@@ -84,6 +84,27 @@ Remove-Item Env:TRAILCRITTERS_LIVE_E2E
 
 The build copies about 1.6 GB, so delete `dist-live` when you are done. The expected names come from the December release; update them when the release changes. Run `node tools/lab.mjs` against a running preview for the 20-run Chrome lab. Reload an online tab to test the latest build.
 
+## On Trail mode
+
+**Start hike** on a trail page opens On Trail mode, a full-screen view for walking the trail. The code is in `src/on-trail/` and loads apart from the field guide. Finished hikes and downloaded trails are listed at `/hikes`.
+
+| File | What it does |
+| --- | --- |
+| `route.ts`, `plan.ts` | Turns a trail's lines, or a chosen route option, into one walk, and matches a position to it. A trail that branches follows its longest way through, and the screen says so. |
+| `tracker.ts` | The recording rules: distance, moving time, climb, pauses, off-trail warnings and the latest turnaround. It uses no browser APIs, so `tests/on-trail.test.ts` covers it. |
+| `cues.ts` | Finds forks by comparing the trail with the paths in OpenFreeMap's zoom 14 tiles. If less than 80% of the trail follows mapped ways, it gives no directions, and the screen says so. |
+| `recorder.ts` | The hike in progress: GPS, compass, alerts, wake lock and saving every 10 seconds. It lives outside the screens, so recording continues while the hiker browses the field guide. |
+| `offline-map.ts` | Downloads a trail's guide, terrain and basemap tiles, and serves the saved tiles to MapLibre through the `trailmap://` protocol. |
+| `hike-store.ts` | The `trailcritters-hikes` IndexedDB database: hikes, photos and downloaded trails. |
+
+Know these limits before changing it:
+
+- Browsers stop sending positions while the phone is locked, so there are no alerts then. Pocket mode keeps the page running behind a dark screen. After a locked stretch, the gap is filled in along the trail and marked on the hike.
+- Geolocation needs HTTPS or localhost, and `public/_headers` must allow it with `geolocation=(self)`.
+- Climb counts changes of 1 m on terrain data and 8 m on GPS altitude, which is noisier. On the sample trails the terrain figure is within about 20% of the catalog's ascent.
+
+`tests/on-trail.spec.ts` walks Golden Canyon with a stand-in for the GPS and a clock the test moves. It blocks the map host, so check fork directions by hand against a preview with network access.
+
 ## Data contract
 
 - [Release schema](public/schemas/release.json), [life list schema](public/schemas/life-list.json), [scoring rules](scoring.json) and [source audit](sources.md).

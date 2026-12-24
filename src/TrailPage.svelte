@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Footprints from '@lucide/svelte/icons/footprints'
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import PawPrint from '@lucide/svelte/icons/paw-print'
   import NearbyReports from './NearbyReports.svelte'
@@ -36,6 +37,9 @@
   export let retryNearby: () => void
   export let nearbyLoading: boolean
   export let spot: (species: Species) => void
+  /** Opens On Trail mode: the plan for this trail, or the hike in progress. */
+  export let startHike: () => void
+  export let hiking: boolean
 
   $: trail = book.trail
   $: scored = scoreReports(book, trail.rows, now, reading)
@@ -74,7 +78,11 @@
   <img src="/art/valley.webp" alt="" width="960" height="427" decoding="async" />
 </div>
 <div class="block">
-  <TrailHeader {meta} {trail} facilities={book.facilities} {hike} {hikeOption} {chooseHike} {externalContent} {clock} {reading} {waiting} />
+  <TrailHeader {meta} {trail} facilities={book.facilities} {hike} {hikeOption} {chooseHike} {externalContent} {clock} {reading} {waiting}>
+    <button class="primary wide" onclick={startHike}>
+      <Footprints size={19} />{hiking ? 'Return to hike' : 'Start hike'}
+    </button>
+  </TrailHeader>
   {#if fromSearch}
     <button
       class="row"

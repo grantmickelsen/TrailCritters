@@ -645,6 +645,30 @@ nav button:last-child {
   color: var(--ink);
   padding-top: 2px;
 }
+.hike-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px 8px;
+  margin: 8px 0;
+}
+.hike-stats dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.hike-stats dd {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 850;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.hike-stats dd small {
+  display: inline;
+  font-size: 13px;
+}
+.docked main {
+  padding-bottom: 82px;
+}
 .tabs {
   display: flex;
   flex-wrap: wrap;

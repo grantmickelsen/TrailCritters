@@ -25,7 +25,7 @@
   import AboutPage from './AboutPage.svelte'
   import { chooseCritter, type Journey } from './critter'
   import { center, dateLabel, fold, fresh, grid, localDate, solar, state } from './model'
-  import type { Aliases, Box, Guide, Hit, Meta, Point, Posting, ReportSection, Species, Weather } from './model'
+  import type { Aliases, Box, Guide, Hit, Meta, Point, Posting, ReportSection, Species, Trail, Weather } from './model'
   import type { NearbyGroup } from './place-search'
   import { bootstrap, guide, loadAliases, loadGuideNearby, MissingRecord, parentTrail, reportsForSpecies, sectionReports, taxon, withAlias } from './data'
   import { defaultFilter, displayName, type Filter } from './species-list'
@@ -33,6 +33,7 @@
   import { cancelForecasts, forecast } from './weather'
   import { clearSavedGuides, life, merge, remember, remove, saved, validate } from './storage'
   import type { Entry, Saved } from './storage'
+  import { allPacks } from './on-trail/hike-store'
   import { secondaryLayers } from './features'
   import {
     pageTitles, parseRoute, routePath, savedStart, scoreReports, searchStatus as statusText, unionBounds,
@@ -129,6 +130,9 @@
     removed: Entry | undefined,
     undoButton: HTMLButtonElement | undefined
   let savedGuidesReady: Promise<void> | undefined
+  // On Trail mode loads apart from the field guide. Recording goes on while it is closed.
+  let OnTrailMode: typeof import('./on-trail/OnTrailMode.svelte').default | undefined
+  let onTrail = false, hiking = false, docked = false, trailOrigin: HTMLElement | undefined
   let weather: Weather = {},
     waiting = false,
     rank: Rank | undefined,
@@ -241,9 +245,9 @@
     viewport?.addEventListener('resize', resizeSearch)
     viewport?.addEventListener('scroll', resizeSearch)
     resizeSearch()
-    savedGuidesReady = saved()
-      .then((items) => { recent = items })
-      .catch(() => {})
+    savedGuidesReady = refreshSaved().catch(() => {})
+    // Loaded early so a hike the last visit left unfinished is offered again.
+    loadOnTrail().catch(() => {})
     initialize()
     refreshList().catch(() => {})
     theme.addEventListener('change', switchTheme)
@@ -257,6 +261,44 @@
       viewport?.removeEventListener('scroll', resizeSearch)
     }
   })
+  /** Recently opened guides, and those of trails downloaded for offline. */
+  async function refreshSaved() {
+    const [opened, packs] = await Promise.all([saved(), allPacks().catch(() => [])])
+    const known = new Set(opened.map((item) => item.id))
+    recent = [...opened, ...packs.filter((pack) => !known.has(pack.id))
+      .map((pack) => ({ ...pack.guide, id: pack.id, opened: pack.savedAt }))]
+  }
+  async function loadOnTrail() {
+    OnTrailMode ??= (await import('./on-trail/OnTrailMode.svelte')).default
+  }
+  async function enterOnTrail() {
+    try {
+      await loadOnTrail()
+    } catch {
+      message = 'Couldn’t open On Trail mode. Check your connection.'
+      return
+    }
+    if (onTrail) return
+    trailOrigin = document.activeElement as HTMLElement
+    onTrail = true
+    // An entry of its own, so the phone's Back button returns to the field guide.
+    history.pushState({ tc: historyStack.length, onTrail: true }, '', location.href)
+  }
+  async function findGuide(id: string) {
+    await savedGuidesReady
+    return recent.find((item) => item.id === id) ?? current((m) => guide(m, id))
+  }
+  async function spotOnTrail(at: Trail, species: Species) {
+    try {
+      await merge([{
+        trailId: at.id, trailName: at.name, speciesId: species.id, speciesName: species.name, localDate: localDate(Date.now()),
+      }])
+      await refreshList()
+      return true
+    } catch {
+      return false
+    }
+  }
   function ask(data: object, callback: (result: any) => void) {
     if (!worker) connectWorker()
     const token = ++job
@@ -365,7 +407,7 @@
   $: savedHits = offline && suggesting && savedQuery
     ? recent.filter((g) => fold(g.trail.name).includes(savedQuery))
     : []
-  $: needsCatalog = !meta && page !== 'life' && page !== 'privacy' &&
+  $: needsCatalog = !meta && page !== 'life' && page !== 'hikes' && page !== 'privacy' &&
     !(offline && (page === 'home' || page === 'browse' || book))
   $: searchCount = hits.length + (nearbyTrails?.reduce((count, group) => count + group.trails.length, 0) ?? 0)
   $: searchFailed = searchError || bootstrapError
@@ -494,8 +536,22 @@
     else run(() => push(route.page))
   }
   function popState(event: PopStateEvent) {
-    if (!started) return
     const depth = typeof event.state?.tc === 'number' ? event.state.tc : 0
+    // On Trail mode opens and closes over the current screen.
+    if (depth === historyStack.length &&
+      routePath(screenRoute({ page, book, animal, nearbyDetail, area })) === location.pathname) {
+      const wasOpen = onTrail
+      onTrail = !!event.state?.onTrail && !!OnTrailMode && (hiking || !!book)
+      if (wasOpen && !onTrail) {
+        tick().then(() => {
+          if (trailOrigin?.isConnected) trailOrigin.focus({ preventScroll: true })
+          else heading()
+        })
+      }
+      return
+    }
+    onTrail = false
+    if (!started) return
     const target = historyStack[depth]
     if (target && routePath(screenRoute(target)) === location.pathname) {
       historyStack = historyStack.slice(0, depth + 1)
@@ -670,7 +726,7 @@
     })
   }
   function key(event: KeyboardEvent) {
-    if (showWelcome) return
+    if (showWelcome || onTrail) return
     const target = event.target
     if (target instanceof Node && searchBox?.contains(target)) searchKey(event)
     if (!event.defaultPrevented && !event.isComposing && event.key === 'Escape') goBack()
@@ -750,8 +806,7 @@
         }),
       )
       remember(opened)
-        .then(saved)
-        .then((items) => (recent = items))
+        .then(refreshSaved)
         .catch(() => {})
       // On trails without records of their own the nearby reports are the guide.
       if (!opened.trail.rows.length && opened.nearbyPath && book === opened) void showNearby()
@@ -771,7 +826,7 @@
       const updated = await loadGuideNearby(selected)
       if (book === selected) book = updated
       await remember(updated)
-      recent = await saved()
+      await refreshSaved()
     } catch {
       if (book === selected) book = { ...selected, nearbyFailed: true }
     } finally {
@@ -848,7 +903,7 @@
     message = ''
     try {
       await clearSavedGuides()
-      recent = []
+      await refreshSaved()
       message = 'Saved trail guides cleared.'
     } catch {
       message = 'Couldn’t clear saved trail guides.'
@@ -912,8 +967,8 @@
   }}
 />
 <svelte:document on:visibilitychange={updateTime} />
-<div class="app" class:dark>
-  <a class="skip-link" href="#field-guide" inert={showWelcome} onclick={skipToGuide}>Skip to field guide</a>
+<div class="app" class:dark class:docked>
+  <a class="skip-link" href="#field-guide" inert={showWelcome || onTrail} onclick={skipToGuide}>Skip to field guide</a>
   {#if journey && !failed && !rankError}
     {#key journey}
       <Critter
@@ -924,7 +979,7 @@
       />
     {/key}
   {/if}
-  <div class="guide-panel" bind:this={panel} inert={showWelcome} style:--height={sheet + 'px'}>
+  <div class="guide-panel" bind:this={panel} inert={showWelcome || onTrail} style:--height={sheet + 'px'}>
     <header>
       <button class="brand" bind:this={brand} onclick={home}>
         <PawPrint size={29} fill="currentColor" strokeWidth={1.5} />Trailcritters
@@ -1040,7 +1095,8 @@
             {clock} {reading} {waiting} {tab} setTab={(id) => (tab = id)} {trailSightings} {pickedSpeciesId} {message}
             {thumbnailMode} openSpecies={(id, context) => openSpecies(id, context)}
             nearbyLoading={loadingNearby === book}
-            retryNearby={() => book?.nearbyPath ? showNearby() : openTrail(trail!.id, true)} {spot} />
+            retryNearby={() => book?.nearbyPath ? showNearby() : openTrail(trail!.id, true)} {spot}
+            startHike={enterOnTrail} {hiking} />
         {:else if page === 'species' && animal}
           <SpeciesPage {meta} {animal} {trail} {hike} {hikeOption} {chooseHike} {nearbyDetail} {pair} {sections}
             {reportsOnMap} {focusedReport} {focusReport} {revealSections} bind:reportHeading {externalContent}
@@ -1049,7 +1105,12 @@
             openTrail={openRankedTrail} />
         {:else if page === 'life'}
           <LifeList {entries} {message} {removed} bind:undoButton importFile={importList}
-            remove={(entry) => changeList(entry, true)} undo={undoRemove} />
+            remove={(entry) => changeList(entry, true)} undo={undoRemove} openHikes={() => push('hikes')} />
+        {:else if page === 'hikes'}
+          {#await import('./on-trail/HikesPage.svelte') then { default: HikesPage }}
+            <HikesPage openTrail={(id) => openTrail(id)} onSaved={refreshSaved} />
+          {:catch}<div class="block"><h1 tabindex="-1">My hikes</h1><p>Couldn’t load this page. Check your connection.</p></div>
+          {/await}
         {:else if page === 'privacy'}
           <PrivacyPage {externalContent} {setExternalContent} {preferenceMessage} {clearingGuides} {forgetGuides}
             {message} />
@@ -1060,6 +1121,7 @@
             {#if meta}<button onclick={() => (page === 'about' ? goBack() : push('about'))}>
               <Info size={15} /> About the data
             </button>{/if}
+            <button onclick={() => (page === 'hikes' ? goBack() : push('hikes'))}>My hikes</button>
             <button onclick={() => (page === 'privacy' ? goBack() : push('privacy'))}>Privacy</button>
             {#if page === 'home'}
               <button onclick={(event) => {
@@ -1087,7 +1149,7 @@
         {offline}
         {externalContent}
         {startCenter}
-        covered={showWelcome || (mobile && (snap === 2 || suggesting))}
+        covered={showWelcome || onTrail || (mobile && (snap === 2 || suggesting))}
         selected={trail}
         {hikeView}
         reports={reportsOnMap ? sections : []}
@@ -1103,6 +1165,11 @@
         toggle={() => (mode = !dark)}
       />
     {/key}
+  {/if}
+  {#if OnTrailMode}
+    <OnTrailMode open={onTrail} bind:active={hiking} bind:docked {meta} {book} {hikeOption} {dark} {offline}
+      {externalContent} {thumbnailMode} {reading} enter={enterOnTrail} leave={() => history.back()} spot={spotOnTrail}
+      onSaved={() => void refreshSaved().catch(() => {})} {findGuide} />
   {/if}
   {#if showWelcome}<Welcome onFinish={finishWelcome} />{/if}
 </div>
