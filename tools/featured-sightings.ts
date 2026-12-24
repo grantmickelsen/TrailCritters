@@ -1,4 +1,4 @@
-import { art, type FeaturedSighting, type Point, type ReportArea, type Species, type Trail } from '../src/model'
+import type { FeaturedSighting, Point, ReportArea, Species, Trail } from '../src/model'
 import { reportAnchor, stretchLabel } from '../src/report-sections'
 import { displayName, leads } from '../src/species-list'
 
@@ -53,7 +53,6 @@ export function featuredSightings(
       speciesName: displayName(species),
       group: species.group,
       photo: species.media?.url.startsWith('/data/') ? species.media.url : undefined,
-      art: art(species) === 8 ? undefined : art(species),
       anchor: t.anchor,
       wholeVisits: whole.get(speciesId)!,
       months: profile ? profile.factors.map((f) => Math.round(f * 100) / 100) : Array(12).fill(1),

@@ -16,7 +16,6 @@
   export let total: number
   export let hidden: number
   export let trailSightings: Map<string, Entry>
-  export let thumbnailMode: boolean
   export let openSpecies: (id: string, context: true | 'nearby') => void
   export let retry: () => void
   export let showAll: () => void
@@ -36,7 +35,7 @@
     <p class="report-note">Off-trail reports from an area about 6 miles across around the trail midpoint, most reported first.</p>
     {#if shown.length}<RankHeading />{/if}
     {#each shown as row (row.s.id)}
-      <ReportRow {row} nearby={true} {trailSightings} {thumbnailMode} {openSpecies} />
+      <ReportRow {row} nearby={true} {trailSightings} {openSpecies} />
     {:else}
       <p>{!total ? 'No nearby reports yet.'
         : tab === 'animals' ? 'No nearby animal reports yet.' : 'No nearby reports in this group yet.'}</p>

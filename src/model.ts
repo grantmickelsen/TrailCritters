@@ -1,3 +1,4 @@
+import type { Kind } from './critter'
 import SunCalc from 'suncalc'
 import config from '../scoring.json'
 import type { Facility } from './context'
@@ -82,8 +83,6 @@ export type FeaturedSighting = {
   speciesName: string
   group: string
   photo?: string
-  /** The cut-paper guide illustration, an index into /art/guide.webp, when the species has one. */
-  art?: number
   anchor: Point
   /** Reporting visits on the whole trail, as in its species list. */
   wholeVisits: number
@@ -148,6 +147,8 @@ export type Meta = {
   featuredSightings?: FeaturedSighting[]
   /** Buckets mapping duplicate USGS trail pieces to the same-named trail they follow. */
   trailFragments?: string
+  /** The animal on a home map pin, by trail id; other pins show the paw print. See tools/pin-critters.ts. */
+  pinCritters?: Record<string, Kind>
   /** Trails to show off first, chosen at build time from Overture facilities and sightings. */
   featured?: Basic[]
   reliefBounds: Point[]
@@ -192,17 +193,6 @@ export const months = [
   'November',
   'December',
 ]
-const guideArt = new Map([
-  ['Odocoileus hemionus', 0],
-  ['Callipepla californica', 1],
-  ['Sceloporus occidentalis', 2],
-  ['Danaus plexippus', 3],
-  ['Eschscholzia californica', 4],
-  ['Amanita muscaria', 5],
-  ['Pseudacris regilla', 6],
-  ['Urocyon cinereoargenteus', 7],
-])
-export const art = (species: Species) => guideArt.get(species.scientific) ?? 8
 export const california = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'America/Los_Angeles',
   year: 'numeric',

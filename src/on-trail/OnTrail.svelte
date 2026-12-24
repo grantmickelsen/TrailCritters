@@ -56,7 +56,6 @@
   export let dark: boolean
   export let offline: boolean
   export let externalContent: boolean
-  export let thumbnailMode: boolean
   export let reading: Reading | undefined
   export let leave: () => void
   /** Adds a sighting to the life list. */
@@ -410,7 +409,7 @@
           </p>
           {#each likely as row (row.species_id)}
             <div class="row">
-              <SpeciesArt species={row.s} {thumbnailMode} />
+              <SpeciesArt species={row.s} />
               <span class="grow"><strong>{displayName(row.s)}</strong>
                 <small>{row.onStretch ? 'Reported on this stretch' : 'Reported on this trail'}</small></span>
               <button class="spot" disabled={!fix} onclick={() => saw(row.s)}>

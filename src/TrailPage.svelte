@@ -33,7 +33,6 @@
   /** The species chosen in search before this trail, if any. */
   export let pickedSpeciesId: string | undefined
   export let message: string
-  export let thumbnailMode: boolean
   export let openSpecies: (id: string, context: true | 'nearby') => void
   export let retryNearby: () => void
   export let nearbyLoading: boolean
@@ -79,9 +78,6 @@
   const showAll = () => setTab('all')
 </script>
 
-<div class="hero small">
-  <img src="/art/valley.webp" alt="" width="960" height="427" decoding="async" />
-</div>
 <div class="block">
   <TrailHeader {meta} {trail} facilities={book.facilities} {hike} {hikeOption} {chooseHike} {externalContent} {clock} {reading} {waiting}>
     <div class="go">
@@ -104,7 +100,7 @@
       data-key={'picked-' + fromSearch.s.id}
       onclick={() => openSpecies(fromSearch!.s.id, true)}
     >
-      <SpeciesArt species={fromSearch.s} {thumbnailMode} />
+      <SpeciesArt species={fromSearch.s} />
       <span class="grow">
         <strong class:scientific-only={fromSearch.scientificOnly}>{fromSearch.name}</strong>
         <small>{fromSearch.count.toLocaleString()} {fromSearch.count === 1 ? 'report' : 'reports'}{routeSections ? ' on the full named trail' : ''}</small>
@@ -130,11 +126,11 @@
       </button>{/each}
   </div>
   <TrailReports {meta} {book} {tab} {shown} {shownRest} {rankedRest} {shownPersonal} {hiddenTrail} {scored}
-    onRoute={!!routeSections} {trailSightings} {thumbnailMode} {openSpecies} {showAll} />
+    onRoute={!!routeSections} {trailSightings} {openSpecies} {showAll} />
   {#if book.nearby || book.nearbyFailed || book.nearbyPath}
     <NearbyReports failed={!!book.nearbyFailed} {offline} {tab} shown={shownNearby} total={nearbyScored.length}
       hidden={hiddenNearby} deferred={!!book.nearbyPath} loading={nearbyLoading}
-      {trailSightings} {thumbnailMode} {openSpecies} retry={retryNearby} {showAll} />
+      {trailSightings} {openSpecies} retry={retryNearby} {showAll} />
   {/if}
   {#if book.credits.length}<details>
       <summary>Observation credits</summary>{#each book.credits as credit}

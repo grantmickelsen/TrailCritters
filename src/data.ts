@@ -60,7 +60,7 @@ export async function bootstrap() {
   const url = catalogUrl()
   memo.delete(url)
   const pointer = await json<Pick<Meta, 'release' | 'speciesNames' | 'trailGuides' | 'trailContext' | 'featuredSightings'
-    | 'featured' | 'trailFragments' | 'manifestParts' | 'manifestKinds' | 'searchIndex' | 'clientMeta'>>(url)
+    | 'featured' | 'pinCritters' | 'trailFragments' | 'manifestParts' | 'manifestKinds' | 'searchIndex' | 'clientMeta'>>(url)
   const { release, featured, clientMeta, ...extras } = pointer
   // The client copy leaves out the publication file hashes, 98% of meta.json.
   const metaPath = clientMeta?.startsWith('/client-meta-v1/' + release + '/') ? clientMeta : root({ release }) + 'meta.json'

@@ -38,7 +38,6 @@
   export let inLifeList: boolean
   export let message: string
   export let spot: (species: Species) => void
-  export let thumbnailMode: boolean
   export let offline: boolean
   export let rank: Rank | undefined
   export let ranking: boolean
@@ -59,7 +58,7 @@
   <div class="profile">
     {#if photo}
       <figure>
-        <SpeciesArt species={animal} {thumbnailMode} />
+        <SpeciesArt species={animal} />
         <figcaption><a href={photo.source}>{photo.creator}</a> ·
           <a href={photo.licenseUrl}>{photo.license}</a> · {photo.modification}</figcaption>
       </figure>
@@ -73,7 +72,7 @@
           {animal.media.modification}
         </figcaption>
       </figure>
-    {:else}<SpeciesArt species={animal} {thumbnailMode} />{/if}
+    {:else}<SpeciesArt species={animal} />{/if}
     <div>
       {#if !reportsOnMap}<h1 tabindex="-1" class:scientific-only={!commonName(animal)}>{displayName(animal)}</h1>{/if}
       {#if commonName(animal)}<p class="scientific"><i>{scientificName(animal)}</i></p>{/if}

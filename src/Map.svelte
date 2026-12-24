@@ -5,7 +5,8 @@
   import Plus from '@lucide/svelte/icons/plus'
   import Minus from '@lucide/svelte/icons/minus'
   import Maximize from '@lucide/svelte/icons/maximize'
-  import Mountain from '@lucide/svelte/icons/mountain'
+  import PawPrint from '@lucide/svelte/icons/paw-print'
+  import CritterShape from './CritterShape.svelte'
   import Sun from '@lucide/svelte/icons/sun'
   import Moon from '@lucide/svelte/icons/moon'
   import Compass from '@lucide/svelte/icons/compass'
@@ -745,6 +746,7 @@
       {/each}
     {/if}
     {#each markers as marker (marker.id)}
+      {@const critter = meta?.pinCritters?.[marker.id]}
       {#if (zoom < 10 || (meta?.sample && marker.rich)) && pinInView(marker, frame, sheet)}
         <button
           class="pin"
@@ -757,7 +759,7 @@
           title={marker.name}
           onclick={() => onSelect(marker.id)}
         >
-          <span><Mountain size={18} strokeWidth={2.5} /></span><b>
+          <span>{#if critter}<CritterShape kind={critter} tight />{:else}<PawPrint size={18} fill="currentColor" />{/if}</span><b>
             {zoom >= 12 ? 'Lots of life' : marker.name}
           </b>
         </button>

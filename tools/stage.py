@@ -150,6 +150,8 @@ def check(root,preview=None):
     shown=pointer.get("featured")
     if shown is not None and (len(shown) < 3 or any(t["id"] not in manifest["trail"] for t in shown)):
         raise ValueError("Featured trails must name at least three trails in the release")
+    if any(trail not in manifest["trail"] for trail in pointer.get("pinCritters") or {}):
+        raise ValueError("Map pin animals name a trail outside the release")
     sightings=pointer.get("featuredSightings")
     if manifest.get("sections") and not sightings:
         # The home page leads with this card; a release with sections must carry it.

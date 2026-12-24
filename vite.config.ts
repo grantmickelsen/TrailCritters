@@ -7,6 +7,7 @@ import { buildPlaceIndex, placeKeys, zipCenters } from './tools/place-index'
 import { placeSearchPath, zipCentersAsset } from './src/place-search'
 import { writeTrailGuides } from './tools/trail-guides'
 import { loadNameFixes, writeNameFixes } from './tools/species-names'
+import { readPinCritters } from './tools/pin-critters'
 import { writeTrailFragments } from './tools/trail-fragments'
 import {
   contextFacilities, contextPath, featuredCandidate, featuredTrails, readContext, writeTrailContext,
@@ -143,22 +144,21 @@ export default defineConfig({
           writeFileSync(join(placeDir, release + '.bin'), buildPlaceIndex(release, dataDir, fragments))
           const featured = featuredTrails(candidates.filter((t) => !fragments[t.id]), context)
           if (featured) console.log('Featured trails', featured.slice(0, 3).map((t) => t.name).join(', '))
+          const pinCritters = readPinCritters(release, dataDir, featured)
+          console.log('Map pin animals', Object.values(pinCritters).join(', '))
           // Without guide bundles, trailhead facilities need files of their own if there is room.
           const detail = !!context && !guides.trailGuides && 18000 - count() - reserved >= contextBuckets
           if (context && !guides.trailGuides && !detail) console.log('No room for Overture facility detail')
           const trailContext = writeTrailContext(context, target, detail)
           writeFileSync(join(target, 'data', name),
             JSON.stringify({ ...JSON.parse(contents), clientMeta, manifestParts, manifestKinds, searchIndex, speciesNames,
-              ...guides, trailFragments, trailContext, featured }))
+              ...guides, trailFragments, trailContext, featured, pinCritters }))
         }
         const assets = Object.keys(bundle).filter((p) => p.startsWith('assets/')).map((p) => '/' + p)
-        const art = ['valley', 'guide', 'parks', 'day', 'night', 'day-overview', 'night-overview']
+        const art = ['day', 'night', 'day-overview', 'night-overview']
         const shell = [
           '/',
           ...assets.filter((p) => !p.endsWith('.woff2') || /-latin(?:-ext)?-/.test(p)),
-          '/art/valley.webp',
-          '/art/guide.webp',
-          '/art/parks.webp',
           placeSearchPath + zipCentersAsset + '.bin',
         ]
         const serviceWorker = readFileSync('src/sw.js', 'utf8')

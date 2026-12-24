@@ -22,7 +22,6 @@
   export let scored: ScoredReport[]
   export let onRoute: boolean
   export let trailSightings: Map<string, Entry>
-  export let thumbnailMode: boolean
   export let openSpecies: (id: string, context: true | 'nearby') => void
   export let showAll: () => void
 </script>
@@ -33,7 +32,7 @@
     <RankHeading />
   {/if}
   {#each shown as row (row.s.id)}
-    <ReportRow {row} nearby={false} {trailSightings} {thumbnailMode} {openSpecies} />
+    <ReportRow {row} nearby={false} {trailSightings} {openSpecies} />
   {:else}
     {#if !shownPersonal.length}
       <p>{meta.baseline ? 'Wildlife data pending for the statewide preview.'
@@ -60,7 +59,7 @@
     <p class="report-note">Not reported on this route’s sections. Counts cover the full named trail.</p>
     {#if shownRest.length}<RankHeading />{/if}
     {#each shownRest as row (row.s.id)}
-      <ReportRow {row} nearby={false} {trailSightings} {thumbnailMode} {openSpecies} />
+      <ReportRow {row} nearby={false} {trailSightings} {openSpecies} />
     {:else}
       <p>No other trail reports in this group.</p>
     {/each}
