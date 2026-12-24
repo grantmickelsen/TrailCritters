@@ -703,6 +703,21 @@ button.primary:hover {
   width: 100%;
   margin: 12px 0;
 }
+.go {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+}
+.go > button {
+  flex: 1;
+  min-height: 47px;
+  padding: 0 12px;
+  border-radius: 12px;
+}
+.go > button:not(.primary) {
+  border: 1px solid var(--edge);
+  background: var(--card);
+}
 .badge {
   font-size: 13px;
   font-weight: 800;

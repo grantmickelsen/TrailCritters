@@ -91,6 +91,7 @@ The build copies about 1.6 GB, so delete `dist-live` when you are done. The expe
 | File | What it does |
 | --- | --- |
 | `route.ts`, `plan.ts` | Turns a trail's lines, or a chosen route option, into one walk, and matches a position to it. A trail that branches follows its longest way through, and the screen says so. |
+| `drive.ts`, `DriveThere.svelte` | The time before the hike: where to drive, the hike waiting in the bar when the hiker comes back from their maps app, and where they parked. |
 | `tracker.ts` | The recording rules: distance, moving time, climb, pauses, off-trail warnings and the latest turnaround. It uses no browser APIs, so `tests/on-trail.test.ts` covers it. |
 | `cues.ts` | Finds forks by comparing the trail with the paths in OpenFreeMap's zoom 14 tiles. If less than 80% of the trail follows mapped ways, it gives no directions, and the screen says so. |
 | `recorder.ts` | The hike in progress: GPS, compass, alerts, wake lock and saving every 10 seconds. It lives outside the screens, so recording continues while the hiker browses the field guide. |
@@ -101,6 +102,9 @@ Know these limits before changing it:
 
 - Browsers stop sending positions while the phone is locked, so there are no alerts then. Pocket mode keeps the page running behind a dark screen. After a locked stretch, the gap is filled in along the trail and marked on the hike.
 - Geolocation needs HTTPS or localhost, and `public/_headers` must allow it with `geolocation=(self)`.
+- A website can't notice arrival while it is closed. The next-hike bar checks when the page is open and location is already allowed, and never asks for permission itself. A planned drive is forgotten after three days and a parking spot after two weeks.
+- **Drive there** goes to the mapped lot within 800 m of the walk's start, or else of the trail. In the December release 9,277 of 21,540 trails have one. For the rest it goes to the start of the walk and says that no parking is mapped.
+- Opening a maps app can suspend the page and cut a download short. `OnTrailMode.svelte` finishes it the next time the page is open with a connection, unless the hiker cancelled it.
 - Climb counts changes of 1 m on terrain data and 8 m on GPS altitude, which is noisier. On the sample trails the terrain figure is within about 20% of the catalog's ascent.
 
 `tests/on-trail.spec.ts` walks Golden Canyon with a stand-in for the GPS and a clock the test moves. It blocks the map host, so check fork directions by hand against a preview with network access.

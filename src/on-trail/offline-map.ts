@@ -1,8 +1,9 @@
+import { get, writable } from 'svelte/store'
 import type { Guide, Meta, Point } from '../model'
 import { sectionAreas } from '../data'
 import { readTerrain, type Grid } from '../terrain-data'
 import { readNetwork, type Network } from './cues'
-import { allPacks, removePack, savePack, type Pack } from './hike-store'
+import { allPacks, getPack, removePack, savePack, type Pack } from './hike-store'
 import { metersPerDegree } from './route'
 
 // The basemap for On Trail mode, read from a saved copy first. Saved files
@@ -146,6 +147,37 @@ export async function downloadPack({ meta, guide, terrainIds, basemap, progress,
   await savePack(pack)
   void navigator.storage?.persist?.().catch(() => false)
   return pack
+}
+
+/** Downloads under way, by trail. They outlast the screen that asked. */
+export type Saving = { progress: number; control: AbortController; done: Promise<Pack> }
+export const saving = writable<Record<string, Saving>>({})
+type SaveRequest = Omit<PackRequest, 'progress' | 'signal'>
+/** Downloads a trail, or joins the download of it already under way. */
+export function saveTrail(request: SaveRequest): Promise<Pack> {
+  const { id } = request.guide.trail
+  const current = get(saving)[id]
+  if (current) return current.done
+  const control = new AbortController()
+  const job: Saving = {
+    progress: 0, control,
+    done: downloadPack({
+      ...request, signal: control.signal,
+      progress: (done, total) => {
+        job.progress = done / total
+        saving.update((jobs) => jobs)
+      },
+    }).finally(() => saving.update(({ [id]: _, ...others }) => others)),
+  }
+  saving.update((jobs) => ({ ...jobs, [id]: job }))
+  return job.done
+}
+/** The saved copy if it is current and has its map, or else a fresh download. Offline, whatever there is. */
+export async function ensurePack(request: SaveRequest, offline = false): Promise<Pack> {
+  const saved = await getPack(request.guide.trail.id).catch(() => undefined)
+  if (saved && (offline || (saved.guide.trail.version === request.guide.trail.version && (saved.zoom || !request.basemap)))) return saved
+  if (offline) throw Error('Not saved')
+  return saveTrail(request)
 }
 
 /** Deletes a downloaded trail and the map files no other downloaded trail uses. */

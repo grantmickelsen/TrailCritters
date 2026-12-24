@@ -5,6 +5,7 @@ import { describe, expect, test } from 'vitest'
 import type { Guide, Hike as RouteHike, Point, Trail } from '../src/model'
 import type { Grid } from '../src/terrain-data'
 import { findForks, makeCues, passes, type Network } from '../src/on-trail/cues'
+import { arrival, carFor, destination, directionsUrl, makeDrive, mapsApps } from '../src/on-trail/drive'
 import { clockLabel, durationLabel, nearLabel, paceLabel } from '../src/on-trail/format'
 import { toGpx } from '../src/on-trail/gpx'
 import { allHikes, deleteHike, hikePhotos, saveHike, savePhoto, unfinishedHike } from '../src/on-trail/hike-store'
@@ -305,6 +306,47 @@ test('labels read the way hikers say them', () => {
   expect([paceLabel(1609.344, 1234), paceLabel(5, 100)]).toEqual(['20:34', '–'])
   expect(Math.round(bearing(at(0, 0), at(100, 100)))).toBe(45)
   expect(pointAt(makeRoute(hikePath([straight])!, 'one-way', false), 250)[1]).toBeCloseTo(at(0, 250)[1], 6)
+})
+
+describe('the drive to a trail', () => {
+  const line = { points: [at(0, 0), at(0, 1000), at(0, 2000)], kind: 'line' as const, whole: true }
+  const lot = (x: number, y: number) => ({ k: 'parking' as const, c: at(x, y) })
+  test('goes to the lot nearest the start of the walk', () => {
+    const to = destination({ path: line, lines: [line.points] }, [lot(300, 0), lot(-90, 0), lot(500, 2000)])
+    expect(to).toMatchObject({ point: at(-90, 0), reaches: 'start' })
+    expect(to.walk).toBeCloseTo(90, 0)
+  })
+  test('uses a lot partway along when neither end has one, and the start when nothing is mapped', () => {
+    const far = { ...line, points: [at(0, 0), at(0, 5000), at(0, 9000)] }
+    expect(destination({ path: far, lines: [far.points] }, [lot(100, 4500)])).toMatchObject({ point: at(100, 4500), reaches: 'trail' })
+    expect(destination({ path: line, lines: [line.points] }, [lot(9000, 0)])).toEqual({ point: at(0, 0), walk: 0, reaches: 'start' })
+  })
+  test('joins a loop wherever its lot is', () => {
+    const ring = { points: [at(0, 0), at(3000, 0), at(3000, 3000), at(0, 3000), at(0, 0)], kind: 'loop' as const, whole: true }
+    expect(destination({ path: ring, lines: [ring.points] }, [lot(3050, 1500)])).toMatchObject({ point: at(3050, 1500), reaches: 'start' })
+  })
+  test('arrives at any part of the walk, but not on a rough position', () => {
+    const plan = { guide: { trail: { id: 't' } }, name: 'T', path: line, lines: [line.points] } as never
+    const trip = makeDrive(plan, at(-90, 0), 'google')
+    const fix = (x: number, y: number, accuracy = 10) => ({ point: at(x, y), accuracy, time: 0 })
+    expect(arrival(trip, fix(-100, 0)).here).toBe(true)
+    expect(arrival(trip, fix(200, 1900)).here).toBe(true)
+    expect(arrival(trip, fix(-100, 0, 2000)).here).toBe(false)
+    expect(arrival(trip, fix(9000, 0))).toMatchObject({ here: false })
+    expect(arrival(trip, fix(9000, 0)).away).toBeCloseTo(9090, -1)
+  })
+  test('offers Apple Maps only on Apple devices, and writes latitude first', () => {
+    expect(mapsApps('Mozilla/5.0 (iPhone; CPU iPhone OS 19_0)')).toEqual(['apple', 'google'])
+    expect(mapsApps('Mozilla/5.0 (Linux; Android 16)')).toEqual(['google'])
+    expect(directionsUrl('google', [-119.5, 37.7])).toContain('destination=37.700000,-119.500000&travelmode=driving')
+    expect(directionsUrl('apple', [-119.5, 37.7], 'foot')).toContain('daddr=37.700000,-119.500000&dirflg=w')
+  })
+  test('a car from another trail or another day is not this one', () => {
+    const now = 1e12, saved = { point: at(50, 0), time: now - 3_600_000 }
+    expect(carFor(saved, [line.points], now, 12)).toBe(saved)
+    expect(carFor({ ...saved, time: now - 13 * 3_600_000 }, [line.points], now, 12)).toBeUndefined()
+    expect(carFor({ ...saved, point: at(20_000, 0) }, [line.points], now, 12)).toBeUndefined()
+  })
 })
 
 describe('the plan from a trail page', () => {

@@ -1096,7 +1096,7 @@
             {thumbnailMode} openSpecies={(id, context) => openSpecies(id, context)}
             nearbyLoading={loadingNearby === book}
             retryNearby={() => book?.nearbyPath ? showNearby() : openTrail(trail!.id, true)} {spot}
-            startHike={enterOnTrail} {hiking} />
+            startHike={enterOnTrail} {hiking} onSaved={() => void refreshSaved().catch(() => {})} />
         {:else if page === 'species' && animal}
           <SpeciesPage {meta} {animal} {trail} {hike} {hikeOption} {chooseHike} {nearbyDetail} {pair} {sections}
             {reportsOnMap} {focusedReport} {focusReport} {revealSections} bind:reportHeading {externalContent}

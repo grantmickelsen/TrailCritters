@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
+  import { get } from 'svelte/store'
   import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right'
   import ArrowUp from '@lucide/svelte/icons/arrow-up'
   import BellOff from '@lucide/svelte/icons/bell-off'
   import Camera from '@lucide/svelte/icons/camera'
+  import CarIcon from '@lucide/svelte/icons/car'
   import Check from '@lucide/svelte/icons/check'
   import ChevronDown from '@lucide/svelte/icons/chevron-down'
   import ChevronUp from '@lucide/svelte/icons/chevron-up'
@@ -28,19 +30,20 @@
   import { bands, localDate, months, solar, type Meta, type Point, type Reading, type Species, type Trail } from '../model'
   import { displayName } from '../species-list'
   import { readTerrain, type Grid } from '../terrain-data'
+  import { car, carFor, declineSaving, destination, directionsUrl, drive, makeDrive, mapsApps } from './drive'
   import ElevationProfile from './ElevationProfile.svelte'
   import { clockLabel, durationLabel, feetLabel, milesLabel, nearLabel, paceLabel, timeLabel } from './format'
   import { getPack, type Pack } from './hike-store'
   import HikeSummary from './HikeSummary.svelte'
   import { currentStretch, likelyHere } from './likely'
-  import { deletePack, downloadPack } from './offline-map'
+  import { deletePack, saveTrail, saving } from './offline-map'
   import {
     addPack, addPhoto, discardHike, facing, finishHike, mark, muteOffRoute, newHike, nextCue, pauseHike, prepareSound,
     record, resumeHike, reverseHike, session, setAutoPause, setAwake, setSound, startCompass, watchPosition,
     type GpsProblem,
   } from './recorder'
   import {
-    bearing, compassPoint, gridElevation, makeProfile, makeRoute, nearestOnLines, rotateLoop, secondsAt, type Trip,
+    bearing, compassPoint, gridElevation, makeProfile, makeRoute, meters, nearestOnLines, rotateLoop, secondsAt, type Trip,
   } from './route'
   import { startsAtFarEnd, type Plan } from './plan'
   import TrailMap from './TrailMap.svelte'
@@ -68,7 +71,8 @@
   // --- Before the hike ---
   let trip: Trip = 'out-back', reverse = false, autoPause = true, sound = true
   let grid: Grid | undefined, here: Fix | undefined, problem: GpsProblem | undefined
-  let pack: Pack | undefined, saving: AbortController | undefined, progress = 0, packError = ''
+  let pack: Pack | undefined, packError = ''
+  $: job = plan && $saving[plan.guide.trail.id]
   let starting = false, chosenEnd = false
   // Begin at the hiker's end of the trail until they say otherwise.
   $: if (plan && !chosenEnd) reverse = startsAtFarEnd(plan.path, plan.guide.facilities, here?.point)
@@ -85,27 +89,26 @@
 
   const sizeLabel = (bytes: number) => (bytes / 1048576).toFixed(1) + ' MB'
   async function download() {
-    if (!meta || !plan || saving) return
-    const target = plan, control = new AbortController()
-    saving = control
-    progress = 0
+    if (!meta || !plan) return
+    const target = plan
     packError = ''
     try {
-      const saved = await downloadPack({
-        meta, guide: target.guide, terrainIds: target.terrainIds, basemap: externalContent,
-        progress: (done, total) => (progress = done / total), signal: control.signal,
-      })
+      const saved = await saveTrail({ meta, guide: target.guide, terrainIds: target.terrainIds, basemap: externalContent })
       pack = saved
       addPack(saved, target.terrainId)
       onSaved()
-    } catch {
-      if (!control.signal.aborted) packError = 'Couldn’t save this trail. Check your connection and device storage.'
-    } finally {
-      saving = undefined
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return
+      packError = 'Couldn’t save this trail. Check your connection and device storage.'
     }
+  }
+  function stopSaving() {
+    if (plan) declineSaving(plan.guide.trail.id)
+    job?.control.abort()
   }
   async function forget() {
     if (!pack) return
+    declineSaving(pack.id)
     await deletePack(pack).catch(() => {})
     pack = undefined
     onSaved()
@@ -129,11 +132,35 @@
     }
     message = ''
     stopLooking?.()
+    if ($drive?.trailId === guide.trail.id) drive.set(undefined)
+    // A car left from another day or trail is not where they parked for this one.
+    if (!parked) car.set(undefined)
     onSaved()
     void focusHeading()
     // Fork directions come from the same map files as the offline copy.
     if (!pack?.network && !offline) void download()
   }
+
+  // --- Getting there and back to the car ---
+  $: far = away && away.offset > 800 ? away.offset : undefined
+  $: driveTo = far && plan ? destination(plan, plan.guide.facilities).point : undefined
+  function headThere() {
+    // The trip bar then waits for them, as it does after Drive there.
+    if (plan && driveTo) drive.set(makeDrive(plan, driveTo, mapsApps()[0], plan.optionId))
+  }
+  $: parked = $session ? carFor($car, $session.hike.lines, now, 14 * 24) : plan ? carFor($car, plan.lines, now, 12) : undefined
+  $: toCar = parked && fix ? meters(fix.point, parked.point) : undefined
+  const wayTo = (from: Point, to: Point) => nearLabel(meters(from, to)) + ' ' + compassPoint(bearing(from, to))
+  function parkHere() {
+    if (!fix || fix.accuracy > usableAccuracy) {
+      message = 'Waiting for a better position.'
+      return
+    }
+    car.set({ point: fix.point, time: Date.now() })
+    message = 'Parking spot saved.'
+  }
+  /** How to get back to the car once the hike is over. */
+  let carAfter: { point: Point; way: string } | undefined
 
   // --- On the way ---
   $: hike = $session?.hike
@@ -164,6 +191,7 @@
 
   async function finishNow() {
     asking = undefined
+    carAfter = parked && fix && toCar! > 30 ? { point: parked.point, way: wayTo(fix.point, parked.point) } : undefined
     finished = await finishHike()
     if (!finished) message = 'Couldn’t save this hike. Free up some storage and try again; recording continues.'
     else {
@@ -242,6 +270,8 @@
       }, (reason) => (problem = reason))
       void getPack(guide.trail.id).catch(() => undefined).then(async (saved) => {
         pack = saved
+        // Drive there may still be saving this trail.
+        if (get(saving)[guide.trail.id]) void download()
         grid = saved?.terrain[terrainId] ??
           (await readTerrain({ id: terrainId, version: guide.trail.version }, control.signal).catch(() => undefined))
       })
@@ -274,12 +304,16 @@
     <div class="summary">
       <button class="text-action" onclick={leave}><Check size={18} /> Done</button>
       <p class="saved" role="status">Hike saved on this device.</p>
+      {#if carAfter}
+        <p class="car"><CarIcon size={18} /><span>Your car is {carAfter.way}.</span>
+          <a href={directionsUrl(mapsApps()[0], carAfter.point, 'foot')} target="_blank" rel="noreferrer">Walk there</a></p>
+      {/if}
       <HikeSummary hike={finished} onChanged={onSaved} onDeleted={() => { onSaved(); leave() }} />
     </div>
   {:else if $session && hike && live && left}
     <TrailMap lines={hike.lines} route={$session.route} s={hike.s ?? 0} track={hike.track} {fix}
       heading={facingNow} backTo={strayed ? live.nearest?.point : undefined} facilities={$session.guide.facilities}
-      waypoints={hike.waypoints} grid={$session.grid} {dark} basemap={externalContent} covered={wide ? 0 : panel} following />
+      waypoints={hike.waypoints} car={parked?.point} grid={$session.grid} {dark} basemap={externalContent} covered={wide ? 0 : panel} following />
     <div class="top">
       <button class="round" aria-label="Back to the field guide. Recording continues." onclick={leave}>
         <ChevronDown size={22} />
@@ -300,7 +334,7 @@
           {:else if cue.kind === 'place'}<MapPin size={24} />{:else}<ArrowUp size={26} />{/if}
           <span><strong>{cue.text}</strong><small>{cueAway < 15 ? 'Now' : 'In ' + nearLabel(cueAway)}</small></span>
         {:else if hike.joined}
-          <Flag size={24} /><span><strong>You’ve reached the end</strong><small>Finish to save your hike.</small></span>
+          <Flag size={24} /><span><strong>You’ve reached the end</strong><small>{parked && fix && toCar! > 30 ? 'Your car is ' + wayTo(fix.point, parked.point) + '. ' : ''}Finish to save your hike.</small></span>
         {:else}<TriangleAlert size={24} /><span><strong>Weak GPS</strong><small>Waiting for a better position.</small></span>{/if}
       </div>
     </div>
@@ -362,6 +396,9 @@
       {/if}
       <p class="message" role="status">{message}</p>
       <div id="hike-details" hidden={!open && !wide}>
+        {#if parked}
+          <p class="car"><CarIcon size={18} /><span>{fix ? 'Your car is ' + wayTo(fix.point, parked.point) : 'Parking spot saved'}</span></p>
+        {/if}
         <ElevationProfile profile={$session.profile} s={hike.s} />
         {#if !hike.path.whole}
           <p class="note">This trail branches. Distance left follows its longest way through.</p>
@@ -385,7 +422,7 @@
         <h2>Coming up</h2>
         {#if !$session.forksKnown}
           <p class="note">
-            {saving ? 'Loading fork directions…'
+            {$saving[hike.trailId] ? 'Loading fork directions…'
               : 'Fork directions aren’t available for this trail. Check the map at junctions.'}
           </p>
         {/if}
@@ -419,6 +456,7 @@
         </p>
         <div class="actions">
           <button onclick={sharePosition} disabled={!fix}><Share2 size={16} /> Share my position</button>
+          <button onclick={parkHere} disabled={!fix}><CarIcon size={16} /> {parked ? 'Move car here' : 'I parked here'}</button>
           <button onclick={reverseHike}><ArrowLeftRight size={16} /> Reverse route</button>
           <button onclick={() => (asking = 'discard')}><X size={16} /> Discard hike</button>
         </div>
@@ -437,7 +475,7 @@
       </div>
     {/if}
   {:else if plan && planned && plannedProfile}
-    <TrailMap lines={plan.lines} route={planned} fix={here} facilities={plan.guide.facilities} {grid} {dark}
+    <TrailMap lines={plan.lines} route={planned} fix={here} facilities={plan.guide.facilities} car={parked?.point} {grid} {dark}
       basemap={externalContent} covered={wide ? 0 : panel} />
     <div class="top"><button class="round" aria-label="Close" onclick={leave}><X size={22} /></button></div>
     <section class="panel setup" bind:clientHeight={panel} aria-label="Before you start">
@@ -469,9 +507,9 @@
         {sunset <= now ? 'Sunset was ' + timeLabel(sunset) : 'Sunset ' + timeLabel(sunset) + (endsLate ? ', before you’d finish' : '')}
       </p>
       <div class="offline-row">
-        {#if saving}
-          <span class="grow">Saving for offline… {Math.round(progress * 100)}%</span>
-          <button class="text-action" onclick={() => saving?.abort()}>Cancel</button>
+        {#if job}
+          <span class="grow">Saving for offline… {Math.round(job.progress * 100)}%</span>
+          <button class="text-action" onclick={stopSaving}>Cancel</button>
         {:else if pack && packCurrent}
           <span class="grow"><Check size={16} /> Saved for offline{pack.zoom ? '' : ', without the map'} · {sizeLabel(pack.bytes)}</span>
           {#if !pack.zoom && !offline && externalContent}<button class="text-action" onclick={download}>Get map</button>{/if}
@@ -484,7 +522,16 @@
       </div>
       {#if packError}<p class="late" role="alert">{packError}</p>{/if}
       {#if problem}<p class="late" role="status">{problems[problem]}</p>
-      {:else if away && away.offset > 800}<p class="note" role="status">You’re {nearLabel(away.offset)} from this trail.</p>{/if}
+      {:else if far && driveTo}
+        <p class="note away" role="status"><span>You’re {nearLabel(far)} from this trail.</span>
+          <a href={directionsUrl(mapsApps()[0], driveTo)} target="_blank" rel="noreferrer" onclick={headThere}>Directions</a></p>
+      {:else if parked}
+        <p class="car"><CarIcon size={18} /><span>Parking spot saved at {timeLabel(parked.time)}</span>
+          <button class="text-action" onclick={() => { car.set(undefined); message = '' }}>Remove</button></p>
+      {:else if here}
+        <p class="car"><CarIcon size={18} /><span>At your car now?</span>
+          <button class="text-action" onclick={parkHere}>Save parking spot</button></p>
+      {/if}
       <label class="preference"><input type="checkbox" bind:checked={autoPause} /> Auto-pause when I stop</label>
       <label class="preference"><input type="checkbox" bind:checked={sound} /> Sound alerts</label>
       <button class="primary wide" disabled={starting || problem === 'denied'} onclick={start}><Play size={19} />Start hike</button>
@@ -584,6 +631,9 @@
   .ask { margin-top: 10px; }
   .message { min-height: 20px; margin: 4px 0 0; font-size: 13px; text-align: center; }
   .note { margin: 4px 0 8px; color: var(--muted); font-size: 13px; }
+  .car, .away { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0; font-size: 14px; }
+  .car span, .away span { flex: 1; }
+  .car a, .away a { padding: 11px 0; color: var(--forest); font-weight: 800; }
   ol { margin: 0; padding: 0; list-style: none; }
   li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--edge); }
   li small { flex: none; }

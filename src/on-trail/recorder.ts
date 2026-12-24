@@ -30,16 +30,21 @@ export type Session = {
 }
 export const session = writable<Session | undefined>()
 
+/** Whether this visit has had a position, for browsers that won't say permission was given. */
+export let located = false
 /** Watches the position until the returned function is called. */
 export function watchPosition(onFix: (fix: Fix) => void, onProblem: (problem: GpsProblem) => void) {
   if (!('geolocation' in navigator)) {
     onProblem('unavailable')
     return () => {}
   }
-  const id = navigator.geolocation.watchPosition(({ coords, timestamp }) => onFix({
-    point: [coords.longitude, coords.latitude], accuracy: coords.accuracy,
-    altitude: coords.altitude ?? undefined, time: timestamp,
-  }), (error) => onProblem(error.code === error.PERMISSION_DENIED ? 'denied'
+  const id = navigator.geolocation.watchPosition(({ coords, timestamp }) => {
+    located = true
+    onFix({
+      point: [coords.longitude, coords.latitude], accuracy: coords.accuracy,
+      altitude: coords.altitude ?? undefined, time: timestamp,
+    })
+  }, (error) => onProblem(error.code === error.PERMISSION_DENIED ? 'denied'
     : error.code === error.TIMEOUT ? 'waiting' : 'unavailable'),
   { enableHighAccuracy: true, maximumAge: 0, timeout: 30_000 })
   return () => navigator.geolocation.clearWatch(id)

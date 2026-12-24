@@ -3,6 +3,7 @@
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import { dateLabel, localDate } from '../model'
+  import { declineSaving } from './drive'
   import { durationLabel, feetLabel, milesLabel } from './format'
   import { allHikes, allPacks, type Pack } from './hike-store'
   import HikeSummary from './HikeSummary.svelte'
@@ -35,6 +36,7 @@
     block?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })
   }
   async function forget(pack: Pack) {
+    declineSaving(pack.id)
     await deletePack(pack).catch(() => {})
     await load()
     onSaved()

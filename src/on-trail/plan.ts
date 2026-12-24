@@ -6,6 +6,8 @@ import { hikePath, kindOf, meters, type HikePath } from './route'
 export type Plan = {
   guide: Guide
   name: string
+  /** The route option it follows, if one was chosen. */
+  optionId?: string
   lines: Point[][]
   path: HikePath
   terrainId: string
@@ -31,7 +33,7 @@ export function makePlan(guide: Guide, option?: HikeOption): Plan | undefined {
   // A section walked twice is the stem to a loop: the walk has to begin at its foot.
   const kind = closed ? (used.size < keys.length ? 'lollipop' : 'loop') : 'line'
   return {
-    guide, name: hike.title + ' · ' + option.title, lines: [...used].map((key) => hike.segments[key].line),
+    guide, name: hike.title + ' · ' + option.title, optionId: option.id, lines: [...used].map((key) => hike.segments[key].line),
     path: { points, kind, whole: true }, terrainId: hike.id, terrainIds,
   }
 }

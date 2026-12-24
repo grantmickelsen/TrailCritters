@@ -2,6 +2,7 @@
   import { onMount } from 'svelte'
   import type { GeoJSONSource, Map as MapGL, StyleSpecification } from 'maplibre-gl'
   import Camera from '@lucide/svelte/icons/camera'
+  import CarIcon from '@lucide/svelte/icons/car'
   import Droplet from '@lucide/svelte/icons/droplet'
   import Info from '@lucide/svelte/icons/info'
   import LocateFixed from '@lucide/svelte/icons/locate-fixed'
@@ -29,6 +30,8 @@
   export let backTo: Point | undefined = undefined
   export let facilities: Facility[] = []
   export let waypoints: Waypoint[] = []
+  /** Where the hiker parked. */
+  export let car: Point | undefined = undefined
   export let grid: Grid | undefined
   export let dark: boolean
   export let basemap: boolean
@@ -239,6 +242,11 @@
           <svelte:component this={markIcons[waypoint.kind]} size={14} />
         </span>{/if}
     {/each}
+    {#if car}
+      {@const at = place(car, frame)}
+      {#if at}<span class="map-mark own" role="img" aria-label="Your car" title="Your car"
+          style:left={at.x + 'px'} style:top={at.y + 'px'}><CarIcon size={15} /></span>{/if}
+    {/if}
     {#if fix}
       {@const at = place(fix.point, frame)}
       {#if at}

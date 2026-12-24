@@ -1,6 +1,7 @@
 <script lang="ts">
   import Footprints from '@lucide/svelte/icons/footprints'
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
+  import CarFront from '@lucide/svelte/icons/car-front'
   import PawPrint from '@lucide/svelte/icons/paw-print'
   import NearbyReports from './NearbyReports.svelte'
   import SpeciesArt from './SpeciesArt.svelte'
@@ -40,6 +41,10 @@
   /** Opens On Trail mode: the plan for this trail, or the hike in progress. */
   export let startHike: () => void
   export let hiking: boolean
+  /** A trail was saved for offline. */
+  export let onSaved: () => void
+
+  let driving = false
 
   $: trail = book.trail
   $: scored = scoreReports(book, trail.rows, now, reading)
@@ -79,9 +84,19 @@
 </div>
 <div class="block">
   <TrailHeader {meta} {trail} facilities={book.facilities} {hike} {hikeOption} {chooseHike} {externalContent} {clock} {reading} {waiting}>
-    <button class="primary wide" onclick={startHike}>
-      <Footprints size={19} />{hiking ? 'Return to hike' : 'Start hike'}
-    </button>
+    <div class="go">
+      {#if !hiking}
+        <button aria-expanded={driving} onclick={() => (driving = !driving)}><CarFront size={19} />Drive there</button>
+      {/if}
+      <button class="primary" onclick={startHike}>
+        <Footprints size={19} />{hiking ? 'Return to hike' : 'Start hike'}
+      </button>
+    </div>
+    {#if driving && !hiking}
+      {#await import('./on-trail/DriveThere.svelte') then { default: DriveThere }}
+        {#key trail.id}<DriveThere {meta} {book} {hikeOption} {externalContent} {offline} {onSaved} />{/key}
+      {:catch}<p role="status">Couldn’t load directions. Check your connection.</p>{/await}
+    {/if}
   </TrailHeader>
   {#if fromSearch}
     <button
