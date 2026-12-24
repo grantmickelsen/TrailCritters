@@ -1,11 +1,12 @@
 // Cloudflare Pages ignores Range on static files and sends them whole. Trail
-// tile archives (3–4 MB) and species posting packs (8 MB) are read a few
+// and terrain tile archives (3–4 MB) and species posting packs (8 MB) are read a few
 // kilobytes at a time, so they are also served under /r/ by a Pages Function
 // (functions/r/[[path]].ts) that answers with just the requested bytes. The
 // client falls back to the plain path, whole file, if /r/ is unavailable.
 
-/** A ranged request path, capturing the release asset it reads. */
-export const rangedPath = /^\/r(\/data\/[a-z0-9-]+\/(?:trails-\d+\.pmtiles|posting-pack-\d+\.bin))$/
+/** A ranged request path, capturing the release or terrain asset it reads. */
+export const rangedPath = new RegExp('^/r(/data/[a-z0-9-]+/(?:trails-\\d+\\.pmtiles|posting-pack-\\d+\\.bin)'
+  + '|/topo-v1/[0-9a-f]{12}/(?:dem|contours)-\\d+\\.pmtiles)$')
 /** Ranges are small; refuse anything larger than a whole posting pack. */
 const maxRange = 8 * 1024 ** 2
 const immutable = 'public, max-age=31536000, immutable'

@@ -110,7 +110,7 @@ export function writeTrailGuides(
       const end = Math.min(start + 64, trails.length)
       if (!pack(trails.slice(start, end))) {
         console.log('Trail guide bundles exceed the remaining site file budget, using release shards')
-        return { featuredSightings, fragments }
+        return { featuredSightings, fragments, taxa }
       }
       start = end
     }
@@ -128,7 +128,7 @@ export function writeTrailGuides(
     renameSync(staging, target)
     installed = true
     console.log('Trail guide bundles', bundles, 'plus', deferredRegions.size, 'nearby archives', totalBytes, 'bytes')
-    return { trailGuides: dir, featuredSightings, fragments }
+    return { trailGuides: dir, featuredSightings, fragments, taxa }
   } finally {
     if (!installed) rmSync(staging, { recursive: true, force: true })
   }

@@ -23,7 +23,7 @@ function counts(list: Locator) {
 
 async function openTrail(page: Page, name: string) {
   // Edgewood Trail opens from the featured list, Mist Trail from search.
-  const featured = page.locator('.trail-row').filter({ has: page.locator('strong', { hasText: new RegExp('^' + name + '$') }) })
+  const featured = page.locator('.explore:not(.discover-list) .trail-row').filter({ has: page.locator('strong', { hasText: new RegExp('^' + name + '$') }) })
   if (await featured.count()) await featured.click()
   else {
     await page.getByRole('textbox', { name: 'Search trails, species, cities or ZIPs' }).fill(name)
@@ -34,8 +34,10 @@ async function openTrail(page: Page, name: string) {
 }
 
 test('home features well-equipped day hikes led by Edgewood Trail', async ({ page }) => {
-  await expect(page.getByRole('heading', { name: 'Featured trails', level: 1 })).toBeVisible()
-  const featured = page.locator('.trail-row')
+  await expect(page.getByRole('heading', { name: 'Day hikes across California', level: 1 })).toBeVisible()
+  await expect(page.locator('.hike-badge').nth(5)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Featured trails', level: 2 })).toBeVisible()
+  const featured = page.locator('.explore:not(.discover-list) .trail-row')
   await expect(featured).toHaveCount(3)
   await expect(featured.first().locator('strong')).toHaveText('Edgewood Trail')
   await expect(featured.first()).toContainText('Edgewood Park and Nature Preserve')
@@ -120,7 +122,7 @@ test('Edgewood Trail names its preserve and the facilities at its trailhead', as
 
 for (const name of ['Edgewood Trail', 'Mist Trail'])
   test(`${name} lists animals first, most reported first`, async ({ page }) => {
-    await expect(page.getByRole('heading', { name: 'Featured trails', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Featured trails', level: 2 })).toBeVisible()
     await openTrail(page, name)
     await expect(page.locator('.tabs .active')).toHaveText('Animals')
     const list = page.getByRole('region', { name: 'Reported on this trail' })

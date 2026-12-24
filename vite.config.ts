@@ -13,11 +13,17 @@ import {
   type FeaturedCandidate,
 } from './tools/trail-context'
 import { contextBuckets } from './src/context'
+import { discoverHikes } from './tools/discover'
 import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const dataDir = process.env.TRAILCRITTERS_DATA_DIR ?? 'public/data'
 const terrainDir = process.env.TRAILCRITTERS_TERRAIN_DIR ?? 'public/terrain'
+// Statewide elevation and contour tiles from tools/topo.py. Optional: without them the map uses the relief image.
+const topoDir = process.env.TRAILCRITTERS_TOPO_DIR ?? 'public/topo'
+const topoVersion = existsSync(join(topoDir, 'version.txt')) ? readFileSync(join(topoDir, 'version.txt'), 'utf8').trim() : undefined
+if (topoVersion && !/^[0-9a-f]{12}$/.test(topoVersion)) throw Error('Invalid terrain version')
+const topo = topoVersion && '/topo-v1/' + topoVersion
 const catalogs = ['current.json', 'baseline.json']
 const placeAssets = new Map([['places', placeKeys], [zipCentersAsset, zipCenters]])
 if (process.env.TRAILCRITTERS_OVERTURE_PREVIEW === '1') catalogs.push('overture.json')
@@ -25,7 +31,7 @@ if (process.env.TRAILCRITTERS_OVERTURE_PREVIEW === '1') catalogs.push('overture.
 // In production a Pages Function serves /r/ byte ranges (src/byte-range.ts).
 // Vite's static server honors Range itself, so locally /r/ just drops its prefix.
 function servePlainRanges(request: { url?: string }, _response: unknown, next: () => void) {
-  if (request.url?.startsWith('/r/data/')) request.url = request.url.slice(2)
+  if (request.url && /^\/r\/(?:data|topo-v1)\//.test(request.url)) request.url = request.url.slice(2)
   next()
 }
 
@@ -101,8 +107,9 @@ export default defineConfig({
         const target = options.dir ?? 'dist'
         // Unpublished builds and prior snapshots can coexist locally with a pinned session.
         for (const path of readdirSync('public')) {
-          if (path !== 'data' && path !== 'terrain') cpSync(join('public', path), join(target, path), { recursive: true })
+          if (path !== 'data' && path !== 'terrain' && path !== 'topo') cpSync(join('public', path), join(target, path), { recursive: true })
         }
+        if (topo) cpSync(topoDir, join(target, topo.slice(1)), { recursive: true })
         const placeDir = join(target, placeSearchPath.slice(1))
         mkdirSync(placeDir, { recursive: true })
         for (const [name, data] of placeAssets) writeFileSync(join(placeDir, name + '.bin'), data)
@@ -125,13 +132,16 @@ export default defineConfig({
           const context = readContext(release)
           // Leave space for the pointer and service worker, the place index and
           // fragment buckets written below, and the Overture area files.
-          const reserved = 4 + 64 + (context ? contextBuckets + 1 : 0)
+          // The discovery map has an index and at most one file for each 1° cell of the state.
+          const reserved = 4 + 64 + 100 + (context ? contextBuckets + 1 : 0)
           const candidates: FeaturedCandidate[] = []
           const trailStats = new Map<string, { length_m: number; count: number }>()
           const facilities = contextFacilities(context)
-          const { fragments, ...guides } = writeTrailGuides(release, dataDir, target, 18000 - count() - reserved,
+          const discovery = discoverHikes()
+          const { fragments, taxa, ...guides } = writeTrailGuides(release, dataDir, target, 18000 - count() - reserved,
             facilities, (trail) => {
               candidates.push(featuredCandidate(trail, facilities[trail.id]))
+              discovery.visit(trail)
               trailStats.set(trail.id, { length_m: trail.length_m, count: trail.rows.length })
             }, fixes)
           const searchIndex = writeSearchIndex(release, dataDir, target, trailStats, fragments, fixes)
@@ -139,6 +149,10 @@ export default defineConfig({
             console.log('Featured sightings', guides.featuredSightings.length + ':',
               guides.featuredSightings.slice(0, 3).map((f) => f.speciesName + ' on ' + f.trailName).join(', '))
           }
+          const discover = discovery.write(release, target, taxa, fragments, (id) => {
+            const area = context?.trails[id]?.a
+            return area === undefined ? undefined : context?.areas[area]?.name
+          })
           const trailFragments = writeTrailFragments(release, fragments, target)
           writeFileSync(join(placeDir, release + '.bin'), buildPlaceIndex(release, dataDir, fragments))
           const featured = featuredTrails(candidates.filter((t) => !fragments[t.id]), context)
@@ -149,7 +163,7 @@ export default defineConfig({
           const trailContext = writeTrailContext(context, target, detail)
           writeFileSync(join(target, 'data', name),
             JSON.stringify({ ...JSON.parse(contents), clientMeta, manifestParts, manifestKinds, searchIndex, speciesNames,
-              ...guides, trailFragments, trailContext, featured }))
+              ...guides, trailFragments, trailContext, featured, discover, topo }))
         }
         const assets = Object.keys(bundle).filter((p) => p.startsWith('assets/')).map((p) => '/' + p)
         const art = ['valley', 'guide', 'parks', 'day', 'night', 'day-overview', 'night-overview']

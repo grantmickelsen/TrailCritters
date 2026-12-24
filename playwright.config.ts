@@ -26,10 +26,10 @@ export default defineConfig({
     { name: 'live-data', testMatch: /live-data\.spec\.ts$/, use: chrome },
   ] : [
     { name: 'desktop', testIgnore: /(?:mobile|live-data)\.spec/, use: chrome },
-    { name: 'android-chromium', testMatch: /(?:mobile|on-trail|welcome)\.spec\.ts$/, use: {
+    { name: 'android-chromium', testMatch: /(?:mobile|on-trail|welcome|discover)\.spec\.ts$/, use: {
       ...devices['Pixel 7'], ...chrome,
     } },
-    { name: 'iphone-webkit', testMatch: /(?:mobile|on-trail|welcome)\.spec\.ts$/, use: devices['iPhone 13'] },
+    { name: 'iphone-webkit', testMatch: /(?:mobile|on-trail|welcome|discover)\.spec\.ts$/, use: devices['iPhone 13'] },
   ],
   webServer: hosted ? undefined : {
     command: `npm run preview -- --port ${port}` + (live ? ' --outDir dist-live' : ''),

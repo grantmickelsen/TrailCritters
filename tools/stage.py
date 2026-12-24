@@ -18,6 +18,8 @@ from pipeline.thumbnails import PHOTO_NAME
 MANIFEST_BUCKETS=16
 CLIENT_META=re.compile(r"/client-meta-v1/[a-z0-9-]+/[0-9a-f]{12}/meta\.json")
 MANIFEST_PARTS=re.compile(r"/manifest-v1/[a-z0-9-]+/[0-9a-f]{12}")
+DISCOVER=re.compile(r"/discover-v1/[a-z0-9-]+/[0-9a-f]{12}")
+TOPO=re.compile(r"/topo-v1/[0-9a-f]{12}")
 SEARCH_INDEX=re.compile(r"/search-v3/[a-z0-9-]+/[0-9a-f]{12}/index\.json")
 
 
@@ -28,6 +30,52 @@ def search_bucket(term):
     for i in range(0,len(data),2):
         value=(value*31+int.from_bytes(data[i:i+2],"little")) & 0xFFFFFFFF
     return value & 63
+
+
+def check_discover(root,path,release,manifest):
+    """The home map's day hikes (tools/discover.ts): every hike and animal belongs to the release."""
+    if not DISCOVER.fullmatch(path) or not path.startswith(f"/discover-v1/{release}/"):
+        raise ValueError("Invalid discovery map location")
+    folder=root/path.lstrip("/")
+    if [p.name for p in folder.parent.iterdir()] != [folder.name] or [p.name for p in folder.parent.parent.iterdir()] != [release]:
+        raise ValueError("Stage only the current discovery map")
+    index=json.loads((folder/"index.json").read_bytes())
+    if {p.name for p in folder.iterdir()} != {"index.json"} | {f"cell-{cell}.json" for cell in index["cells"]}:
+        raise ValueError("Incomplete discovery map")
+    species=index["species"]
+    if any(row[0] not in manifest["species"] or row[4] and not (root/row[4].lstrip("/")).is_file() for row in species):
+        raise ValueError("Discovery map species or photo is not in the release")
+    hikes={}
+    for cell in index["cells"]:
+        for row in json.loads((folder/f"cell-{cell}.json").read_bytes()):
+            hikes[row[0]]=row
+            animals=row[9]
+            if (row[0] not in manifest["trail"] or not animals or len(animals) % 3
+                    or any(not 0 <= at < len(species) for at in animals[::3])):
+                raise ValueError("Invalid discovery map hike " + row[0])
+    if not index["top"] or any(hikes.get(row[0]) != row for row in index["top"]):
+        raise ValueError("Discovery map statewide hikes do not match its cells")
+
+
+def check_topo(root,path):
+    """The topographic base (tools/topo.py): whole, in tile order, and small enough for the /r/ function."""
+    if not TOPO.fullmatch(path) or [p.name for p in (root/"topo-v1").iterdir()] != [path.rsplit("/",1)[1]]:
+        raise ValueError("Invalid terrain location")
+    folder=root/path.lstrip("/")
+    topo=json.loads((folder/"topo.json").read_bytes())
+    archives=[*topo["dem"]["archives"], *topo["contours"]["archives"]]
+    if ({p.name for p in folder.iterdir()} != {"topo.json","version.txt","flat.webp"} | {name for name,_,_ in archives}
+            or (folder/"version.txt").read_text().strip() != folder.name):
+        raise ValueError("Incomplete terrain archives")
+    for part in ("dem","contours"):
+        last=-1
+        for name,first,end in topo[part]["archives"]:
+            if not last < first <= end:
+                raise ValueError("Terrain archives are out of order")
+            last=end
+            if (folder/name).stat().st_size>4*1024**2:
+                raise ValueError("Oversize terrain archive")
+    return [folder/topo[part]["archives"][0][0] for part in ("dem","contours")]
 
 
 def check(root,preview=None):
@@ -186,6 +234,11 @@ def check(root,preview=None):
                 if (search_bucket(piece) != i or piece not in manifest["trail"] or parent not in manifest["trail"]
                         or piece == parent):
                     raise ValueError("Invalid trail fragment entry " + piece)
+    discover=pointer.get("discover")
+    if discover:
+        check_discover(root,discover,release,manifest)
+    topo=pointer.get("topo")
+    topo_archives=check_topo(root,topo) if topo else []
     if not preview:
         return
     def get(path,headers=None):
@@ -201,6 +254,13 @@ def check(root,preview=None):
     for path in (client_meta, search_path, search_dir + "/lookup-0.json", search_dir + "/part-0.json", parts_dir + "/species-0.json"):
         if get(path).content != (root/path.lstrip("/")).read_bytes():
             raise ValueError("Preview release lookup mismatch: " + path)
+    if discover and get(discover+"/index.json").content!=(root/discover.lstrip("/")/"index.json").read_bytes():
+        raise ValueError("Preview discovery map mismatch")
+    for path in topo_archives:
+        response=get("/r"+topo+"/"+path.name,{"Range":"bytes=0-126"})
+        with path.open("rb") as stream:
+            if response.status_code!=206 or response.content!=stream.read(127):
+                raise ValueError("Terrain byte range failed")
     if fragments and get(fragments+"/0.json").content!=(fragment_dir/"0.json").read_bytes():
         raise ValueError("Preview trail fragment index mismatch")
     if guides:

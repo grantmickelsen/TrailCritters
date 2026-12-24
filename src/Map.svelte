@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import type { Map as MapGL, StyleSpecification } from 'maplibre-gl'
-  import { PMTiles, Protocol } from 'pmtiles'
+  import { Protocol } from 'pmtiles'
   import Plus from '@lucide/svelte/icons/plus'
   import Minus from '@lucide/svelte/icons/minus'
   import Maximize from '@lucide/svelte/icons/maximize'
@@ -12,11 +12,16 @@
   import MapIcon from '@lucide/svelte/icons/map'
   import BoxIcon from '@lucide/svelte/icons/box'
   import Search from '@lucide/svelte/icons/search'
+  import Layers from '@lucide/svelte/icons/layers'
   import type Diorama from './Diorama.svelte'
   import { state, overlaps, sharedRouteColor } from './model'
   import type { Box, Point, Meta, Line, ReportSection, Trail, Reading } from './model'
   import { root } from './data'
-  import { rangedUrl } from './byte-range'
+  import { rangedArchive } from './archive'
+  import CritterIcon from './CritterIcon.svelte'
+  import HikeCard from './HikeCard.svelte'
+  import { placeBadges, type Badge, type HikePick } from './discover'
+  import { reliefLayers, topoLayers, topoManifest, topoPath, topoProtocol, topoSources } from './topo'
   import { reportAnchor, reportColor } from './report-sections'
   import { readTerrain } from './terrain-data'
   import { secondaryLayers } from './features'
@@ -42,6 +47,16 @@
   /** Whether this screen offers "Search this area" after the person moves the map. */
   export let searchable = false
   export let onSearchArea: (view: Box) => void = () => {}
+  /** Day hikes to feature with animal badges, best first. Undefined on screens without them. */
+  export let picks: HikePick[] | undefined = undefined
+  export let month = 0
+  /** The hike being looked at, from its badge, its line or its list row. */
+  export let previewed: string | undefined = undefined
+  export let onPreview: (id: string | undefined) => void = () => {}
+  /** Where a preview shows: a card on the map, or on phones the home page's sheet. Without one, a tap opens the trail. */
+  export let previews: 'card' | 'sheet' | 'none' = 'card'
+  /** Height of the controls over the top of the map on phones. */
+  export let inset = 68
   // Set by the person's own pans and zooms, not by the app fitting a trail.
   let movedByPerson = false
   let container: HTMLDivElement
@@ -103,7 +118,7 @@
     painted = false
   const initialWidth = innerWidth >= 768 ? innerWidth - 380 : innerWidth
   const margin = initialWidth < 520 ? 24 : 58
-  const top = initialWidth < 520 ? 102 : margin
+  const top = initialWidth < 520 ? inset + 34 : margin
   const initialHeight = innerHeight - sheet - top - margin
   const mercator = (lat: number) => (Math.asinh(Math.tan((lat * Math.PI) / 180)) * 180) / Math.PI
   const scale = Math.min(
@@ -149,8 +164,36 @@
     ['Tijuana', -117.03, 32.51],
     ['Monterey', -121.9, 36.6],
   ]
+  const layersKey = 'trailcritters-map-layers'
+  let shown = { relief: true, contours: true, animals: true }
+  let choosingLayers = false
+  let toolsBox: HTMLElement | undefined
+  try {
+    const stored = JSON.parse(localStorage.getItem(layersKey) ?? '{}')
+    for (const key of ['relief', 'contours', 'animals'] as const) if (stored?.[key] === false) shown[key] = false
+  } catch {
+    // The map starts with every layer when the choice can't be read.
+  }
+  function showLayer(key: keyof typeof shown, on: boolean) {
+    shown = { ...shown, [key]: on }
+    applyLayers()
+    try {
+      localStorage.setItem(layersKey, JSON.stringify(shown))
+    } catch {
+      // The choice still applies to this visit.
+    }
+  }
+  function applyLayers() {
+    if (!map) return
+    for (const [id, on] of [...reliefLayers.map((id) => [id, shown.relief] as const), ['contours', shown.contours] as const])
+      if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none')
+  }
+  $: topo = meta?.topo && topoPath.test(meta.topo) ? meta.topo : undefined
+  $: hasLayers = !!topo || !!picks
+
   const duration = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 240)
   function style(catalog: Meta): StyleSpecification {
+    const terrain = catalog.topo && topoPath.test(catalog.topo) ? topoLayers(dark) : undefined
     const spec: StyleSpecification = {
       version: 8,
       glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
@@ -161,6 +204,7 @@
           url: dark ? '/art/night-overview.webp' : '/art/day-overview.webp',
           coordinates: catalog.reliefBounds as [Point, Point, Point, Point],
         },
+        ...(terrain ? topoSources() : {}),
       },
       layers: [
         {
@@ -168,6 +212,7 @@
           type: 'background',
           paint: { 'background-color': dark ? '#283846' : '#f4ead5' },
         },
+        ...(terrain?.base ?? []),
         {
           id: 'wood',
           source: 'world',
@@ -183,23 +228,25 @@
           type: 'fill',
           paint: {
             'fill-color': dark ? '#30564e' : '#a8b98a',
-            'fill-opacity': 0.5,
+            'fill-opacity': terrain ? 0.16 : 0.5,
             'fill-outline-color': dark ? '#85a089' : '#617854',
           },
         },
+        ...(terrain?.shade ?? []),
         {
           id: 'water',
           source: 'world',
           'source-layer': 'water',
           type: 'fill',
-          paint: { 'fill-color': dark ? '#122335' : '#7fa9a6' },
+          paint: { 'fill-color': dark ? '#122335' : '#7fa9a6', 'fill-outline-color': dark ? '#3d5a68' : '#4f7f7f' },
         },
         {
           id: 'borders',
           source: 'world',
           'source-layer': 'boundary',
           type: 'line',
-          filter: ['<=', 'admin_level', 4],
+          // State and national limits at sea would only draw loops around the coast.
+          filter: ['all', ['<=', 'admin_level', 4], ['!=', 'maritime', 1]],
           paint: { 'line-color': dark ? '#84928c' : '#8c8267', 'line-width': 1.4 },
         },
         {
@@ -207,7 +254,8 @@
           type: 'raster',
           source: 'overview',
           maxzoom: 7.5,
-          paint: { 'raster-fade-duration': 0 },
+          // The painted overview gives way to the terrain rather than snapping to it.
+          paint: { 'raster-fade-duration': 0, ...(terrain ? { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 7, 1, 7.5, 0] as never } : {}) },
         },
         ...['place', 'park'].map((layer) => ({
           id: layer + '-names',
@@ -215,14 +263,20 @@
           source: 'world',
           'source-layer': layer,
           minzoom: 7.5,
+          // A park's outline is cut at every tile, and labeling each piece repeats its name.
+          ...(layer === 'park' ? {
+            filter: ['all', ['==', ['geometry-type'], 'Point'],
+              ['<=', ['coalesce', ['get', 'rank'], 9], ['step', ['zoom'], 1, 10, 2, 12, 9]]] as never,
+          } : {}),
           layout: {
             'text-field': '{name}',
-            'text-font': ['Noto Sans Regular'],
+            'text-font': [layer === 'park' ? 'Noto Sans Italic' : 'Noto Sans Regular'],
             'text-size': 13,
             'text-max-width': 9,
+            'text-padding': layer === 'park' ? 16 : 4,
           },
           paint: {
-            'text-color': dark ? '#fff2d8' : '#374434',
+            'text-color': layer === 'park' ? (dark ? '#bfe0b4' : '#2d5b43') : dark ? '#fff2d8' : '#374434',
             'text-halo-color': dark ? '#152437' : '#f4ead5',
             'text-halo-width': 1.6,
           },
@@ -230,7 +284,8 @@
       ],
     }
     // Basemap wood, grass and scrub fill is a secondary vegetation layer.
-    if (!secondaryLayers) spec.layers = spec.layers.filter((layer) => layer.id !== 'wood')
+    // The elevation tint already colors the ground.
+    if (!secondaryLayers || terrain) spec.layers = spec.layers.filter((layer) => layer.id !== 'wood')
     if (!externalContent) {
       delete spec.glyphs
       delete spec.sources.world
@@ -240,7 +295,7 @@
   }
   function addMapDetail() {
     // MapLibre loads image sources when added, even below their layers' minimum zoom.
-    if (!map || !meta || zoom < 7 || map.getSource('relief')) return
+    if (!map || !meta || zoom < 7 || map.getSource('underlay')) return
     const coordinates = meta.reliefBounds as [Point, Point, Point, Point]
     map.addSource('underlay', {
       type: 'image',
@@ -252,8 +307,11 @@
       source: 'underlay',
       minzoom: 7.5,
       type: 'raster',
-      paint: { 'raster-opacity': 0.57, 'raster-fade-duration': 0 },
-    }, externalContent ? (secondaryLayers ? 'wood' : 'park') : 'overview')
+      // Under the elevation tint only its sea shows, until the detailed water arrives.
+      paint: { 'raster-opacity': topo ? 1 : 0.57, 'raster-fade-duration': 0 },
+    }, topo ? 'tint' : externalContent ? (secondaryLayers ? 'wood' : 'park') : 'overview')
+    // The elevation tiles replace the single statewide relief image.
+    if (topo) return
     map.addSource('relief', { type: 'image', url: root(meta) + 'relief.webp', coordinates })
     map.addLayer({
       id: 'terrain',
@@ -290,33 +348,7 @@
         continue
       const url = new URL(root(meta) + tile.path, location.href).href
       added = true
-      // Read just the tiles in view through the /r/ byte-range path; a host
-      // without it gets the archive once, whole.
-      let ranged = rangedUrl(url)
-      let whole: ArrayBuffer | undefined
-      protocol.add(
-        new PMTiles({
-          getKey: () => url,
-          async getBytes(offset, length, signal) {
-            const headers = { Range: 'bytes=' + offset + '-' + (offset + length - 1) }
-            if (!whole && ranged) {
-              const r = await fetch(ranged, { signal, headers }).catch((error) => {
-                if (signal?.aborted) throw error
-              })
-              if (r?.status === 206) return { data: await r.arrayBuffer() }
-              void r?.body?.cancel()
-              ranged = undefined
-            }
-            if (!whole) {
-              const r = await fetch(url, { signal, headers })
-              if (!r.ok) throw Error('Archive unavailable')
-              if (r.status === 206) return { data: await r.arrayBuffer() }
-              whole = await r.arrayBuffer()
-            }
-            return { data: whole.slice(offset, offset + length) }
-          },
-        }),
-      )
+      protocol.add(rangedArchive(url))
       map.addSource(key, { type: 'vector', url: 'pmtiles://' + url })
       const source = {
         source: key,
@@ -328,12 +360,19 @@
         ...source,
         id: key,
         type: 'line',
-        paint: {
-          'line-color': dark ? '#e2a73e' : '#b5532f',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.35, 7, 0.8, 10, 2, 13, 3.5],
-          'line-dasharray': [2, 1.4],
-        },
+        paint: trailPaint(!!picks),
       })
+      // Featured hikes: a light casing under a bold line. featureTrails() fills in their ids.
+      for (const part of ['casing', 'picked'] as const) {
+        map.addLayer({
+          ...source,
+          id: key + '-' + part,
+          type: 'line',
+          filter: ['in', ['get', 'trail_id'], ['literal', []]],
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': part === 'casing' ? (dark ? '#152437' : '#fff6df') : dark ? '#f0b04c' : '#b5532f' },
+        })
+      }
       map.addLayer({
         ...source,
         id: key + '-hit',
@@ -346,14 +385,17 @@
           const id = e.features?.[0]?.properties.trail_id
           if (id && lastClick !== e.originalEvent) {
             lastClick = e.originalEvent
-            onSelect(id)
+            choose(id)
           }
         })
-        map.on('mouseenter', key + '-hit', () => {
+        map.on('mousemove', key + '-hit', (e) => {
           if (map) map.getCanvas().style.cursor = 'pointer'
+          const id = e.features?.[0]?.properties.trail_id
+          if (picks && previews === 'card' && previewed !== id) onPreview(featuredIds.includes(id) ? id : undefined)
         })
         map.on('mouseleave', key + '-hit', () => {
           if (map) map.getCanvas().style.cursor = ''
+          if (picks && previews === 'card' && !touch()) onPreview(undefined)
         })
       }
       if (externalContent && tile.max === 12 && !meta.sample && !meta.baseline) {
@@ -398,6 +440,100 @@
     return added
   }
   const protocol = new Protocol()
+  /** Every other trail stays a thin line while the map features hikes. */
+  function trailPaint(quiet: boolean) {
+    return {
+      'line-color': quiet ? (dark ? '#c9a877' : '#7a4a30') : dark ? '#e2a73e' : '#b5532f',
+      'line-width': (quiet ? ['interpolate', ['linear'], ['zoom'], 4, 0.3, 7, 0.6, 10, 1.2, 13, 2]
+        : ['interpolate', ['linear'], ['zoom'], 4, 0.35, 7, 0.8, 10, 2, 13, 3.5]) as never,
+      ...(quiet ? {} : { 'line-dasharray': [2, 1.4] }),
+    }
+  }
+  // Without a mouse there is no hover, so the first tap previews a hike and its button opens it.
+  const touch = () => matchMedia('(hover: none)').matches
+  function choose(id: string) {
+    if (picks && (previews === 'sheet' || (previews === 'card' && touch())) && featuredIds.includes(id)) onPreview(id)
+    else onSelect(id)
+  }
+  let badges: Badge[] = []
+  $: featuredIds = badges.map((badge) => badge.hike.id)
+  $: previewPick = previewed ? picks?.find((pick) => pick.hike.id === previewed) : undefined
+  function chooseBadges(list: HikePick[] | undefined) {
+    if (!map || !container || !ready || !list || !shown.animals) {
+      if (badges.length) {
+        badges = []
+        if (map && ready && map.getSource('badge-space')) reserve(badges)
+      }
+      return
+    }
+    const phone = container.clientWidth < 768
+    const height = container.clientHeight - sheet
+    // Far out, a phone has room for the animals' icons only; each name is in the list and a tap away.
+    brief = phone && map.getZoom() < 8.5
+    const area: Box = phone ? [brief ? 24 : 52, inset + 20, container.clientWidth - (brief ? 24 : 52), height - (brief ? 46 : 74)]
+      : [66, 34, container.clientWidth - 66, height - 84]
+    const size = brief ? { dx: 44, dy: 44 } : phone ? { dx: 100, dy: 96 } : { dx: 124, dy: 104 }
+    const origin = container.getBoundingClientRect()
+    const tools = toolsBox?.getBoundingClientRect()
+    const blocked: Box[] = tools ? [[tools.left - origin.left, tools.top - origin.top, tools.right - origin.left, tools.bottom - origin.top]] : []
+    const count = Math.max(5, Math.min(phone ? 9 : 20, Math.round(((area[2] - area[0]) * (area[3] - area[1])) / (phone ? 9000 : 48000))))
+    badges = placeBadges(list, (anchor) => map!.project(anchor), area, { count, ...size }, blocked, previewed)
+    reserve(badges)
+  }
+  /** Keeps the map's own place names clear of the badges with unseen text of a badge's size. */
+  function reserve(list: Badge[]) {
+    if (!map || !externalContent) return
+    const data = {
+      type: 'FeatureCollection' as const,
+      features: list.map(({ hike }) => ({ type: 'Feature' as const, properties: {}, geometry: { type: 'Point' as const, coordinates: hike.anchor } })),
+    }
+    const source = map.getSource('badge-space') as import('maplibre-gl').GeoJSONSource | undefined
+    if (source) source.setData(data)
+    else {
+      map.addSource('badge-space', { type: 'geojson', data })
+      map.addLayer({
+        id: 'badge-space', source: 'badge-space', type: 'symbol',
+        layout: {
+          'text-field': 'MMMMMMMMM\nM\nM\nM\nMMMMMMMMM', 'text-font': ['Noto Sans Regular'], 'text-size': 13, 'text-max-width': 20,
+          'text-anchor': 'top', 'text-offset': [0, -1.7], 'text-allow-overlap': true,
+        },
+        paint: { 'text-opacity': 0 },
+      })
+    }
+    // Upper layers claim their space first.
+    map.moveLayer('badge-space')
+  }
+  let brief = false
+  let featured = ''
+  /** Points the bold lines at the hikes with badges, thicker for the one being looked at. */
+  function featureTrails(ids: string[], active: string | undefined) {
+    if (!map || !meta || !ready || inRelief) return
+    const lit = active && !ids.includes(active) && previewPick ? [...ids, active] : ids
+    const layers = meta.tiles.flatMap((_, i) => map!.getLayer('trails' + i + '-picked') ? ['trails' + i] : [])
+    const state = JSON.stringify([lit, active, dark, layers])
+    if (state === featured) return
+    featured = state
+    for (const key of layers) {
+      for (const [part, width, strong] of [['casing', 4.6, 10], ['picked', 2.4, 5]] as const) {
+        const id = key + '-' + part
+        map.setFilter(id, ['in', ['get', 'trail_id'], ['literal', lit]])
+        const at = (scale: number) => ['case', ['==', ['get', 'trail_id'], active ?? ''], strong * scale, width * scale]
+        map.setPaintProperty(id, 'line-width', ['interpolate', ['linear'], ['zoom'], 5, at(0.7), 10, at(1), 14, at(1.4)])
+      }
+    }
+  }
+  // Trails arrive in several archives: thin lines first, then the featured ones, all under the place names.
+  function raiseTrails() {
+    if (!map || !meta) return
+    const names = map.getLayer('place-names') ? 'place-names' : undefined
+    for (const part of ['', '-casing', '-picked'])
+      meta.tiles.forEach((_, i) => { if (map!.getLayer('trails' + i + part)) map!.moveLayer('trails' + i + part, names) })
+  }
+  $: if (ready && !inRelief) {
+    void [sheet, inset, shown]
+    chooseBadges(picks)
+  }
+  $: if (ready && !inRelief) featureTrails(featuredIds, previewed)
   function highlight(line: Line | undefined, ids: string[] | undefined, sections: ReportSection[],
     shared: Point[] | undefined, focus = focusedReport) {
     if (!map || !meta || !ready || inRelief) return
@@ -460,33 +596,44 @@
     // Detail archives can arrive after the selected outline.
     meta.tiles.forEach((_, i) => {
       const key = 'trails' + i
-      if (map?.getLayer(key))
-        map.setPaintProperty(
+      if (!map?.getLayer(key)) return
+      const quiet = !!picks && !line && !ids
+      for (const [name, value] of Object.entries({ 'line-dasharray': undefined, ...trailPaint(quiet) }))
+        map.setPaintProperty(key, name as 'line-color', value as never)
+      if (map.getLayer(key + '-rich')) map.setLayoutProperty(key + '-rich', 'visibility', quiet ? 'none' : 'visible')
+      map.setPaintProperty(
           key,
           'line-opacity',
           line
             ? 0.24
             : ids
               ? ['case', ['in', ['get', 'trail_id'], ['literal', ids]], 1, 0.18]
-              : ['interpolate', ['linear'], ['zoom'], 4, 0.1, 6, 0.3, 9, 0.85, 12, 1],
+              : quiet
+                ? ['interpolate', ['linear'], ['zoom'], 4, 0.08, 7, 0.3, 9, 0.5, 11, 0.7, 13, 0.8]
+                : ['interpolate', ['linear'], ['zoom'], 4, 0.1, 6, 0.3, 9, 0.85, 12, 1],
         )
     })
   }
   function moved() {
     if (!map) return
-    const a = map.unproject([0, window.innerWidth < 768 ? 68 : 0]),
+    const a = map.unproject([0, window.innerWidth < 768 ? inset : 0]),
       b = map.unproject([container.clientWidth, Math.max(70, container.clientHeight - sheet)])
     view = [a.lng, b.lat, b.lng, a.lat]
     zoom = map.getZoom()
     if (ready && !inRelief && !offline) {
       addMapDetail()
-      if (addTrails() || !map.getSource('active')) highlight(displayed, matching, reports, hikeView?.shared)
+      if (addTrails() || !map.getSource('active')) {
+        raiseTrails()
+        highlight(displayed, matching, reports, hikeView?.shared)
+      }
+      chooseBadges(picks)
+      featureTrails(badges.map((badge) => badge.hike.id), previewed)
     }
     onView(view)
   }
   export function restore(bounds: Box) {
     if (!map) return
-    const top = window.innerWidth < 768 ? 68 : 0
+    const top = window.innerWidth < 768 ? inset : 0
     map.fitBounds(bounds, {
       duration: 0,
       padding: { top, bottom: sheet, left: 0, right: 0 },
@@ -499,17 +646,20 @@
     if (!map) pendingBox = bounds
     if (!map || inRelief) return
     const margin = container.clientWidth < 520 ? 24 : 58
-    const top = container.clientWidth < 520 ? 102 : margin
-    if (container.clientHeight - sheet <= top + margin) return
+    // With filters over the map a phone has little height left, so use nearly all of it.
+    const tight = container.clientWidth < 520 && inset > 68
+    const top = container.clientWidth < 520 ? inset + (tight ? 8 : 34) : margin
+    const bottom = tight ? 10 : margin
+    if (container.clientHeight - sheet <= top + bottom) return
     map.fitBounds(bounds, {
       duration: instant ? 0 : duration(),
-      padding: { top, bottom: sheet + margin, left: margin, right: margin },
+      padding: { top, bottom: sheet + bottom, left: margin, right: margin },
       maxZoom: 15,
     })
   }
   export function focusArea(point: Point) {
     if (!map || inRelief) return
-    const top = window.innerWidth < 768 ? 68 : 0
+    const top = window.innerWidth < 768 ? inset : 0
     map.easeTo({ center: point, zoom: 9.5, offset: [0, (top - sheet) / 2], duration: 0 })
   }
   $: if (map && startCenter) focusArea(startCenter)
@@ -531,6 +681,14 @@
   function load() {
     if (!map) return
     ready = true
+    featured = ''
+    applyLayers()
+    if (topo) {
+      topoManifest(topo).then(({ outside }) => {
+        const source = map?.getSource('outside') as import('maplibre-gl').GeoJSONSource | undefined
+        source?.setData(outside)
+      }).catch(() => {})
+    }
     moved()
   }
   $: if (map && meta && (dark !== lastDark || externalContent !== lastExternalContent)) {
@@ -548,7 +706,11 @@
       highlightFrame = requestAnimationFrame(() => highlight(line, ids, sections, shared, focus))
     })
   }
-  $: if (ready && !inRelief) refreshHighlight(displayed, matching, reports, hikeView?.shared, focusedReport)
+  $: featuring = !!picks
+  $: if (ready && !inRelief) {
+    void featuring
+    refreshHighlight(displayed, matching, reports, hikeView?.shared, focusedReport)
+  }
   function outlinePoint([x, y]: Point, b: Box): Point {
     const extent = Math.max(b[2] - b[0], b[3] - b[1], 0.00001)
     return [200 + ((x - (b[0] + b[2]) / 2) * 310) / extent,
@@ -559,14 +721,15 @@
   }
   $: if (ready && sheet >= 0 && !inRelief) requestAnimationFrame(moved)
   $: matchingIds = matching ? new Set(matching) : undefined
-  $: markers = inRelief ? [] : pins(frame, matchingIds)
+  $: markers = inRelief || picks ? [] : pins(frame, matchingIds)
+  $: badgeSpots = badges.map((badge) => ({ ...badge, ...position(badge.hike.anchor, frame) }))
   function pinInView(marker: { x: number; y: number }, revision: number, sheetHeight: number) {
     const width = container?.clientWidth || initialWidth
     const height = container?.clientHeight || innerHeight
     return marker.x >= 22 && marker.x <= width - 22 &&
-      marker.y >= (innerWidth < 768 ? 88 : 22) && marker.y <= height - sheetHeight - 28
+      marker.y >= (innerWidth < 768 ? inset + 20 : 22) && marker.y <= height - sheetHeight - 28
   }
-  function labelPositions(revision: number, items: ReturnType<typeof pins>) {
+  function labelPositions(revision: number, items: { x: number; y: number }[], exact = false) {
     const width = container?.clientWidth ?? 0
     const result: { name: string; kind?: string; x: number; y: number }[] = []
     for (const [name, lng, lat, kind] of places) {
@@ -578,7 +741,8 @@
         p.y += 14
       }
       if (p.x < half || p.x > width - half || p.y < 12) continue
-      for (const dy of [0, 22, -24, 35, -38]) {
+      // Far out, a nudged town would sit in the wrong part of the state, so it gives way instead.
+      for (const dy of exact ? [0] : [0, 22, -24, 35, -38]) {
         if (items.some((m) => Math.abs(m.x - p.x) < half + 16 && Math.abs(m.y - p.y - dy) < 26))
           continue
         if (
@@ -595,7 +759,10 @@
     }
     return result
   }
-  $: labels = inRelief ? [] : labelPositions(frame, markers)
+  // A badge's name sits below its icon, so town names keep clear of both.
+  $: labels = inRelief ? [] : labelPositions(frame, picks
+    ? badgeSpots.flatMap(({ x, y }) => [{ x, y }, ...(brief ? []
+      : [30, 56].flatMap((below) => [{ x: x - 32, y: y + below }, { x: x + 32, y: y + below }]))]) : markers, brief && !!picks)
   onMount(() => {
     const catalog = meta
     if (!catalog) return
@@ -604,6 +771,7 @@
       .then(([{ default: gl }]) => {
         if (disposed) return
         gl.addProtocol('pmtiles', protocol.tile)
+        if (topo) gl.addProtocol('topo', topoProtocol(topo))
         map = new gl.Map({
           container,
           style: style(catalog),
@@ -763,9 +931,37 @@
         </button>
       {/if}
     {/each}
-    <div class="north" aria-hidden="true">
+    {#if painted}
+      {#each badgeSpots as badge (badge.hike.id)}
+        {#if pinInView(badge, frame, sheet)}
+          <button
+            class={'hike-badge tone-' + badge.lead.group.toLowerCase()}
+            class:brief
+            class:on={previewed === badge.hike.id}
+            style:left={badge.x + 'px'}
+            style:top={badge.y + 'px'}
+            aria-label={`${badge.hike.name} · ${badge.lead.name}, ${badge.lead.visits} reporting visits`}
+            aria-pressed={previews === 'sheet' ? previewed === badge.hike.id : undefined}
+            onpointerenter={(event) => event.pointerType === 'mouse' && previews === 'card' && onPreview(badge.hike.id)}
+            onpointerleave={(event) => event.pointerType === 'mouse' && previews === 'card' && !touch() && onPreview(undefined)}
+            onfocus={(event) => event.currentTarget.matches(':focus-visible') && previews === 'card' && onPreview(badge.hike.id)}
+            onblur={() => previews === 'card' && !touch() && onPreview(undefined)}
+            onclick={() => choose(badge.hike.id)}
+          >
+            <i><CritterIcon kind={badge.lead.kind} /></i>
+            {#if !brief}<span><b>{badge.hike.name}</b><small>{badge.lead.name}</small></span>{/if}
+          </button>
+        {/if}
+      {/each}
+      {#if previewPick && previews === 'card'}
+        <div class="map-preview" class:passive={!touch()}>
+          <HikeCard pick={previewPick} {month} open={touch() ? onSelect : undefined} close={() => onPreview(undefined)} />
+        </div>
+      {/if}
+    {/if}
+    {#if !previewPick || previews !== 'card'}<div class="north" aria-hidden="true">
       <strong>N</strong><Compass size={46} strokeWidth={1.2} />
-    </div>
+    </div>{/if}
     {#if trailsLoading && painted}<p class="map-status" role="status">Loading trails…</p>{/if}
     {#if searchable && movedByPerson && !covered}
       <button class="search-area" onclick={() => {
@@ -789,14 +985,19 @@
     </button>
   {/if}
   {#if inRelief || (!failed && !(offline && selected))}
-    <div class="map-tools">
+    <div class="map-tools" class:layered={hasLayers && !inRelief} bind:this={toolsBox}>
       <button
+        class="theme-tool"
         title={dark ? 'Day map' : 'Campfire map'}
         aria-label={dark ? 'Day map' : 'Campfire map'}
         onclick={toggle}
       >
         {#if dark}<Sun />{:else}<Moon />{/if}
       </button>
+      {#if !inRelief && hasLayers}
+        <button aria-label="Map layers" title="Map layers" aria-expanded={choosingLayers} aria-controls="map-layers"
+          onclick={() => (choosingLayers = !choosingLayers)}><Layers size={20} /></button>
+      {/if}
       {#if !inRelief}
         <div>
           <button aria-label="Zoom in" disabled={!map} onclick={() => { movedByPerson = true; map?.zoomIn({ duration: duration() }) }}>
@@ -812,10 +1013,25 @@
       {/if}
     </div>
   {/if}
+  {#if choosingLayers && hasLayers && !inRelief}
+    <fieldset id="map-layers" class="layer-menu">
+      <legend class="visually-hidden">Map layers</legend>
+      {#if picks}<label><input type="checkbox" checked={shown.animals}
+        onchange={(event) => showLayer('animals', event.currentTarget.checked)} /> Animals</label>{/if}
+      {#if topo}
+        <label><input type="checkbox" checked={shown.relief}
+          onchange={(event) => showLayer('relief', event.currentTarget.checked)} /> Relief</label>
+        <label><input type="checkbox" checked={shown.contours}
+          onchange={(event) => showLayer('contours', event.currentTarget.checked)} /> Contours</label>
+      {/if}
+      <label class="theme-choice"><input type="checkbox" checked={dark} onchange={toggle} /> Campfire map</label>
+    </fieldset>
+  {/if}
   {#if !inRelief}<div class="map-credit" style:bottom={sheet + 'px'}>
-      © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> ·
-      {#if externalContent}<a href="https://openmaptiles.org/">OpenMapTiles</a>
+      © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>
+      {#if externalContent} · <a href="https://openmaptiles.org/">OpenMapTiles</a>
       · <a href="https://openfreemap.org/">OpenFreeMap</a>{/if}
+      {#if topo} · <a href="https://www.usgs.gov/3d-elevation-program">USGS</a>{/if}
       {#if reports.length} · <a href="https://www.overturemaps.org/">Overture Maps</a>{/if}
     </div>{/if}
 </section>

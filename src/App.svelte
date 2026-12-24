@@ -30,6 +30,8 @@
   import { bootstrap, guide, loadAliases, loadGuideNearby, MissingRecord, parentTrail, reportsForSpecies, sectionReports, taxon, withAlias } from './data'
   import { defaultFilter, displayName, type Filter } from './species-list'
   import { chooseSighting } from './featured-sighting'
+  import DiscoverFilters from './DiscoverFilters.svelte'
+  import { discoveryReader, pickHikes, type AnimalGroup, type Discovery } from './discover'
   import { cancelForecasts, forecast } from './weather'
   import { clearSavedGuides, life, merge, remember, remove, saved, validate } from './storage'
   import type { Entry, Saved } from './storage'
@@ -152,6 +154,10 @@
     restoreFocus = false,
     focusKey = ''
   let journey: Journey | undefined
+  // The home map's day hikes, led by the animals each is known for.
+  let discovery: Discovery | undefined, discoverRequest = 0
+  let month = new Date().getMonth(), animalGroup: AnimalGroup = 'all'
+  let previewed: string | undefined
   $: thumbnailMode = !!meta && !meta.sample
 
   function openResult(
@@ -310,7 +316,30 @@
     return token
   }
   $: mobile = width < 768
-  $: sheet = mobile ? (snap === 0 ? 54 : snap === 1 ? Math.round(height * 0.48) : height - 87) : 0
+  $: discoverHikes = meta?.discover?.startsWith('/discover-v1/' + meta.release + '/')
+    ? discoveryReader({ release: meta.release, discover: meta.discover }) : undefined
+  $: exploring = !offline && (page === 'home' || page === 'browse' || page === 'area')
+  $: if (exploring && discoverHikes) readDiscovery(discoverHikes, view)
+  async function readDiscovery(read: ReturnType<typeof discoveryReader>, box: Box) {
+    const request = ++discoverRequest
+    // Without this data the home page keeps its featured trails and the map its pins.
+    const found = await read(box).catch(() => undefined)
+    if (request === discoverRequest && (found || !discovery)) discovery = found
+  }
+  $: picks = exploring && discovery ? pickHikes(discovery.hikes, view, month, page === 'home' ? animalGroup : 'all') : undefined
+  $: listing = page === 'home' && !!picks
+  $: if (!picks) previewed = undefined
+  /** On phones a tapped badge opens its preview in the sheet, so bring the sheet up. */
+  function previewHike(id: string | undefined) {
+    previewed = id
+    if (!id || !mobile) return
+    if (snap === 0) snap = 1
+    if (scroll) scroll.scrollTop = 0
+  }
+  // Known before the hikes load, so the first map view already leaves room for the filters.
+  $: discovering = page === 'home' && !offline && !!discoverHikes
+  $: mapInset = mobile && discovering ? 124 : 68
+  $: sheet = mobile ? (snap === 0 ? 54 : snap === 1 ? Math.round(height * (discovering ? 0.42 : 0.48)) : height - 87) : 0
   $: trail = book?.trail
   $: hike = trail?.hike
   $: hikeOption = hike?.options.find((option) => option.id === hikeOptionId)
@@ -967,7 +996,7 @@
   }}
 />
 <svelte:document on:visibilitychange={updateTime} />
-<div class="app" class:dark class:docked>
+<div class="app" class:dark class:docked class:listing>
   <a class="skip-link" href="#field-guide" inert={showWelcome || onTrail} onclick={skipToGuide}>Skip to field guide</a>
   {#if journey && !failed && !rankError}
     {#key journey}
@@ -1026,6 +1055,7 @@
       {/if}
       <span class="visually-hidden" role="status">{searchStatus}</span>
     </search>
+    {#if listing}<DiscoverFilters bind:month bind:group={animalGroup} compact={mobile} />{/if}
     <div class="sheet">
       <div
         class="handle"
@@ -1089,7 +1119,12 @@
           <HomePage {page} {meta} {offline} {recent} {hasBaseline} browse={() => push('browse')}
             sighting={offline ? undefined : chooseSighting(meta?.featuredSightings, now, startCenter)}
             openSighting={(trailId, speciesId) => openTrail(trailId, false, speciesId)}
-            openTrail={(id) => openTrail(id)} openSpecies={openSpeciesResult} />
+            openTrail={(id) => openTrail(id)} openSpecies={openSpeciesResult}
+            {picks} statewide={!!discovery?.statewide} {month} {mobile} {previewed} preview={previewHike}
+            showAll={() => {
+              animalGroup = 'all'
+              map?.fit()
+            }} />
         {:else if page === 'trail' && trail && book}
           <TrailPage {meta} {book} {hike} {hikeOption} {segmentKeys} {chooseHike} {externalContent} {offline} {now}
             {clock} {reading} {waiting} {tab} setTab={(id) => (tab = id)} {trailSightings} {pickedSpeciesId} {message}
@@ -1157,7 +1192,13 @@
         matching={page === 'species' && !trail ? rank?.matching : undefined}
         {sheet}
         onSelect={async (id) => openTrail(meta && !offline ? await parentTrail(meta, id) : id)}
-        searchable={!offline && (page === 'home' || page === 'browse' || page === 'area' || (page === 'species' && !trail))}
+        {picks}
+        {month}
+        {previewed}
+        onPreview={previewHike}
+        previews={!mobile ? 'card' : listing ? 'sheet' : 'none'}
+        inset={mapInset}
+        searchable={!offline && ((page === 'home' && !picks) || page === 'browse' || page === 'area' || (page === 'species' && !trail))}
         onSearchArea={searchArea}
         onView={(b) => {
           if (b.some((v, i) => v !== view[i])) view = b

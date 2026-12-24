@@ -148,6 +148,10 @@ export type Meta = {
   featuredSightings?: FeaturedSighting[]
   /** Buckets mapping duplicate USGS trail pieces to the same-named trail they follow. */
   trailFragments?: string
+  /** Day hikes and the animals each is known for, for the home map; see src/discover.ts. */
+  discover?: string
+  /** Statewide elevation and contour tiles for the 2D map; see src/topo.ts. */
+  topo?: string
   /** Trails to show off first, chosen at build time from Overture facilities and sightings. */
   featured?: Basic[]
   reliefBounds: Point[]

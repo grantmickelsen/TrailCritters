@@ -24,7 +24,8 @@ test('only tile archives and posting packs of a release get a ranged address', (
   expect(rangedUrl('/data/ca-2026-12-19e5eea98fe4/trails-3.pmtiles', origin))
     .toBe(origin + '/r/data/ca-2026-12-19e5eea98fe4/trails-3.pmtiles')
   expect(rangedUrl(origin + '/data/ca-1/posting-pack-17.bin', origin)).toBe(origin + '/r/data/ca-1/posting-pack-17.bin')
-  for (const url of ['/data/ca-1/meta.json', '/data/ca-1/photo-1.webp', '/whole.bin', 'https://example.com/data/ca-1/trails-0.pmtiles'])
+  expect(rangedUrl('/topo-v1/0123456789ab/dem-3.pmtiles', origin)).toBe(origin + '/r/topo-v1/0123456789ab/dem-3.pmtiles')
+  for (const url of ['/data/ca-1/meta.json', '/topo-v1/0123456789ab/topo.json', '/topo-v1/latest/dem-3.pmtiles', '/data/ca-1/photo-1.webp', '/whole.bin', 'https://example.com/data/ca-1/trails-0.pmtiles'])
     expect(rangedUrl(url, origin)).toBeUndefined()
 })
 

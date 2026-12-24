@@ -84,6 +84,34 @@ Remove-Item Env:TRAILCRITTERS_LIVE_E2E
 
 The build copies about 1.6 GB, so delete `dist-live` when you are done. The expected names come from the December release; update them when the release changes. Run `node tools/lab.mjs` against a running preview for the 20-run Chrome lab. Reload an online tab to test the latest build.
 
+## Discovery map
+
+The home page leads with day hikes, each shown by the animal it is known for. The same choices drive the map's badges, its bold trails and the list beside it.
+
+| File | What it does |
+| --- | --- |
+| `tools/discover.ts` | Runs during `npm run build`. Picks named hikes of 1 to 12 miles, keeps the animals that can lead each month, and writes `/discover-v1/<release>/<hash>/`: an index, the hikes that stand for the whole state, and one file per 1° square. |
+| `src/discover.ts` | Reads those files, ranks the hikes in view and places the badges. |
+| `DiscoverFilters.svelte`, `DiscoverList.svelte`, `HikeCard.svelte` | The month and animal filters, the list, and the preview. On phones the preview opens in the sheet. |
+| `tools/topo.py`, `src/topo.ts` | The topographic base: elevation tiles that MapLibre tints and shades on the device, and contour lines. |
+
+An animal can lead a hike when all of these hold:
+
+- At least 5 reporting visits on the hike recorded it, or 3 if nothing there reaches 5.
+- Visits to the hike record it at least 1.2 times as often as visits to other trails do. Small hikes are pulled toward the statewide rate first.
+- The month has at least a third of its peak month's reports, adjusted for effort, both in the region and statewide. Regional patterns alone can rest on a few reports.
+- It isn't one of the introduced species listed in `tools/discover.ts`.
+
+The sample release records every animal equally on every trail, so nothing stands out. It has no discovery map, and the home page keeps its featured trails. `tests/discover.spec.ts` supplies its own small one.
+
+The topographic base is optional. Without it, the map keeps the painted relief image. To build it once from the 3DEP rasters and `state.zip` in `.inputs`:
+
+```text
+python tools/topo.py --inputs .inputs --out public/topo
+```
+
+It needs `contourpy` besides `requirements.lock`, and writes about 350 MB in archives of at most 4 MiB, the size the byte-range function reads quickly. It depends on elevation only, so a new wildlife release doesn't need a new one. `public/topo` is not committed, so the scheduled workflow publishes without it. To build the site with a copy kept elsewhere, set `TRAILCRITTERS_TOPO_DIR`.
+
 ## On Trail mode
 
 **Start hike** on a trail page opens On Trail mode, a full-screen view for walking the trail. The code is in `src/on-trail/` and loads apart from the field guide. Finished hikes and downloaded trails are listed at `/hikes`.

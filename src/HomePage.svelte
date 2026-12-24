@@ -6,9 +6,13 @@
   import type { Choice } from './featured-sighting'
   import type { Meta } from './model'
   import type { Saved } from './storage'
+  import DiscoverList from './DiscoverList.svelte'
+  import HikeCard from './HikeCard.svelte'
+  import type { HikePick } from './discover'
 
   // Featured trails on the home page, or every overview trail when browsing.
-  // Offline, the saved trail guides take their place.
+  // Offline, the saved trail guides take their place. With discovery data the
+  // home page leads with the day hikes on the map instead.
   export let page: 'home' | 'browse'
   export let meta: Meta
   export let offline: boolean
@@ -19,10 +23,27 @@
   export let openSpecies: (button: HTMLElement, id: string) => void
   export let sighting: Choice | undefined = undefined
   export let openSighting: (trailId: string, speciesId: string) => void = () => {}
+  export let picks: HikePick[] | undefined = undefined
+  export let statewide = false
+  export let month = 0
+  export let mobile = false
+  export let previewed: string | undefined = undefined
+  export let preview: (id: string | undefined) => void = () => {}
+  export let showAll: () => void = () => {}
+
+  $: listing = page === 'home' && !offline ? picks : undefined
+  // In the sheet a preview opens above the list and moves it, so rows there don't preview.
+  $: rowPreview = mobile ? () => {} : preview
+  $: previewPick = mobile && previewed ? listing?.find((pick) => pick.hike.id === previewed) : undefined
 </script>
 
 {#if meta?.baseline}<div class="notice">Statewide trail preview · Wildlife pending</div>{/if}
-{#if page === 'home'}<div class="hero">
+{#if listing}
+  {#if previewPick}<div class="sheet-preview">
+      <HikeCard pick={previewPick} {month} open={openTrail} close={() => preview(undefined)} />
+    </div>{/if}
+  <DiscoverList picks={listing} {statewide} {month} active={previewed} preview={rowPreview} {openTrail} {showAll} />
+{:else if page === 'home'}<div class="hero">
     <img
       src="/art/valley.webp"
       alt=""
@@ -34,9 +55,9 @@
 {#if page === 'home' && !offline && sighting}<FeaturedSightingCard choice={sighting} open={openSighting} />{/if}
 <div class="block explore">
   <div class="heading">
-    <h1 tabindex="-1">
+    <svelte:element this={listing ? 'h2' : 'h1'} class="explore-title" tabindex="-1">
       {offline ? 'Saved trails' : page === 'browse' ? 'Explore trails' : 'Featured trails'}
-    </h1>
+    </svelte:element>
     {#if !offline && page === 'home'}<button
         class="text-action"
         onclick={browse}
