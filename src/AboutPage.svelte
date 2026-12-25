@@ -44,7 +44,7 @@
     BY-NC 4.0. <a href="https://doi.org/10.15468/aomfnb">Cornell Lab eBird</a> · CC BY 4.0.
   </p>
   {#if meta.sources['iNaturalist Taxonomy']}
-    <p>English animal names from the <a href="https://www.inaturalist.org/pages/developers#datasets">iNaturalist taxonomy archive</a> ·
+    <p>English animal and mushroom names from the <a href="https://www.inaturalist.org/pages/developers#datasets">iNaturalist taxonomy archive</a> ·
       {meta.sources['iNaturalist Taxonomy']}.</p>
   {/if}
   <h3>{secondaryLayers ? 'Map and conditions' : 'Map and terrain'}</h3>

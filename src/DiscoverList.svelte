@@ -24,7 +24,7 @@
   <span class="visually-hidden" role="status">{title}</span>
   {#if picks.length}
     <p class="discover-note">
-      Led by an animal reported here more than on most trails, for {months[month]}.{statewide ? ' Zoom in for more hikes.' : ''}
+      Led by {picks[0].lead.group === 'Mushrooms' ? 'a mushroom' : 'an animal'} reported here more than on most trails, for {months[month]}.{statewide ? ' Zoom in for more hikes.' : ''}
     </p>
     {#each picks.slice(0, limit) as { hike, lead } (hike.id)}
       <button class="row trail-row" class:on={active === hike.id} data-key={hike.id} onclick={() => openTrail(hike.id)}
@@ -44,7 +44,7 @@
       <button class="text-action" onclick={() => (limit += 20)}>Show more hikes</button>
     {/if}
   {:else}
-    <p>No day hikes with enough reports of these animals here. Move the map, or choose other animals.</p>
+    <p>No day hikes with enough reports of this group here for {months[month]}. Move the map, or choose another month or group.</p>
     <button class="primary" onclick={showAll}>Show all of California</button>
   {/if}
 </div>

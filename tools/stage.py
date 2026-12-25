@@ -140,7 +140,8 @@ def check(root,preview=None):
         for i in range(64):
             for sid,fix in json.loads((name_dir/f"{i}.json").read_bytes()).items():
                 if (search_bucket(sid) != i or sid not in manifest["species"] or not fix.get("name")
-                        or not fix.get("scientific") or not isinstance(fix.get("aliases"), list)):
+                        or not fix.get("scientific") or not isinstance(fix.get("aliases"), list)
+                        or fix.get("group", "Mushrooms") != "Mushrooms"):
                     raise ValueError("Invalid species name correction " + sid)
                 fixes[sid]=fix
         if not fixes:
@@ -180,10 +181,13 @@ def check(root,preview=None):
             or any(row[0] not in manifest["trail"] or not 0 <= row[2] < len(search["areas"]) for row in search["trails"])):
         raise ValueError("Search index trails do not match the release")
     species_names={row[0]: row[1] for row in search["species"]}
+    species_groups={row[0]: row[2] for row in search["species"]}
     if species_names.keys() != manifest["species"].keys():
         raise ValueError("Search index species do not match the release")
     if any(species_names[sid] != fix["name"] for sid,fix in fixes.items() if sid in species_names):
         raise ValueError("Search does not carry every corrected species name")
+    if any(species_groups[sid] != fix["group"] for sid,fix in fixes.items() if "group" in fix):
+        raise ValueError("Search does not list every mushroom as one")
     if pictured is not None and any(row[3] != (f"photo-{row[0]}.webp" if row[0] in pictured else "")
                                     for row in search["species"]):
         raise ValueError("Search thumbnails do not match the species photos")

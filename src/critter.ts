@@ -63,7 +63,7 @@ const orderTiles: Partial<Record<string, Kind>> = {
 
 const groupTiles: Partial<Record<string, Kind>> = {
   Mammals: 'mammal', Birds: 'bird', Insects: 'insect', Reptiles: 'reptile', Amphibians: 'amphibian',
-  Plants: 'plant', Fungi: 'fungus',
+  Plants: 'plant', Fungi: 'fungus', Mushrooms: 'fungus',
 }
 
 export function chooseCritter(species?: Taxon): Kind {

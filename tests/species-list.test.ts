@@ -11,6 +11,8 @@ const taxa = {
   lizard: species('lizard', 'western fence lizard', 'Sceloporus occidentalis', 'Reptiles'),
   chipmunk: species('chipmunk', 'Tamias merriami', 'Tamias merriami', 'Mammals'),
   moth: species('moth', 'Cinnabar moth', 'Tyria jacobaeae', 'Insects'),
+  chanterelle: species('chanterelle', 'Golden Chanterelle', 'Cantharellus californicus', 'Mushrooms'),
+  lichen: species('lichen', 'Usnea intermedia', 'Usnea intermedia', 'Fungi'),
   salamander: species('salamander', 'Ensatina', 'Ensatina eschscholtzii', 'Amphibians'),
 }
 const rows = [
@@ -40,7 +42,15 @@ test('the list ranks by reports, then by displayed name', () => {
   expect(rankReports([...rows].reverse(), reportCounts(rows))).toEqual(ranked)
 })
 
-test('animals lead; bugs, plants and fungi wait behind a filter', () => {
+test('mushrooms have their own filter, apart from lichens and other fungi', () => {
+  const shown = (filter: 'animals' | 'mushrooms' | 'plants') =>
+    Object.values(taxa).filter((s) => inFilter(filter, s.group)).map((s) => s.id)
+  expect(shown('mushrooms')).toEqual(['chanterelle'])
+  expect(shown('plants')).toEqual(['penstemon', 'lichen'])
+  expect(shown('animals')).not.toContain('chanterelle')
+})
+
+test('animals lead; bugs, mushrooms, plants and lichens wait behind a filter', () => {
   const ranked = rankReports(rows, reportCounts(rows))
   expect(ranked.filter((row) => inFilter('animals', row.s.group)).map((row) => row.species_id))
     .toEqual(['jay', 'squirrel', 'chipmunk', 'lizard', 'salamander'])
@@ -50,7 +60,7 @@ test('animals lead; bugs, plants and fungi wait behind a filter', () => {
     .toEqual(['lizard', 'salamander'])
   expect(ranked.filter((row) => inFilter('all', row.s.group))).toHaveLength(rows.length)
   expect(['Mammals', 'Birds', 'Reptiles', 'Amphibians', 'Fish'].every(leads)).toBe(true)
-  expect(['Insects', 'Plants', 'Fungi'].some(leads)).toBe(false)
+  expect(['Insects', 'Plants', 'Fungi', 'Mushrooms'].some(leads)).toBe(false)
 })
 
 test('a route keeps whole-trail counts for the species reported along it', () => {

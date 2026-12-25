@@ -86,7 +86,7 @@ export function writeSearchIndex(
         const name = fix?.name ?? item.name
         const terms = fix ? [...item.terms, ...[fix.name, fix.scientific, ...fix.aliases].map(fold)] : item.terms
         const thumbnail = reviewed ? (reviewed.photos.has(item.id) ? `photo-${item.id}.webp` : '') : item.thumbnail ?? ''
-        index.species.push([item.id, name, item.group ?? '', thumbnail, item.areas ?? [], extra(name, terms)])
+        index.species.push([item.id, name, fix?.group ?? item.group ?? '', thumbnail, item.areas ?? [], extra(name, terms)])
         continue
       }
       const id = fragments[item.id] ?? item.id

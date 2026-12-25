@@ -1,0 +1,13 @@
+{
+ "release": "sample-2026-12-18059777d8d0",
+ "species": {
+  "s-5": {
+   "name": "Fly Agaric",
+   "scientific": "Amanita muscaria",
+   "aliases": [
+    "Fly amanita"
+   ],
+   "group": "Mushrooms"
+  }
+ }
+}

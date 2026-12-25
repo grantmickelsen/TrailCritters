@@ -1,8 +1,9 @@
 import { json } from './data'
 import type { Kind } from './critter'
 import type { Meta, Box, Point } from './model'
+import { leads } from './species-list'
 
-// The home map's day hikes, each with the animals it is known for. Built by
+// The home map's day hikes, each with the animals and mushrooms it is known for. Built by
 // tools/discover.ts: one index with the species and the hikes that stand for
 // the whole state, and the full list in 1° cells read as the map reaches them.
 
@@ -41,10 +42,11 @@ export type Hike = {
 }
 
 export const animalGroups = [
-  { id: 'all', label: 'All animals', short: 'All', match: () => true },
+  { id: 'all', label: 'All animals', short: 'All', match: leads },
   { id: 'mammals', label: 'Mammals', short: 'Mammals', match: (g: string) => g === 'Mammals' },
   { id: 'birds', label: 'Birds', short: 'Birds', match: (g: string) => g === 'Birds' },
   { id: 'herps', label: 'Reptiles & amphibians', short: 'Reptiles & amphibians', match: (g: string) => g === 'Reptiles' || g === 'Amphibians' },
+  { id: 'mushrooms', label: 'Mushrooms', short: 'Mushrooms', match: (g: string) => g === 'Mushrooms' },
 ] as const
 export type AnimalGroup = (typeof animalGroups)[number]['id']
 

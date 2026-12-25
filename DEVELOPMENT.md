@@ -9,7 +9,7 @@ With Node 22.13 or later, run `npm ci`, `npm run build` and `npm run preview`. T
 - [Sample field guide](http://localhost:4173/) uses mapped California trails and simulated wildlife reports. Try **Ridge Trail**, **Callipepla**, **Bobcat** and **Golden Canyon Trail**. Choose a trail from the species results to record a sighting. Try **Life list** to remove, undo, import or export sightings.
 - [California map](http://localhost:4173/?catalog=california) uses the earlier geometry-only trail catalog. The [statewide field guide](http://127.0.0.1:4174/) runs separately after staging the December production build and uses real wildlife records. Search for **Mist Trail** in Yosemite National Park. Open **About the data** for coverage, release metadata, credits and downloadable geometry. The statewide data is generated locally and excluded from Git.
 
-The field guide opens with the animals reported on the trail, most reported first. Each row shows its number of reports, the separate visits (an observer's day or a checklist) that recorded the species. **Bugs**, **Plants & Fungi** and **All** show the rest. With a route chosen, the counts come from that route's sections. **Reported nearby** below the trail list ranks eligible off-trail observations from an area about six miles across around the trail midpoint the same way. Report counts describe reporting effort. The species page keeps the seasonal sighting badge and the scientific name. A sighting you save also appears on that trail with your date.
+The field guide opens with the animals reported on the trail, most reported first. Each row shows its number of reports, the separate visits (an observer's day or a checklist) that recorded the species. **Bugs**, **Mushrooms**, **Plants & Lichens** and **All** show the rest. With a route chosen, the counts come from that route's sections. **Reported nearby** below the trail list ranks eligible off-trail observations from an area about six miles across around the trail midpoint the same way. Report counts describe reporting effort. The species page keeps the seasonal sighting badge and the scientific name. A sighting you save also appears on that trail with your date.
 
 A release build registers the offline service worker. After opening a trail online, reload offline to see saved guides and the life list. Browser storage is specific to the origin, including port. Export the list before clearing site data.
 
@@ -90,7 +90,7 @@ The home page leads with day hikes, each shown by the animal it is known for. Th
 
 | File | What it does |
 | --- | --- |
-| `tools/discover.ts` | Runs during `npm run build`. Picks named hikes of 1 to 12 miles, keeps the animals that can lead each month, and writes `/discover-v1/<release>/<hash>/`: an index, the hikes that stand for the whole state, and one file per 1° square. |
+| `tools/discover.ts` | Runs during `npm run build`. Picks named hikes of 1 to 12 miles, keeps the animals and mushrooms that can lead each month, and writes `/discover-v1/<release>/<hash>/`: an index, the hikes that stand for the whole state, and one file per 1° square. |
 | `src/discover.ts` | Reads those files, ranks the hikes in view and places the badges. |
 | `DiscoverFilters.svelte`, `DiscoverList.svelte`, `HikeCard.svelte` | The month and animal filters, the list, and the preview. On phones the preview opens in the sheet. |
 | `tools/topo.py`, `src/topo.ts` | The topographic base: elevation tiles that MapLibre tints and shades on the device, and contour lines. |
@@ -102,6 +102,8 @@ An animal can lead a hike when all of these hold:
 - The month has at least a third of its peak month's reports, adjusted for effort, both in the region and statewide. Regional patterns alone can rest on a few reports.
 - It isn't one of the introduced species listed in `tools/discover.ts`.
 
+Mushrooms follow the same rules but show only under the **Mushrooms** filter, so they never take an animal's place. Each hike keeps its mushrooms and animals to separate report minimums. When a trail is split into pieces, one with animals shows before one known only for mushrooms.
+
 The sample release records every animal equally on every trail, so nothing stands out. It has no discovery map, and the home page keeps its featured trails. `tests/discover.spec.ts` supplies its own small one.
 
 The topographic base is optional. Without it, the map keeps the painted relief image. To build it once from the 3DEP rasters and `state.zip` in `.inputs`:
@@ -110,7 +112,7 @@ The topographic base is optional. Without it, the map keeps the painted relief i
 python tools/topo.py --inputs .inputs --out public/topo
 ```
 
-It needs `contourpy` besides `requirements.lock`, and writes about 350 MB in archives of at most 4 MiB, the size the byte-range function reads quickly. It depends on elevation only, so a new wildlife release doesn't need a new one. `public/topo` is not committed, so the scheduled workflow publishes without it. The staged deploy (`deploy/pages-*`) downloads it as `topo-<version>.tar` from the draft release named in `.github/staged-pages.json`, checks the SHA-256 recorded there, and stops if it is missing. The terrain adds 93 files and the discovery map 50, which brings the December site to 17,890 of the 18,000 that `tools/stage.py` allows. To build the site with a copy kept elsewhere, set `TRAILCRITTERS_TOPO_DIR`.
+It needs `contourpy` besides `requirements.lock`, and writes about 350 MB in archives of at most 4 MiB, the size the byte-range function reads quickly. It depends on elevation only, so a new wildlife release doesn't need a new one. `public/topo` is not committed, so the scheduled workflow publishes without it. The staged deploy (`deploy/pages-*`) downloads it as `topo-<version>.tar` from the draft release named in `.github/staged-pages.json`, checks the SHA-256 recorded there, and stops if it is missing. The terrain adds 93 files and the discovery map 50, which with the mushroom photos brings the December site to 17,946 of the 18,000 that `tools/stage.py` allows. To build the site with a copy kept elsewhere, set `TRAILCRITTERS_TOPO_DIR`.
 
 ## On Trail mode
 
@@ -205,7 +207,7 @@ On this checkout, `python -m pipeline.local --month 2026-12-01 --spatial-only` v
 
 The statewide field guide indexes scientific names, English common names and alternate names together. Place the [iNaturalist taxonomy archive](https://www.inaturalist.org/pages/developers#datasets) at `.inputs/inaturalist-taxonomy.dwca.zip` before preparing a local snapshot, or checksum-pin that filename in the monthly manifest. Common names are added to exact species matches in the same animal class. Curated display names take precedence. An animal with no matched English name is searchable by its scientific name.
 
-The statewide guide uses 192-pixel WebP thumbnails in search results, species profiles, and trail cards. They come from `photos/`, where each species has a photo that was reviewed by eye: a live, recognizable animal, not tracks, a shed skin, or a distant speck. Every photo comes from iNaturalist with a CC BY 4.0 or CC0 1.0 license, and the species profile links to its creator credit, source image, and license. A group icon covers species without a photo. The welcome screen’s strip, `src/welcome-wildlife.webp`, joins four of the CC0 photos: Bobcat, Steller’s Jay, Burrowing Owl and California Sea Lion. The home map pins show an animal regularly reported on each trail, or the paw print (`tools/pin-critters.ts`). Transitions use black-and-white tiles chosen from the species taxonomy, with a trail tile for direct trail searches.
+The statewide guide uses 192-pixel WebP thumbnails in search results, species profiles, and trail cards. They come from `photos/`, where each species has a photo that was reviewed by eye: a live, recognizable animal, not tracks, a shed skin, or a distant speck. The 100 mushroom photos were reviewed the same way. Every photo comes from iNaturalist with a CC BY 4.0 or CC0 1.0 license, and the species profile links to its creator credit, source image, and license. A group icon covers species without a photo. The welcome screen’s strip, `src/welcome-wildlife.webp`, joins four of the CC0 photos: Bobcat, Steller’s Jay, Burrowing Owl and California Sea Lion. The home map pins show an animal regularly reported on each trail, or the paw print (`tools/pin-critters.ts`). Transitions use black-and-white tiles chosen from the species taxonomy, with a trail tile for direct trail searches.
 
 To change a photo, write a picks file and run `python -m tools.species_photos picks.json`; its docstring describes the format, and a `null` pick removes a photo. The build (`tools/species-photos.ts`) checks each file against `photos/photos.json`, keeps the photos whose species ID and scientific name match the release, and writes them with their credits to `/species-photos-v1/<hash>/`. The release's own automatic thumbnails stay in the release but are left out of the site.
 
@@ -221,9 +223,15 @@ The release keys species to the GBIF backbone, and some backbone names are wrong
 python tools/species_names.py RELEASE_DIR gbif.parquet .inputs/2026-12/inaturalist-taxonomy.dwca.zip --overrides taxonomy/overrides.csv --output taxonomy/RELEASE.json
 ```
 
-A species takes the iNaturalist species when at least 90% of its identifications agree. Plants and fungi take only the scientific name, because the guide shows scientific names for them. When GBIF splits a species that iNaturalist treats as a subspecies, such as Audubon's Warbler, the species keeps its GBIF scientific name and takes the subspecies' English name. English names rank US names first, then names from published checklists, then the oldest; `pipeline/common_names.py` uses the same ranking. Old names, old scientific names and common subspecies names such as "Tule Elk" stay searchable. `taxonomy/overrides.csv` holds hand-chosen names where the automatic pick is poor, each with a reason.
+A species takes the iNaturalist species when at least 90% of its identifications agree. Plants, and fungi other than mushrooms, take only the scientific name, because the guide shows scientific names for them. When GBIF splits a species that iNaturalist treats as a subspecies, such as Audubon's Warbler, the species keeps its GBIF scientific name and takes the subspecies' English name. English names rank US names first, then names from published checklists, then the oldest; `pipeline/common_names.py` uses the same ranking. Old names, old scientific names and common subspecies names such as "Tule Elk" stay searchable. `taxonomy/overrides.csv` holds hand-chosen names where the automatic pick is poor, each with a reason.
 
 The release itself stays immutable and hash-checked. `npm run build` applies the corrections to trail guide bundles, the featured sighting card and the search index. It also writes them in 64 buckets under the `speciesNames` pointer field, which `src/data.ts` applies to species records read from the release. A release without a corrections file builds with its own names. `tools/stage.py` checks every correction against the release, search and the featured sightings. Rerun the tool for each new release.
+
+### Mushrooms
+
+The release files every fungus under Fungi, where lichens, rusts and mildews mix with mushrooms. `tools/species_names.py` marks the mushrooms with `"group": "Mushrooms"` in the corrections file, from their class, order, family or genus in the iNaturalist taxonomy, and gives them English names. "Mushroom" here means a fungus with a fruiting body a hiker would notice, so it covers boletes, polypores, puffballs, corals, jelly fungi, cups and morels. The app, search and the discovery map read the group from the corrections, and the release files don't change. In the December release 1,844 of 2,787 fungi are mushrooms, and 899 of those have an English name. The sample has a small corrections file of its own for its Fly Agaric.
+
+`photos/` covers 100 of the most reported mushrooms. The rest show the mushroom icon. Species pages for mushrooms warn against eating one based on the app. Keep that warning, and don't add edibility notes.
 
 ### Overture wildlife sections
 

@@ -9,7 +9,7 @@ const all = { '*': 'z'.repeat(12) }
 const hike = (id: string, name: string, area: string, lon: number, lat: number, meters: number, animals: number[]): HikeRow =>
   [id, name, area, lon, lat, meters, 120, 11, 'Coast', animals]
 const top = [
-  hike('t-0', 'Mist Trail', 'Yosemite National Park', -119.5498, 37.726, 4318, [0, 60, 12, 1, 30, 4]),
+  hike('t-0', 'Mist Trail', 'Yosemite National Park', -119.5498, 37.726, 4318, [0, 60, 12, 1, 30, 4, 3, 25, 9]),
   hike('t-10', 'Rubicon Trail at Emerald Bay', 'Emerald Bay State Park', -120.1064, 38.9511, 5435, [1, 50, 9]),
   hike('t-13', 'Lost Coast Trail at Punta Gorda', 'Humboldt County', -124.3421, 40.2441, 5562, [0, 40, 20]),
   hike('t-14', 'Bumpass Hell Trail', 'Lassen Volcanic National Park', -121.4943, 40.4533, 5441, [2, 20, 9]),
@@ -19,7 +19,8 @@ const top = [
 ]
 const index: DiscoverIndex = {
   species: [['s-1', 'Mule Deer', 'Mammals', 'deer', '', all], ['s-2', "Steller's Jay", 'Birds', 'jay', '', all],
-    ['s-3', 'Western Fence Lizard', 'Reptiles', 'lizard', '', all]],
+    ['s-3', 'Western Fence Lizard', 'Reptiles', 'lizard', '', all],
+    ['s-5', 'Fly Agaric', 'Mushrooms', 'fungus', '', all]],
   cells: [...new Set(top.map((row) => Math.floor(row[3]) + '_' + Math.floor(row[4])))],
   top,
 }
@@ -52,12 +53,21 @@ test('the home page lists the hikes on the map with their animals, and a row ope
 })
 
 test('animal filters change the list and the map together', async ({ page }) => {
-  const group = page.getByRole('group', { name: 'Animals', exact: true })
+  const group = page.getByRole('group', { name: 'Wildlife', exact: true })
   await group.getByRole('button', { name: 'Mammals' }).click()
   await expect(group.getByRole('button', { name: 'Mammals' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('.discover-list .critter-disc.tone-birds')).toHaveCount(0)
   await expect(page.locator('.discover-list .critter-disc.tone-mammals').first()).toBeVisible()
   await expect(page.locator('.hike-badge.tone-birds')).toHaveCount(0)
+})
+
+test('mushrooms have a filter of their own and never lead among the animals', async ({ page }) => {
+  await expect(page.locator('.discover-list .critter-disc.tone-mushrooms')).toHaveCount(0)
+  await page.getByRole('group', { name: 'Wildlife', exact: true }).getByRole('button', { name: 'Mushrooms' }).click()
+  await expect(page.locator('.discover-list .trail-row')).toHaveCount(1)
+  await expect(page.locator('.discover-list .trail-row')).toContainText('Fly Agaric')
+  await expect(page.locator('.discover-note')).toContainText('Led by a mushroom')
+  await expect(badges(page)).toHaveCount(1)
 })
 
 test('the month can be changed', async ({ page }) => {

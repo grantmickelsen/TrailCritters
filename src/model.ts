@@ -237,6 +237,7 @@ export const preferences: Record<string, string> = {
   Mammals: 'Cool, cloudy dawns and dusks.',
   Insects: 'Warm weather with light winds.',
   Fungi: 'Rain in the past week.',
+  Mushrooms: 'Rain in the past week.',
   Plants: 'No weather adjustment.',
 }
 export function weatherFactor(group: string, band: number, hour: number, w?: Reading) {
@@ -258,6 +259,7 @@ export function weatherFactor(group: string, band: number, hour: number, w?: Rea
     case 'Insects':
       return choose(T >= 18 && T <= 30 && W < 15, T < 12 || W >= 25 || rain > 0)
     case 'Fungi':
+    case 'Mushrooms':
       return choose(r168 >= 5, r168 < 1)
     default:
       return 1

@@ -41,7 +41,7 @@
       </li>
     {/each}
   </ul>
-  <small>Bars show when each animal is usually reported in this region, with {months[month]} marked.</small>
+  <small>Bars show when each is usually reported in this region, with {months[month]} marked.</small>
 </section>
 
 <style>

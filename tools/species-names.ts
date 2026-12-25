@@ -10,9 +10,9 @@ export function loadNameFixes(release: string, dir = 'taxonomy'): Map<string, Na
   const document = JSON.parse(readFileSync(path, 'utf8'))
   if (document.release !== release) throw Error('Species name corrections are for another release: ' + path)
   return new Map(Object.entries(document.species as Record<string, NameFix & Record<string, unknown>>).map(
-    ([id, { name, scientific, aliases }]) => {
-      if (!name || !scientific || !Array.isArray(aliases)) throw Error('Invalid species name correction ' + id)
-      return [id, { name, scientific, aliases }]
+    ([id, { name, scientific, aliases, group }]) => {
+      if (!name || !scientific || !Array.isArray(aliases) || (group && group !== 'Mushrooms')) throw Error('Invalid species name correction ' + id)
+      return [id, { name, scientific, aliases, ...(group && { group }) }]
     }))
 }
 

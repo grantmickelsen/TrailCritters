@@ -25,6 +25,7 @@ body {
   --birds: #236c72;
   --reptiles: #6d6a1f;
   --amphibians: #3d6b35;
+  --mushrooms: #7a4a78;
   position: fixed;
   inset: 0;
   color: var(--ink);
@@ -46,6 +47,7 @@ body {
   --birds: #8bd6d2;
   --reptiles: #d8d17c;
   --amphibians: #a8d892;
+  --mushrooms: #dcb0da;
 }
 button,
 input {
@@ -799,6 +801,13 @@ details a,
   font-weight: 900;
   margin: 16px 0 5px;
 }
+.mushroom-note {
+  margin: 14px 0;
+  padding: 10px 14px;
+  border-left: 4px solid var(--rust);
+  background: var(--soft);
+  font-weight: 700;
+}
 .prompt {
   margin: 16px 0 0;
   color: var(--muted);
@@ -929,6 +938,7 @@ svg.outline {
 .tone-birds { --tone: var(--birds); }
 .tone-reptiles { --tone: var(--reptiles); }
 .tone-amphibians { --tone: var(--amphibians); }
+.tone-mushrooms { --tone: var(--mushrooms); }
 .critter-disc,
 .hike-badge i {
   display: grid;

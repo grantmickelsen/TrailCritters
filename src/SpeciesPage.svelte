@@ -94,6 +94,9 @@
         </div>{/if}
     </div>
   </div>
+  {#if animal.group === 'Mushrooms'}<p class="mushroom-note">
+      Don’t eat a wild mushroom based on this app. Poisonous species can look like edible ones.
+    </p>{/if}
   {#if trail}
     {#if sections.length && !reportsOnMap}
       <ReportSections {trail} {animal} {sections} onMap={false} {focusedReport} {focusReport} {revealSections} />

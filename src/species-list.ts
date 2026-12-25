@@ -5,7 +5,7 @@ import { reportedOnStretches } from './report-sections'
  * Groups that sit behind a filter. Mammals, birds, reptiles, amphibians and any
  * other animal group lead the field guide by default.
  */
-export const quietGroups = new Set(['Insects', 'Plants', 'Fungi'])
+export const quietGroups = new Set(['Insects', 'Plants', 'Fungi', 'Mushrooms'])
 export const leads = (group: string) => !quietGroups.has(group)
 
 export const filters = [
@@ -14,7 +14,9 @@ export const filters = [
   { id: 'birds', label: 'Birds', match: (g: string) => g === 'Birds' },
   { id: 'herps', label: 'Reptiles & Amphibians', match: (g: string) => g === 'Reptiles' || g === 'Amphibians' },
   { id: 'bugs', label: 'Bugs', match: (g: string) => g === 'Insects' },
-  { id: 'plants', label: 'Plants & Fungi', match: (g: string) => g === 'Plants' || g === 'Fungi' },
+  { id: 'mushrooms', label: 'Mushrooms', match: (g: string) => g === 'Mushrooms' },
+  // Fungi here are what is left without the mushrooms: lichens, and the rusts and mildews on plants.
+  { id: 'plants', label: 'Plants & Lichens', match: (g: string) => g === 'Plants' || g === 'Fungi' },
   { id: 'all', label: 'All', match: () => true },
 ] as const
 export type Filter = (typeof filters)[number]['id']

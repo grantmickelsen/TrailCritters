@@ -77,7 +77,10 @@ export function discoverHikes() {
     const cells: Record<string, HikeRow[]> = {}
     const best = new Map<string, { value: number; row: HikeRow }>()
     hikes.sort((a, b) => b.count - a.count || a.id.localeCompare(b.id))
-    for (const hike of hikes) {
+    // Pieces known only for mushrooms wait at the end, so they never take a name from a piece with animals.
+    const queue = [...hikes]
+    const waited = new Set<Candidate>()
+    for (const hike of queue) {
       if (fragments[hike.id]) continue
       const area = areaName(hike.id) ?? hike.area ?? ''
       // A trail split into pieces shows once, as the piece with the most species.
@@ -85,15 +88,24 @@ export function discoverHikes() {
       if (seen.has(key)) continue
       const all = hike.rows.flatMap(({ id, k, n }) => {
         const s = taxa[id]
-        if (!s || !leads(s.group) || !commonName(s) || introduced.has(s.scientific.split(' ').slice(0, 2).join(' '))) return []
+        if (!s || !(leads(s.group) || s.group === 'Mushrooms') || !commonName(s) || introduced.has(s.scientific.split(' ').slice(0, 2).join(' '))) return []
         const typical = reports.get(id)! / visits.get(s.group)!
         const lift = (k + prior * typical) / (n + prior) / typical
         // The list says each animal is reported here more than on most trails.
         if (lift < 1.2) return []
         return [{ s, visits: k, lift, season: seasonOf(s.profiles[hike.region]?.month?.factors, s.profiles['*']?.month?.factors) }]
       })
-      const steady = all.filter((a) => a.visits >= minVisits)
-      const animals = steady.length ? steady : all
+      // Animals and mushrooms are shown apart, so neither sets the bar for the other.
+      const animals = [true, false].flatMap((animal) => {
+        const rows = all.filter((a) => leads(a.s.group) === animal)
+        const steady = rows.filter((a) => a.visits >= minVisits)
+        return steady.length ? steady : rows
+      })
+      if (!animals.some((a) => leads(a.s.group)) && !waited.has(hike)) {
+        if (animals.length) queue.push(hike)
+        waited.add(hike)
+        continue
+      }
       // Keep, for each filter, the two leading animals of every month: all a card or badge can show.
       const kept = new Set<(typeof animals)[number]>()
       const leaders: { filter: string; month: number; value: number }[] = []

@@ -29,6 +29,17 @@ test('a correction renames a species and keeps its old names searchable', () => 
   expect(withName(deer, undefined)).toBe(deer)
 })
 
+test('a mushroom is moved out of Fungi, and no other group can be set', () => {
+  const chanterelle: NameFix = { name: 'Golden Chanterelle', scientific: 'Cantharellus californicus', aliases: [], group: 'Mushrooms' }
+  const release = { id: '9', name: 'Cantharellus californicus', scientific: 'Cantharellus californicus', group: 'Fungi' }
+  expect(withName(release, chanterelle)).toMatchObject({ name: 'Golden Chanterelle', group: 'Mushrooms' })
+  const dir = scratch()
+  writeFileSync(join(dir, 'r1.json'), JSON.stringify({ release: 'r1', species: { 9: chanterelle } }))
+  expect(loadNameFixes('r1', dir).get('9')).toEqual(chanterelle)
+  writeFileSync(join(dir, 'r1.json'), JSON.stringify({ release: 'r1', species: { 9: { ...chanterelle, group: 'Birds' } } }))
+  expect(() => loadNameFixes('r1', dir)).toThrow(/Invalid species name correction/)
+})
+
 test('corrections are read only for their own release', () => {
   const dir = scratch()
   writeFileSync(join(dir, 'r1.json'), JSON.stringify({ release: 'r2', species: { 7: elk } }))

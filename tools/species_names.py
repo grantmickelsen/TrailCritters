@@ -13,6 +13,10 @@ this tool compares the two and writes an overlay of corrected names:
 The release itself is immutable and hash-verified. The build applies the
 overlay to trail guides, search and the featured sighting card, and the app
 applies it to species records it reads from the release.
+
+The release files every fungus under one group. The overlay also moves the
+mushrooms into a group of their own, apart from lichens, rusts and mildews, and
+gives them their English names.
 """
 import argparse
 import csv
@@ -30,7 +34,17 @@ from pipeline.common_names import name_key  # noqa: E402
 AGREEMENT = 0.9
 # Subspecies with at least this share lend their English names to search, such as "Tule Elk".
 ALIAS_SHARE = 0.05
-NAMELESS = {'Plants', 'Fungi'}  # The guide shows scientific names for these groups.
+NAMELESS = {'Plants', 'Fungi'}  # The guide shows scientific names for these groups, mushrooms aside.
+# Fungi whose fruiting bodies a hiker would notice: gilled mushrooms, boletes, polypores, corals, puffballs,
+# jelly fungi, cups and morels, plus the club-shaped and stromatic kinds of otherwise microscopic classes.
+MUSHROOM_CLASSES = {'Agaricomycetes', 'Dacrymycetes', 'Pezizomycetes'}
+MUSHROOM_ORDERS = {'Tremellales'}
+MUSHROOM_FAMILIES = {'Xylariaceae', 'Hypoxylaceae', 'Geoglossaceae', 'Leotiaceae', 'Cudoniaceae', 'Chlorociboriaceae',
+                     'Gelatinodiscaceae', 'Mitrulaceae', 'Ophiocordycipitaceae'}
+MUSHROOM_GENERA = {'Bulgaria', 'Hypomyces', 'Cordyceps'}
+# These live inside lichens or are lichens, though their relatives are mushrooms.
+NOT_MUSHROOMS = {'Tremella parmeliarum', 'Tremella parmohypotropi'}
+MUSHROOM_NAMES = 4  # English names kept for each mushroom: the one shown, then search aliases.
 INFRASPECIFIC = {'subspecies', 'variety', 'form', 'hybrid', 'infrahybrid'}
 
 
@@ -38,18 +52,27 @@ def fold(text):
     return ' '.join(text.casefold().split())
 
 
+def is_mushroom(row):
+    return (row['kingdom'] == 'Fungi' and row['scientificName'] not in NOT_MUSHROOMS
+            and (row['class'] in MUSHROOM_CLASSES or row['order'] in MUSHROOM_ORDERS
+                 or row['family'] in MUSHROOM_FAMILIES or row['genus'] in MUSHROOM_GENERA))
+
+
 def load_taxonomy(archive):
-    taxa, names = {}, defaultdict(list)
+    """Taxa by id, their English names in order, and the mushroom species' ids by folded scientific name."""
+    taxa, names, mushrooms = {}, defaultdict(list), {}
     with ZipFile(archive) as snapshot:
         with snapshot.open('taxa.csv') as entry:
             for row in csv.DictReader(io.TextIOWrapper(entry, encoding='utf-8-sig', newline='')):
                 taxa[row['id']] = (row['scientificName'], row['taxonRank'], row['parentNameUsageID'].rsplit('/', 1)[-1])
+                if row['taxonRank'] == 'species' and is_mushroom(row):
+                    mushrooms[fold(row['scientificName'])] = row['id']
         with snapshot.open('VernacularNames-english.csv') as entry:
             for order, row in enumerate(csv.DictReader(io.TextIOWrapper(entry, encoding='utf-8-sig', newline=''))):
                 key = name_key(row, order)
                 if key:
                     names[row['id']].append(key)
-    return taxa, {taxon: [key[-1] for key in sorted(keys)] for taxon, keys in names.items()}
+    return taxa, {taxon: [key[-1] for key in sorted(keys)] for taxon, keys in names.items()}, mushrooms
 
 
 def species_level(taxa, taxon):
@@ -65,7 +88,7 @@ def species_level(taxa, taxon):
     return None
 
 
-def corrections(release, identifications, taxa, names, overrides=()):
+def corrections(release, identifications, taxa, names, overrides=(), mushrooms=None):
     """Overlay entries for species whose name or scientific name should change.
 
     release: {id: {name, scientific, group}}; identifications: {id: Counter of iNaturalist taxon ids}.
@@ -113,15 +136,25 @@ def corrections(release, identifications, taxa, names, overrides=()):
         for taxon, n in plan['counts'].most_common():
             if n / plan['total'] >= ALIAS_SHARE and taxa.get(taxon, ('', ''))[1] in INFRASPECIFIC and names.get(taxon):
                 aliases.append(names[taxon][0])
-        if name != old_name or scientific != old_scientific:
+        mushroom = (mushrooms or {}).get(fold(scientific)) if species['group'] == 'Fungi' else None
+        if mushroom:
+            listed = names.get(mushroom, [])[:MUSHROOM_NAMES]
+            name = listed[0] if listed else name
+            aliases = listed[1:] + aliases
+        if name != old_name or scientific != old_scientific or mushroom:
             out[sid] = dict(name=name, scientific=scientific, was=old_name, wasScientific=old_scientific,
                             aliases=aliases, share=round(plan['share'], 3), observations=plan['total'])
+            if mushroom:
+                out[sid]['group'] = 'Mushrooms'
     for row in overrides:
         sid = row['id']
         species = release[sid]
         entry = out.setdefault(sid, dict(name=species['name'], scientific=species['scientific'], was=species['name'],
                                          wasScientific=species['scientific'], aliases=[], share=None,
                                          observations=plans.get(sid, {}).get('total')))
+        if row['name'] and entry.get('group'):
+            # A mushroom's other English names stay searchable.
+            entry['aliases'] = [entry['name'], *entry['aliases']]
         entry['name'] = row['name'] or entry['name']
         entry['scientific'] = row['scientific'] or entry['scientific']
         entry['note'] = row['note']
@@ -156,17 +189,18 @@ def main():
         WHERE inat_taxon IS NOT NULL AND species IS NOT NULL GROUP BY 1, 2""").fetchall():
         if str(sid) in release:
             identifications[str(sid)][str(taxon)] += n
-    taxa, names = load_taxonomy(args.taxonomy)
+    taxa, names, mushrooms = load_taxonomy(args.taxonomy)
     overrides = []
     if args.overrides:
         with args.overrides.open(encoding='utf8', newline='') as stream:
             overrides = [row for row in csv.DictReader(stream) if row['id'].strip()]
-    fixes = corrections(release, identifications, taxa, names, overrides)
+    fixes = corrections(release, identifications, taxa, names, overrides, mushrooms)
     document = dict(release=meta['release'], taxonomy=args.taxonomy.name, agreement=AGREEMENT, species=fixes)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(document, ensure_ascii=False, indent=1) + '\n', encoding='utf8', newline='\n')
     groups = Counter(release[sid]['group'] for sid in fixes)
-    print(f'{len(fixes)} species renamed of {len(release)}:', dict(groups))
+    groups['Mushrooms'] = sum(fix.get('group') == 'Mushrooms' for fix in fixes.values())
+    print(f'{len(fixes)} species corrected of {len(release)}:', dict(groups))
 
 
 if __name__ == '__main__':

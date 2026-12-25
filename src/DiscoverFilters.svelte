@@ -27,7 +27,7 @@
       {/each}
     </div>
   {/if}
-  <div class="groups" role="group" aria-label="Animals">
+  <div class="groups" role="group" aria-label="Wildlife">
     {#each animalGroups as { id, label, short }}
       <button class="chip" aria-pressed={group === id} aria-label={label} onclick={() => (group = id)}>{compact ? short : label}</button>
     {/each}

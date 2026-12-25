@@ -2,7 +2,7 @@ from collections import Counter
 import unittest
 
 from pipeline.common_names import name_key
-from tools.species_names import corrections
+from tools.species_names import corrections, is_mushroom
 
 TAXA = {
     '1': ('Cervus canadensis', 'species', '9'),
@@ -13,9 +13,12 @@ TAXA = {
     '20': ('Mutarda nigra', 'species', '9'),
     '30': ('Canis familiaris', 'species', '9'),
     '31': ('Canis lupus', 'species', '9'),
+    '40': ('Trametes versicolor', 'species', '9'),
+    '41': ('Usnea intermedia', 'species', '9'),
+    '42': ('Gliophorus minutulus', 'species', '9'),
 }
 NAMES = {'1': ['Elk'], '2': ['Tule Elk'], '11': ["Yellow-rumped Warbler (Audubon's)"], '20': ['Black Mustard'],
-         '30': ['Domestic Dog'], '31': ['Gray Wolf']}
+         '30': ['Domestic Dog'], '31': ['Gray Wolf'], '40': ['Turkeytail', 'Many-zoned Polypore'], '41': ['Western Bushy Beard']}
 
 
 def row(name, country='', source='', created='2020-01-01', language='en'):
@@ -53,6 +56,30 @@ class SpeciesNamesTest(unittest.TestCase):
         release = {'300': dict(name='Brassica nigra', scientific='Brassica nigra', group='Plants')}
         out = corrections(release, {'300': Counter({'20': 3})}, TAXA, NAMES)
         self.assertEqual((out['300']['name'], out['300']['scientific']), ('Mutarda nigra', 'Mutarda nigra'))
+
+    def test_mushrooms_get_a_group_and_english_names(self):
+        release = {sid: dict(name=name, scientific=name, group='Fungi') for sid, name in
+                   [('400', 'Trametes versicolor'), ('401', 'Usnea intermedia'), ('402', 'Gliophorus minutulus')]}
+        seen = {'400': Counter({'40': 5}), '401': Counter({'41': 5}), '402': Counter({'42': 5})}
+        mushrooms = {'trametes versicolor': '40', 'gliophorus minutulus': '42'}
+        override = dict(id='400', name='Turkey Tail', scientific='', note='Usual spelling.')
+        out = corrections(release, seen, TAXA, NAMES, [override], mushrooms)
+        self.assertEqual(list(out), ['400', '402'])
+        self.assertEqual((out['400']['name'], out['400']['group']), ('Turkey Tail', 'Mushrooms'))
+        self.assertEqual(out['400']['aliases'], ['Trametes versicolor', 'Turkeytail', 'Many-zoned Polypore'][1:])
+        self.assertEqual((out['402']['name'], out['402']['group']), ('Gliophorus minutulus', 'Mushrooms'))
+
+    def test_lichens_rusts_and_mildews_are_not_mushrooms(self):
+        def taxon(name, class_, order='', family='', genus='', kingdom='Fungi'):
+            return {'kingdom': kingdom, 'class': class_, 'order': order, 'family': family, 'genus': genus,
+                    'scientificName': name}
+        self.assertTrue(is_mushroom(taxon('Boletus edulis', 'Agaricomycetes')))
+        self.assertTrue(is_mushroom(taxon('Morchella snyderi', 'Pezizomycetes')))
+        self.assertTrue(is_mushroom(taxon('Xylaria hypoxylon', 'Sordariomycetes', family='Xylariaceae')))
+        self.assertFalse(is_mushroom(taxon('Usnea intermedia', 'Lecanoromycetes')))
+        self.assertFalse(is_mushroom(taxon('Puccinia evadens', 'Pucciniomycetes')))
+        self.assertFalse(is_mushroom(taxon('Erysiphe platani', 'Leotiomycetes', family='Erysiphaceae')))
+        self.assertFalse(is_mushroom(taxon('Tremella parmeliarum', 'Tremellomycetes', 'Tremellales')))
 
     def test_overrides_win(self):
         release = {'100': dict(name='Gray Wolf', scientific='Canis lupus', group='Mammals')}

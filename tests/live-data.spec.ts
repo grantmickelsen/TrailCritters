@@ -102,6 +102,17 @@ test('tule elk are named Elk, and the old GBIF name still finds them', async ({ 
   await expect(page.locator('.scientific')).toHaveText('Cervus canadensis')
 })
 
+test('mushrooms have a home filter, English names, a photo and a warning', async ({ page }) => {
+  await page.getByRole('group', { name: 'Wildlife', exact: true }).getByRole('button', { name: 'Mushrooms', exact: true }).click()
+  await expect(page.locator('.discover-list')).toContainText('Led by a mushroom')
+  await page.getByRole('textbox', { name: 'Search trails, species, cities or ZIPs' }).fill('turkey tail')
+  await page.getByRole('group', { name: 'Species', exact: true }).getByRole('button')
+    .filter({ has: page.locator('strong', { hasText: /^Turkey Tail$/ }) }).click()
+  await expect(page.locator('.scientific')).toHaveText('Trametes versicolor')
+  await expect(page.locator('img[src*="photo-2548311"]').first()).toBeVisible()
+  await expect(page.getByText('Don’t eat a wild mushroom based on this app.')).toBeVisible()
+})
+
 test('Edgewood Trail names its preserve and the facilities at its trailhead', async ({ page }) => {
   const guideDownload = page.waitForResponse(response => /\/trail-guides-v2\/.*\/guides-\d+\.bin$/.test(response.url()))
   await page.locator('.trail-row').filter({ hasText: 'Edgewood Trail' }).click()
@@ -130,7 +141,7 @@ for (const name of ['Edgewood Trail', 'Mist Trail'])
     const animals = (await counts(list)).map(([, count]) => count)
     expect(animals.length).toBeGreaterThan(5)
     expect(animals).toEqual([...animals].sort((a, b) => b - a))
-    const more = list.getByRole('button', { name: /^Show \d+ more: bugs, plants & fungi/ })
+    const more = list.getByRole('button', { name: /^Show \d+ more: bugs, mushrooms, plants & lichens/ })
     const quiet = Number((await more.textContent())!.match(/\d+/)![0])
     await more.click()
     await expect(page.locator('.tabs .active')).toHaveText('All')

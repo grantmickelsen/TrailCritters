@@ -67,7 +67,8 @@ export function writeTrailGuides(
   let installed = false
   function addProfiles(cards: Record<string, Species>, speciesId: string, regions: Iterable<string>) {
     const species = taxa[speciesId]
-    const card = cards[speciesId] ??= { ...species, profiles: {} }
+    // Search has its own index of other names, so guides don't carry them.
+    const card = cards[speciesId] ??= { ...species, aliases: undefined, profiles: {} } as Species
     for (const region of regions) {
       if (species.profiles[region]) card.profiles[region] = species.profiles[region]
     }
