@@ -132,6 +132,7 @@ Know these limits before changing it:
 
 - Browsers stop sending positions while the phone is locked, so there are no alerts then. Pocket mode keeps the page running behind a dark screen. After a locked stretch, the gap is filled in along the trail and marked on the hike.
 - Geolocation needs HTTPS or localhost, and `public/_headers` must allow it with `geolocation=(self)`.
+- The app asks for the most precise position, but the device decides. With precise location off, or on a computer, it can be a mile or more out. Past 200 m (`roughAccuracy` in `tracker.ts`) the map shows a circle instead of a dot, the start screen says how rough the position is and how to fix it, and the position doesn't choose where the walk begins or where a mark goes.
 - A website can't notice arrival while it is closed. The next-hike bar checks when the page is open and location is already allowed, and never asks for permission itself. A planned drive is forgotten after three days and a parking spot after two weeks.
 - **Drive there** goes to the mapped lot within 800 m of the walk's start, or else of the trail. In the December release 9,277 of 21,540 trails have one. For the rest it goes to the start of the walk and says that no parking is mapped.
 - Opening a maps app can suspend the page and cut a download short. `OnTrailMode.svelte` finishes it the next time the page is open with a connection, unless the hiker cancelled it.

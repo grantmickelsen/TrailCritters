@@ -4,7 +4,7 @@ import type { Grid } from '../terrain-data'
 import { findForks, makeCues, type Cue } from './cues'
 import { deleteHike, saveHike, savePhoto, unfinishedHike, type Pack } from './hike-store'
 import { makeProfile, makeRoute, matchRoute, type HikePath, type Profile, type Route, type Trip } from './route'
-import { addFix, finish, freshLive, pause, resume, type Fix, type Hike, type Live, type Waypoint } from './tracker'
+import { addFix, finish, freshLive, isRough, pause, resume, type Fix, type Hike, type Live, type Waypoint } from './tracker'
 
 // The hike in progress. It lives outside the screens, so recording goes on
 // while the hiker looks at the field guide, and it is saved as it goes, so a
@@ -256,14 +256,14 @@ export const reverseHike = () => update((current) => {
 }, true)
 
 export function mark(kind: Waypoint['kind'], label: string, id: string = crypto.randomUUID()) {
-  const point = get(session)?.live.fix?.point
+  const fix = get(session)?.live.fix, point = isRough(fix) ? undefined : fix?.point
   if (!point) return false
   update(({ hike }) => { hike.waypoints = [...hike.waypoints, { id, kind, label, point, time: Date.now() }] }, true)
   return true
 }
 export async function addPhoto(file: Blob) {
   const current = get(session)
-  if (!current?.live.fix) return false
+  if (!current?.live.fix || isRough(current.live.fix)) return false
   const id = crypto.randomUUID()
   await savePhoto({ id, hikeId: current.hike.id, type: file.type, image: await file.arrayBuffer() })
   return mark('photo', 'Photo', id)

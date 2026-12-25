@@ -16,7 +16,7 @@
   import type { Grid } from '../terrain-data'
   import { mapProtocol, mapScheme } from './offline-map'
   import { contours, metersPerDegree, stretch, type Route } from './route'
-  import type { Fix, TrackPoint, Waypoint } from './tracker'
+  import { isRough, type Fix, type TrackPoint, type Waypoint } from './tracker'
 
   // The walking map: the trail and what's left of it, the recorded track, and
   // the hiker. It draws the trail and contours with no basemap at all.
@@ -162,10 +162,15 @@
   }
   // Before a hike the whole trail stays in view as the panel over it settles.
   $: if (ready && !following && !leftFollow && mode === 'free' && covered >= 0) fitTrail(true)
+  /** The zoom that shows all of the area a rough position could be in. */
+  function wholeCircle(at: Fix) {
+    const room = Math.min(container.clientWidth, container.clientHeight - covered - 90) / 2 - 20
+    return Math.min(15, map!.getZoom() + Math.log2(Math.max(60, room) / accuracyPixels(at, frame)))
+  }
   function follow() {
     if (!map || !fix || mode === 'free') return
     map.easeTo({
-      center: fix.point, zoom: Math.max(15, map.getZoom()),
+      center: fix.point, zoom: isRough(fix) ? wholeCircle(fix) : Math.max(15, map.getZoom()),
       bearing: mode === 'heading' && heading !== undefined ? heading : 0,
       offset: [0, -covered / 2 + 30], duration: still() ? 0 : 500,
     })
@@ -182,9 +187,9 @@
   }
 
   type Spot = { x: number; y: number }
-  function place(point: Point, _frame: number): Spot | undefined {
+  function place(point: Point, _frame: number, reach = 30): Spot | undefined {
     const at = map?.project(point)
-    return at && at.x > -30 && at.y > -30 && at.x < container.clientWidth + 30 && at.y < container.clientHeight + 30
+    return at && at.x > -reach && at.y > -reach && at.x < container.clientWidth + reach && at.y < container.clientHeight + reach
       ? { x: at.x, y: at.y } : undefined
   }
   function accuracyPixels(at: Fix, _frame: number) {
@@ -248,13 +253,14 @@
           style:left={at.x + 'px'} style:top={at.y + 'px'}><CarIcon size={15} /></span>{/if}
     {/if}
     {#if fix}
-      {@const at = place(fix.point, frame)}
+      {@const radius = accuracyPixels(fix, frame)}
+      {@const rough = isRough(fix)}
+      {@const at = place(fix.point, frame, Math.max(30, radius))}
       {#if at}
-        {@const radius = accuracyPixels(fix, frame)}
-        <span class="hiker" role="img" aria-label="You are here" style:left={at.x + 'px'} style:top={at.y + 'px'}>
-          {#if radius > 14}<i class="reach" style:width={radius * 2 + 'px'} style:height={radius * 2 + 'px'}></i>{/if}
-          {#if heading !== undefined}<i class="cone" style:rotate={heading - (map?.getBearing() ?? 0) + 'deg'}></i>{/if}
-          <i class="dot"></i>
+        <span class="hiker" class:rough role="img" aria-label={rough ? 'You are somewhere in this circle' : 'You are here'} style:left={at.x + 'px'} style:top={at.y + 'px'}>
+          {#if rough || radius > 14}<i class="reach" style:width={radius * 2 + 'px'} style:height={radius * 2 + 'px'}></i>{/if}
+          {#if heading !== undefined && !rough}<i class="cone" style:rotate={heading - (map?.getBearing() ?? 0) + 'deg'}></i>{/if}
+          {#if !rough}<i class="dot"></i>{/if}
         </span>
       {/if}
     {/if}
@@ -292,6 +298,7 @@
   .hiker i { position: absolute; translate: -50% -50%; }
   .dot { width: 20px; height: 20px; border: 3.5px solid #fff; border-radius: 50%; background: #1f6fd1; box-shadow: 0 1px 5px #0007; }
   .reach { border-radius: 50%; background: #1f6fd12b; border: 1px solid #1f6fd166; }
+  .rough .reach { border: 2px dashed #1f6fd1; }
   .cone {
     width: 64px;
     height: 64px;

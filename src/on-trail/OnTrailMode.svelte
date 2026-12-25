@@ -104,7 +104,7 @@
     }
   }
   function placeLabel(trip: Drive, at: typeof where, saving: number | undefined) {
-    const place = at?.here ? 'You’re here' : at ? nearLabel(at.away) + ' away' : 'Ready to start'
+    const place = at?.here ? 'You’re here' : at ? (at.rough ? 'About ' : '') + nearLabel(at.away) + ' away' : 'Ready to start'
     return saving !== undefined ? `${place} · Saving ${Math.round(saving * 100)}%`
       : trip.saved === 'all' ? place + ' · Saved offline' : place
   }

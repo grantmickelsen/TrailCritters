@@ -47,7 +47,7 @@
   } from './route'
   import { startsAtFarEnd, type Plan } from './plan'
   import TrailMap from './TrailMap.svelte'
-  import { elapsedMs, movingMs, remaining, turnaroundBy, usableAccuracy, type Fix, type Hike } from './tracker'
+  import { elapsedMs, isRough, movingMs, remaining, turnaroundBy, usableAccuracy, type Fix, type Hike } from './tracker'
 
   // On Trail mode: check the plan, walk it with directions and stats, and keep
   // the result. Recording itself lives in recorder.ts and outlasts this screen.
@@ -73,8 +73,12 @@
   let pack: Pack | undefined, packError = ''
   $: job = plan && $saving[plan.guide.trail.id]
   let starting = false, chosenEnd = false
+  // A rough position is shown as an area, and never decides where a walk begins.
+  $: rough = isRough(here)
+  $: exact = rough ? undefined : here
+  const opened = Date.now()
   // Begin at the hiker's end of the trail until they say otherwise.
-  $: if (plan && !chosenEnd) reverse = startsAtFarEnd(plan.path, plan.guide.facilities, here?.point)
+  $: if (plan && !chosenEnd) reverse = startsAtFarEnd(plan.path, plan.guide.facilities, exact?.point)
   $: planned = plan && makeRoute(plan.path, trip, reverse)
   $: plannedProfile = planned && makeProfile(planned, grid)
   $: away = here && plan ? nearestOnLines(here.point, plan.lines) : undefined
@@ -119,8 +123,8 @@
     void startCompass()
     const { guide, name, lines, terrainId } = plan
     // A loop has no fixed start, so it begins where the hiker stands.
-    const path = plan.path.kind === 'loop' && here
-      ? { ...plan.path, points: rotateLoop(plan.path.points, here.point) } : plan.path
+    const path = plan.path.kind === 'loop' && exact
+      ? { ...plan.path, points: rotateLoop(plan.path.points, exact.point) } : plan.path
     const areas = pack?.areas ?? (meta ? await sectionAreas(meta, guide).catch(() => []) : [])
     const ok = await record(newHike({ trail: guide.trail, name, lines, path, terrainId, trip, reverse, autoPause }),
       { guide, grid: grid ?? pack?.terrain[terrainId], areas, network: pack?.network, here }, sound)
@@ -141,14 +145,15 @@
   }
 
   // --- Getting there and back to the car ---
-  $: far = away && away.offset > 800 ? away.offset : undefined
+  $: far = here && away && away.offset - (rough ? here.accuracy : 0) > 800 ? away.offset : undefined
   $: driveTo = far && plan ? destination(plan, plan.guide.facilities).point : undefined
   function headThere() {
     // The trip bar then waits for them, as it does after Drive there.
     if (plan && driveTo) drive.set(makeDrive(plan, driveTo, mapsApps()[0], plan.optionId))
   }
   $: parked = $session ? carFor($car, $session.hike.lines, now, 14 * 24) : plan ? carFor($car, plan.lines, now, 12) : undefined
-  $: toCar = parked && fix ? meters(fix.point, parked.point) : undefined
+  $: place = isRough(fix) ? undefined : fix
+  $: toCar = parked && place ? meters(place.point, parked.point) : undefined
   const wayTo = (from: Point, to: Point) => nearLabel(meters(from, to)) + ' ' + compassPoint(bearing(from, to))
   function parkHere() {
     if (!fix || fix.accuracy > usableAccuracy) {
@@ -172,7 +177,7 @@
   $: weak = !!live?.fix && live.fix.accuracy > usableAccuracy
   $: stale = !!live?.fix && now - live.fix.time > 60_000
   $: facingNow = $facing ?? live?.heading
-  $: height = $session && fix
+  $: height = $session && fix && !isRough(fix)
     ? (hike?.elevationSource === 'gps' ? fix.altitude : gridElevation($session.grid, fix.point) ?? fix.altitude)
     : undefined
   $: warning = !!live?.offRoute && !live.muted
@@ -190,7 +195,7 @@
 
   async function finishNow() {
     asking = undefined
-    carAfter = parked && fix && toCar! > 30 ? { point: parked.point, way: wayTo(fix.point, parked.point) } : undefined
+    carAfter = parked && place && toCar! > 30 ? { point: parked.point, way: wayTo(place.point, parked.point) } : undefined
     finished = await finishHike()
     if (!finished) message = 'Couldn’t save this hike. Free up some storage and try again; recording continues.'
     else {
@@ -229,7 +234,7 @@
   async function sharePosition() {
     if (!fix || !hike) return
     const [lng, lat] = fix.point
-    const text = `I’m hiking ${hike.trailName}. At ${timeLabel(fix.time)} I was here: ` +
+    const text = `I’m hiking ${hike.trailName}. At ${timeLabel(fix.time)} I was ${isRough(fix) ? 'within ' + nearLabel(fix.accuracy) + ' of ' : ''}here: ` +
       `https://maps.google.com/?q=${lat.toFixed(5)},${lng.toFixed(5)}` +
       (hike.joined ? ` I expect to finish around ${timeLabel(finishAt)}.` : '')
     try {
@@ -288,6 +293,14 @@
     unavailable: 'This device can’t find its position.',
     waiting: 'Looking for GPS. Open sky helps.',
   }
+  /** Only the hiker can turn precise location on, and each kind of device hides it somewhere else. */
+  function preciseHelp(agent = navigator.userAgent) {
+    if (/iPhone|iPad/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1)) {
+      return 'In Settings, open Privacy & Security, then Location Services, then your browser, and turn on Precise Location.'
+    }
+    if (/Android/.test(agent)) return 'In Settings, open Location, then App permissions, then your browser, and turn on Use precise location.'
+    return 'Most computers have no GPS and guess from Wi-Fi or your internet connection. Open this trail on your phone to hike it.'
+  }
   function key(event: KeyboardEvent) {
     if (event.key !== 'Escape' || pocket) return
     event.preventDefault()
@@ -333,7 +346,7 @@
           {:else if cue.kind === 'place'}<MapPin size={24} />{:else}<ArrowUp size={26} />{/if}
           <span><strong>{cue.text}</strong><small>{cueAway < 15 ? 'Now' : 'In ' + nearLabel(cueAway)}</small></span>
         {:else if hike.joined}
-          <Flag size={24} /><span><strong>You’ve reached the end</strong><small>{parked && fix && toCar! > 30 ? 'Your car is ' + wayTo(fix.point, parked.point) + '. ' : ''}Finish to save your hike.</small></span>
+          <Flag size={24} /><span><strong>You’ve reached the end</strong><small>{parked && place && toCar! > 30 ? 'Your car is ' + wayTo(place.point, parked.point) + '. ' : ''}Finish to save your hike.</small></span>
         {:else}<TriangleAlert size={24} /><span><strong>Weak GPS</strong><small>Waiting for a better position.</small></span>{/if}
       </div>
     </div>
@@ -396,7 +409,7 @@
       <p class="message" role="status">{message}</p>
       <div id="hike-details" hidden={!open && !wide}>
         {#if parked}
-          <p class="car"><CarIcon size={18} /><span>{fix ? 'Your car is ' + wayTo(fix.point, parked.point) : 'Parking spot saved'}</span></p>
+          <p class="car"><CarIcon size={18} /><span>{place ? 'Your car is ' + wayTo(place.point, parked.point) : 'Parking spot saved'}</span></p>
         {/if}
         <ElevationProfile profile={$session.profile} s={hike.s} />
         {#if !hike.path.whole}
@@ -520,14 +533,20 @@
         {/if}
       </div>
       {#if packError}<p class="late" role="alert">{packError}</p>{/if}
+      {#if !problem && here && rough}
+        <p class="note rough" role="status">
+          <strong>Your device gave only a rough location, good to about {nearLabel(here.accuracy)}.</strong>
+          {now - opened < 10_000 ? 'Looking for a better one…' : preciseHelp()}
+        </p>
+      {/if}
       {#if problem}<p class="late" role="status">{problems[problem]}</p>
       {:else if far && driveTo}
-        <p class="note away" role="status"><span>You’re {nearLabel(far)} from this trail.</span>
+        <p class="note away" role="status"><span>You’re {rough ? 'about ' : ''}{nearLabel(far)} from this trail.</span>
           <a href={directionsUrl(mapsApps()[0], driveTo)} target="_blank" rel="noreferrer" onclick={headThere}>Directions</a></p>
       {:else if parked}
         <p class="car"><CarIcon size={18} /><span>Parking spot saved at {timeLabel(parked.time)}</span>
           <button class="text-action" onclick={() => { car.set(undefined); message = '' }}>Remove</button></p>
-      {:else if here}
+      {:else if exact}
         <p class="car"><CarIcon size={18} /><span>At your car now?</span>
           <button class="text-action" onclick={parkHere}>Save parking spot</button></p>
       {/if}
@@ -630,6 +649,7 @@
   .ask { margin-top: 10px; }
   .message { min-height: 20px; margin: 4px 0 0; font-size: 13px; text-align: center; }
   .note { margin: 4px 0 8px; color: var(--muted); font-size: 13px; }
+  .rough strong { color: var(--rust); }
   .car, .away { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0; font-size: 14px; }
   .car span, .away span { flex: 1; }
   .car a, .away a { padding: 11px 0; color: var(--forest); font-weight: 800; }

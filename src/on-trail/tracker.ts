@@ -85,6 +85,12 @@ export type Live = {
 export const freshLive = (): Live => ({ offRoute: false, muted: false, jumps: 0 })
 
 export const usableAccuracy = 50
+/**
+ * Past this, a position is an area and not a place. Phones report it when precise location is off
+ * or GPS hasn't started, and computers when they guess from Wi-Fi or the internet connection.
+ */
+export const roughAccuracy = 200
+export const isRough = (fix: Pick<Fix, 'accuracy'> | undefined) => !!fix && fix.accuracy > roughAccuracy
 const nearTrail = 30
 const farFromTrail = 50
 const maxSpeed = 12

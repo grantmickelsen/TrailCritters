@@ -30,8 +30,9 @@ test.beforeEach(async ({ page }) => {
   })
 })
 
-const moveTo = (page: Page, point: Point) =>
-  page.evaluate((to) => (window as unknown as { moveTo: (point: Point) => void }).moveTo(to), point)
+const moveTo = (page: Page, point: Point, accuracy = 6) =>
+  page.evaluate(([to, within]) => (window as unknown as { moveTo: (point: Point, accuracy: number) => void }).moveTo(to, within),
+    [point, accuracy] as const)
 /** Walks between two distances along the route, in 14 m steps ten seconds apart. */
 async function walk(page: Page, from: number, to: number) {
   for (let s = from; s <= to; s += 14) {
@@ -61,6 +62,50 @@ async function startHike(page: Page) {
 test('a hike starts from the position the plan already has', async ({ page }) => {
   await startHike(page)
   await expect(banner(page)).not.toContainText('Looking for GPS')
+})
+
+test('a rough location is shown as an area, not a place', async ({ page }) => {
+  await openPlan(page)
+  const [lng, lat] = pointAt(route, route.length / 2), [mx] = metersPerDegree(lat)
+  // A mile and a half away, and good to two: the hiker could be at either end or on the trail.
+  await moveTo(page, [lng + 2400 / mx, lat], 3200)
+  await expect(dialog(page).getByText('Your device gave only a rough location, good to about 2.0 mi.')).toBeVisible()
+  await expect(dialog(page).getByRole('img', { name: 'You are somewhere in this circle' })).toBeAttached()
+  await expect(dialog(page).getByRole('img', { name: 'You are here' })).toHaveCount(0)
+  await expect(dialog(page).getByText(/from this trail/)).toHaveCount(0)
+  await expect(dialog(page).getByRole('button', { name: 'Save parking spot' })).toHaveCount(0)
+  await page.clock.fastForward(11_000)
+  await expect(dialog(page).getByText(/Precise Location|Use precise location|on your phone/)).toBeVisible()
+  // Far enough away that even a rough position settles it.
+  await moveTo(page, [lng + 16_000 / mx, lat], 3200)
+  await expect(dialog(page).getByText(/You’re about \d+\.\d mi from this trail/)).toBeVisible()
+
+  await moveTo(page, pointAt(route, 0))
+  await expect(dialog(page).getByText(/rough location/)).toHaveCount(0)
+  const dot = dialog(page).getByRole('img', { name: 'You are here' })
+  await expect(dot).toBeAttached()
+  await expect(dialog(page).getByRole('button', { name: 'Save parking spot' })).toBeVisible()
+})
+
+test('only a good position chooses which end the walk begins at', async ({ page }) => {
+  await openPlan(page)
+  await page.getByRole('button', { name: 'One way' }).click()
+  // One way, the climb tells the two directions apart.
+  const climb = stat(page, 'Climb')
+  await expect(climb).toHaveText(/\d/)
+  const planned = await climb.innerText(), ends = [pointAt(route, 0), pointAt(route, route.length / 2)]
+  for (const end of ends) {
+    await moveTo(page, end, 1600)
+    await expect(dialog(page).getByText(/rough location/)).toBeVisible()
+    await expect(climb).toHaveText(planned)
+  }
+  const chosen = new Set<string>()
+  for (const end of ends) {
+    await moveTo(page, end)
+    await expect(dialog(page).getByText(/rough location/)).toHaveCount(0)
+    chosen.add(await climb.innerText())
+  }
+  expect(chosen.size).toBe(2)
 })
 
 test('a hike is planned, recorded, paused, finished and kept', async ({ page }) => {

@@ -3,7 +3,7 @@ import type { Facility } from '../context'
 import type { Point } from '../model'
 import { startsAtFarEnd, type Plan } from './plan'
 import { makeRoute, meters, nearestOnLines, pointAt } from './route'
-import type { Fix } from './tracker'
+import { isRough, type Fix } from './tracker'
 
 // The time between choosing a trail and walking it: where to drive, the hike
 // waiting when the hiker comes back from their maps app, and where they parked.
@@ -75,7 +75,7 @@ export function arrival({ to, spots }: Pick<Drive, 'to' | 'spots'>, { point, acc
   const away = meters(point, to)
   // A rough position, good only to a cell tower, can't show that someone has arrived.
   const here = accuracy <= arrivedWithin && Math.min(away, ...spots.map((spot) => meters(point, spot))) <= arrivedWithin + accuracy
-  return { away, here }
+  return { away, here, rough: isRough({ accuracy }) }
 }
 
 export type Car = { point: Point; time: number }
